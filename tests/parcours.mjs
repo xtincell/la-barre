@@ -813,13 +813,109 @@ try {
     await archive.locator('.rvp-docs li', { hasText: 'Fichiers finaux · V3' }).waitFor();
     await archive.locator('summary', { hasText: 'Justificatifs de remise de la V3' }).click();
     await archive.getByText('Remise déclarée · Fichiers envoyés sur clé USB', { exact: true }).waitFor();
+    // Les versions s'empilent. La V4 reçoit « Demander des modifs » ; le
+    // fichier déposé dessus devient la V5 d'un geste, et la page suit ; la
+    // V4 garde son visuel, et les deux se comparent au clavier comme au doigt.
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
+    await principal.getByRole('button', { name: 'Demander des modifs', exact: true }).click();
+    const demandeV4 = principal.getByRole('dialog', { name: 'Demander des modifs' });
+    await demandeV4.getByLabel("Ce qu'il faut changer", { exact: true }).fill('Agrandir le logo');
+    await demandeV4.getByRole('button', { name: 'Envoyer la demande', exact: true }).click();
+    await principal.locator('.rvp-etat').getByText('Modifs demandées', { exact: true }).waitFor();
+    await principal.getByRole('link', { name: 'Visuels et fichiers', exact: true }).first().click();
+    await principal.waitForURL('**/L-demo/poser/4');
+    const [choixV5] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Poser un fichier', exact: true }).click()]);
+    await choixV5.setFiles({ name: 'kv-recette-v5.png', mimeType: 'image/png', buffer: PNG });
+    const nouveauFichier = principal.getByRole('dialog', { name: 'Nouveau fichier' });
+    await nouveauFichier.getByText('La V4 a reçu « Modifs demandées »', { exact: false }).waitFor();
+    await nouveauFichier.getByText('Demandé : « Agrandir le logo »', { exact: true }).waitFor();
+    assert.equal(await nouveauFichier.getByRole('button', { name: /^Remplacer/ }).count(), 0, 'Une version jugée ne change pas d’image');
+    await nouveauFichier.getByRole('button', { name: 'Déposer comme V5', exact: true }).click();
+    await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor();
+    await principal.waitForURL('**/L-demo/poser/5');
+    const empile = await livrableServi();
+    const [v4, v5] = [4, 5].map(n => empile.versions.find(v => v.n === n));
+    assert.equal(v4.verdict, 'retour');
+    assert.equal(v4.visuel.vignette, visuel, 'La V4 garde le visuel qu’elle montrait');
+    assert.match(v5.visuel.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
+    assert.notEqual(v5.visuel.vignette, visuel);
+    assert.deepEqual([empile.version, empile.vignette, v5.verdict], [5, v5.visuel.vignette, null]);
+    assert.equal((await telecharger(v4.visuel.vignette)).statut, 200, 'Le fichier de la V4 est toujours servi');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
+    const archiveV4 = principal.locator('.rvp-archive');
+    await archiveV4.getByRole('heading', { name: 'Version 4 · historique' }).waitFor();
+    assert.equal(await archiveV4.locator('.rvp-toile img').getAttribute('src'), visuel, 'La V4 reste visible, avec son visuel');
+    await archiveV4.getByRole('button', { name: 'Comparer avec la V5', exact: true }).waitFor();
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/5');
+    await principal.locator('.rvp-demande', { hasText: 'Modifs demandées sur la V4 :' }).getByText('« Agrandir le logo »').waitFor();
+    const comparerV4 = principal.getByRole('button', { name: 'Comparer avec la V4', exact: true });
+    await comparerV4.focus();
+    await principal.keyboard.press('Enter');
+    const comparaison = principal.getByRole('dialog', { name: 'Comparer les versions' });
+    await comparaison.locator('.cmp-cote img').first().waitFor();
+    assert.deepEqual(await comparaison.locator('.cmp-cote img').evaluateAll(ns => ns.map(n => n.getAttribute('src'))),
+      [visuel, v5.visuel.vignette], 'Côte à côte : la V4 puis la V5');
+    const rideau = comparaison.getByRole('button', { name: 'Rideau', exact: true });
+    for (let i = 0; i < 10 && !(await rideau.evaluate(n => n === document.activeElement)); i++) await principal.keyboard.press('Tab');
+    await principal.keyboard.press('Space');
+    assert.equal(await rideau.getAttribute('aria-pressed'), 'true', 'Le rideau se choisit au clavier');
+    await principal.keyboard.press('Tab');
+    const curseurRideau = comparaison.getByLabel('Position du rideau');
+    assert.ok(await curseurRideau.evaluate(n => n === document.activeElement), 'Le curseur du rideau suit au clavier');
+    for (let i = 0; i < 5; i++) await principal.keyboard.press('ArrowLeft');
+    assert.equal(await curseurRideau.inputValue(), '45');
+    assert.equal(await comparaison.locator('.cmp-pile').evaluate(n => n.style.getPropertyValue('--cmp-rideau')), '45%');
+    assert.equal(await curseurRideau.getAttribute('aria-valuetext'), 'V4 sur 45 % à gauche, V5 sur 55 % à droite');
+    await principal.keyboard.press('Escape');
+    await comparaison.waitFor({ state: 'detached' });
+    assert.ok(await comparerV4.evaluate(n => n === document.activeElement), 'Retour à « Comparer avec la V4 » après Échap');
+    // Au doigt, sur un téléphone de 390 px : le rideau se tire, la
+    // superposition se règle en glissant sur l'image, rien ne déborde.
+    for (let i = 0; i < 80; i++) {
+      const l = JSON.parse(await readFile(join(racine, 'depots', 'parcours.json'), 'utf8')).projets.find(p => p.id === 'PRJ-demo').livrables[0];
+      if ((l.versions || []).some(v => v.n === 5)) break;
+      assert.ok(i < 79, 'La V5 est dans le fichier servi');
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const doigt = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+    const mobile = await doigt.newPage();
+    mobile.on('pageerror', e => { errors.push(e.message); console.error('Erreur navigateur (doigt):', e.stack); });
+    mobile.setDefaultTimeout(10000);
+    await mobile.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/5', { waitUntil: 'networkidle' });
+    await mobile.getByRole('button', { name: 'Comparer avec la V4', exact: true }).tap();
+    const surMobile = mobile.getByRole('dialog', { name: 'Comparer les versions' });
+    await surMobile.locator('.cmp-cote img').first().waitFor();
+    const debordeMobile = () => mobile.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.equal(await debordeMobile(), 0, 'Côte à côte tient dans 390 px');
+    const cdp = await doigt.newCDPSession(mobile);
+    const glisser = async (de, vers) => {
+      const r = await surMobile.locator('.cmp-pile').boundingBox();
+      const y = r.y + r.height / 2;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width * de, y }] });
+      for (let i = 1; i <= 4; i++)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x + r.width * (de + (vers - de) * i / 4), y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await surMobile.getByRole('button', { name: 'Rideau', exact: true }).tap();
+    await glisser(0.5, 0.2);
+    const tire = Number(await surMobile.getByLabel('Position du rideau').inputValue());
+    assert.ok(tire >= 18 && tire <= 22, 'Le rideau se tire au doigt : ' + tire);
+    await surMobile.getByRole('button', { name: 'Superposition', exact: true }).tap();
+    await glisser(0.5, 0.8);
+    const opacite = Number(await surMobile.locator('.cmp-dessus').evaluate(n => n.style.opacity));
+    assert.ok(opacite >= 0.78 && opacite <= 0.82, 'La superposition se règle au doigt : ' + opacite);
+    assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 390 px');
+    const croix = await surMobile.locator('.panneau-fermer').boundingBox();
+    assert.ok(croix.x >= 0 && croix.x + croix.width <= 390 && croix.width >= 44, 'La croix reste à l’écran et se touche au doigt');
+    await doigt.close();
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));

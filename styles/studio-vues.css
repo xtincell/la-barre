@@ -1784,9 +1784,21 @@ summary.plvf-tete::before { content: "›"; color: var(--clair-terne); font-size
 .asfb-t { font: 500 14px/1.5 var(--affichage); color: var(--studio-encre); }
 .asfb-m { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--clair-terne); }
 .asfb-mo { font-size: 12px; line-height: 1.5; color: var(--clair-terne); font-style: italic; }
-.as-prec { display: grid; gap: 6px; }
-.asp-v span { font-size: 12px; color: var(--clair-terne); }
-.asp-c { display: grid; gap: 2px; padding: 10px 12px; background: var(--surface-4); border-radius: 6px; }
+/* Les versions empilées : la plus récente en haut, chacune avec son visuel. */
+.vsp-liste { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.vsp-v { display: grid; grid-template-columns: minmax(96px, 160px) minmax(0, 1fr); gap: 12px; align-items: start;
+  padding: 10px 12px; background: var(--surface-4); border-left: 3px solid var(--trait-clair); border-radius: 0 6px 6px 0; }
+.vsp-v.actuelle { border-left-color: var(--studio-bleu); }
+.vsp-visuel .vignette { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.vsp-visuel .vignette :is(img, video) { object-fit: contain; }
+.vsp-vide { display: block; font-size: 12px; line-height: 1.45; color: var(--clair-terne); }
+.vsp-c { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.vsp-t { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vsp-q, .vsp-tours { margin: 0; font-size: 12px; color: var(--clair-terne); }
+.vsp-m { font-size: 13px; line-height: 1.5; color: var(--clair); }
+.vsp-lien.studio-lien { justify-self: start; padding-inline: 0; }
+.vsp > [data-geste="comparer"] { justify-self: start; white-space: normal; }
+@media (max-width: 480px) { .vsp-v { grid-template-columns: 88px minmax(0, 1fr); gap: 10px; } }
 .aspc-o { font: 550 12px var(--affichage); color: var(--clair); }
 .aspc-m { font-size: 13px; line-height: 1.5; color: var(--clair); }
 .aspc-q, .aspc-d { font-size: 12px; color: var(--clair-terne); }

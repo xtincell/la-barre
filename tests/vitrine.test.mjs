@@ -221,7 +221,9 @@ test('chaque visuel de la démonstration est déclaré fictif à son manifeste, 
   assert.deepEqual(zeste.livrables.filter(l => l.support === 'S-story').map(l => [l.marche, l.vignette]), [['M-gh', 'visuels/story-gh.jpg']]);
   const master = zeste.livrables.find(l => l.niveau === 'maitre');
   assert.equal(master.vignette, 'visuels/kv-master.jpg');
-  assert.equal(master.versions[0].etat.vignette, 'visuels/kv-master-v1.jpg', 'la V1 garde son visuel, celui que le retour vise');
+  assert.equal(master.versions[0].visuel.vignette, 'visuels/kv-master-v1.jpg', 'la V1 garde son visuel, celui que le retour vise');
+  assert.deepEqual(master.versions.map(v => [v.n, v.verdict, v.visuel.vignette]),
+    [[1, 'retour', 'visuels/kv-master-v1.jpg'], [2, 'approuve', 'visuels/kv-master.jpg']], 'la V2 déposée garde le sien : les deux se comparent');
   /* La seconde photographie sert une demande simple : sa story attend sa décision. */
   const noro = JSON.parse(base).projets.find(p => p.id === 'PRJ-noro');
   assert.equal(noro.nature, 'demande');

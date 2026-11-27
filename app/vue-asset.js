@@ -170,12 +170,20 @@ window.VUE_ASSET = (function () {
     return el("ul.rvp-docs", {}, docs.map(function (f) { return el("li", {}, dossier(f)); }));
   }
 
+  /* Le visuel d'une version, ou ce qu'on en sait : une version écrite avant
+   * que La Barre garde chaque visuel le dit, avec la date. */
+  function visuelVersion(l, numero, titre) {
+    var v = VERSIONS.visuelDe(l, numero);
+    return v.absent ? el("figure.rvp-toile", {}, el("p.rvp-visuel-vide", {}, VERSIONS.texteAbsent(v))) : toile(v, titre);
+  }
+
   function archive(p, l, numero, lien) {
     var versions = (l.versions || []).filter(function (v) { return String(v.n || v.numero) === String(numero); });
     versions.reverse();
     var ancienne = versions.find(function (v) { return v.verdict; }) || versions[0];
-    var media = versions.map(function (v) { return v.etat; }).find(IMAGE.source);
     var ouverture = ongletLien(lien, "juger", "b.rvp-action", "Voir le livrable actuel", null);
+    var suite = VERSIONS.suivante(l, numero);
+    var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la V" + suite.numero, "b.rvp-action") : null;
     if (!ancienne) return el("section.rvp-archive", {}, el("h2", {}, "Version introuvable"), ouverture);
     var motive = versions.find(function (v) { return v.close_le && v.motif; });
     var preuves = (p.preuvesRemise || []).filter(function (r) {
@@ -184,11 +192,11 @@ window.VUE_ASSET = (function () {
     return el("section.rvp-archive", {},
       el("h2", {}, "Version " + numero + " · historique"),
       el("div.rvp-plan", {},
-        el("figure.rvp-toile", {}, mediaRevue(media, l.nom + " — V" + numero)),
+        visuelVersion(l, numero, KV.titre(l) + " — V" + numero),
         el("div.rvp-pupitre", {}, ancienne.verdict ? etatVerdict(ancienne) : el("p", {}, "Aucune décision enregistrée."),
           ancienne.juge_le ? el("p.rvp-meta", {}, O.joli(ancienne.juge_le)) : null,
           ancienne.motif ? el("p", {}, ancienne.motif) : null,
-          ouverture)),
+          comparer, ouverture)),
       fichiersRevue(l, numero),
       preuves.length ? el("details", {}, el("summary", {}, "Justificatifs de remise de la V" + numero),
         el("ul.rvp-docs", {}, preuves.map(function (r) {
@@ -209,8 +217,13 @@ window.VUE_ASSET = (function () {
     var ailleurs = !lecture && !verdict && !enCours && VUE_LIVRABLE.valideeAilleurs(l, numero);
     var action = !lecture && !verdict ? VUE_LIVRABLE.decider(p, l, apres)
       : !lecture && verdict === "approuve" ? ongletLien(lien, "remise", "b.or.rvp-action", "Suivre le BAT et la remise") : null;
-    var historique = Array.from(new Set((l.versions || []).map(function (ancienne) { return ancienne.n || ancienne.numero; })))
-      .filter(function (n) { return n && Number(n) !== numero; }).reverse();
+    var historique = VERSIONS.numeros(l).filter(function (n) { return n < Number(numero); }).reverse();
+    var avant = VERSIONS.precedente(l, numero);
+    var demande = avant && avant.decision && /^(retour|reserve)$/.test(avant.decision.verdict) && avant.decision.motif
+      ? el("p.rvp-demande", {}, el("b", {}, nomVerdict(avant.decision.verdict) + " sur la V" + avant.numero + " : "),
+          "« " + avant.decision.motif + " »")
+      : null;
+    var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la V" + avant.numero, "b.rvp-action") : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
     var documents = fichiersRevue(l, numero);
@@ -228,6 +241,7 @@ window.VUE_ASSET = (function () {
               : UI.eti(v ? "Consultation" : "Version à soumettre", "terne"))),
           !verdict && critere ? el("p.rvp-critere", {}, critere) : null,
           action,
+          demande || comparer ? el("div.rvp-avant", {}, demande, comparer) : null,
           verdict && v.motif ? el("p.rvp-motif", {}, v.motif) : null,
           !lecture && verdict ? VUE_LIVRABLE.changerDecision(p, l, version, apres) : null)),
       el("div.rvp-annexes", {},
@@ -237,7 +251,9 @@ window.VUE_ASSET = (function () {
         documents ? el("details", {}, el("summary", {}, "Documents de la V" + numero), documents) : null,
         historique.length ? el("details", {}, el("summary", {}, "Versions précédentes"),
           el("ul.rvp-docs", {}, historique.map(function (n) {
-            return el("li", {}, ongletLien(lien, "juger", "rvp-lien", "Version " + n, n));
+            var d = VERSIONS.decisionDe(l, n);
+            return el("li", {}, ongletLien(lien, "juger", "rvp-lien", "Version " + n, n),
+              d ? " · " + nomVerdict(d.verdict) + (d.juge_le ? " · " + O.joli(d.juge_le) : "") : null);
           }))) : null,
         el("nav.rvp-liens", { "aria-label": "Autres actions du livrable" }, zoom, annotation,
           ongletLien(lien, "poser", "b.nu", "Visuels et fichiers"),
@@ -285,7 +301,7 @@ window.VUE_ASSET = (function () {
                 ? el("a.b.or", { href: lien("remise"), onclick: naviguer("remise") }, "Suivre le BAT et la remise")
                 : el("button.b.or", { type: "button", onclick: function () { choisir("remise"); } }, "Suivre le BAT et la remise")) : null)
           : courant === "remise" ? REMISE.suiviPiece(p, l, apres)
-          : el("div", {}, precedente(p, l) || vide("Une seule version : rien n'a encore été repris."),
+          : el("div", {}, precedente(p, l, lien) || vide("Une seule version : rien n'a encore été repris."),
               VUE_LIVRABLE.dependances(p, l, apres))),
       courant === "poser" ? gestes(p, l, apres) : null
     );
@@ -681,31 +697,50 @@ window.VUE_ASSET = (function () {
     );
   }
 
-  /* ————————————————————— La version précédente ————————————————————— */
+  /* ————————————————————— Les versions empilées ————————————————————— */
 
-  function precedente(p, l) {
-    var h = VERSION.historique(l);
-    if (!h.length) return null;
-    var d = h[h.length - 1];
-    /* Une version reçue sans motif de clôture (une simple soumission) n'a pas
-     * d'origine : on n'écrit pas « Fermée par : undefined », on se tait. */
-    var o = VERSION.ORIGINES[d.origine] || { nom: d.origine };
+  function nomVerdict(cle) {
+    var d = MAISON.verdicts.find(function (x) { return x.cle === cle; });
+    return d ? d.nom : "Décision enregistrée";
+  }
 
-    return el("div.as-bloc", {},
-      el("div.asb-t", {}, "La version précédente", el("span", {}, "V" + d.n)),
-      el("div.as-prec", {},
-        d.etat && d.etat.avaitVisuel
-          ? el("div.asp-v", {}, el("span", {}, "Le visuel de la V" + d.n + " n'est pas conservé — seul le dernier l'est."))
-          : null,
-        el("div.asp-c", {},
-          o.nom ? el("div.aspc-o", {}, "Fermée par : " + o.nom) : null,
-          d.motif ? el("div.aspc-m", {}, d.motif) : null,
-          d.close_le ? el("div.aspc-q", {}, O.joli(d.close_le)) : null,
-          d.etat && d.etat.kv && d.etat.kv.copy
-            ? el("div.aspc-d", {}, "Accroche d'alors : « " + d.etat.kv.copy + " »")
-            : null)
-      ),
-      VERSION.fil(l, l.toursVendus));
+  /* Chaque version, la plus récente en haut, avec le visuel qu'elle avait,
+   * sa décision et ce qui l'a fermée. Une fermeture sans origine (une simple
+   * soumission) ne dit pas « Fermée par : undefined » : elle se tait. */
+  function precedente(p, l, lien) {
+    var pile = VERSIONS.pile(l);
+    if (pile.length < 2) return null;
+    var t = VERSION.tours(l, l.toursVendus);
+    return el("div.as-bloc.vsp", {},
+      el("div.asb-t", {}, "Les versions",
+        el("span", {}, O.pluriel(pile.length, "version") + " · V" + pile[0].numero + " en cours")),
+      t.depasse
+        ? UI.banniere("rouge", t.faits + " allers-retours consommés pour " + t.vendus + " vendus : " + t.depasse + " au-delà du périmètre.")
+        : t.vendus ? el("p.vsp-tours", {}, t.faits + " / " + t.vendus + " allers-retours consommés") : null,
+      COMPARER.bouton(p, l, pile[1].numero, pile[0].numero, "Comparer la V" + pile[1].numero + " et la V" + pile[0].numero),
+      el("ol.vsp-liste", {}, pile.map(function (x) { return carteVersion(l, x, lien); })));
+  }
+
+  function carteVersion(l, x, lien) {
+    var d = x.decision, f = x.fermeture, s = x.soumission;
+    var o = f && f.origine ? VERSION.ORIGINES[f.origine] || { nom: f.origine } : null;
+    var accroche = f && f.etat && f.etat.kv && f.etat.kv.copy;
+    return el("li.vsp-v" + (x.courante ? ".actuelle" : ""), {},
+      el("div.vsp-visuel", {}, x.visuel.absent
+        ? el("span.vsp-vide", {}, VERSIONS.texteAbsent(x.visuel))
+        : IMAGE.media(Object.assign({}, x.visuel, { nom: (window.KV && KV.titre ? KV.titre(l) : l.nom) + " — V" + x.numero }), "carte")),
+      el("div.vsp-c", {},
+        el("div.vsp-t", {}, el("b", {}, "V" + x.numero),
+          x.courante ? UI.eti("en cours", "terne") : null,
+          d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente") : null),
+        s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le)
+          + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le) : "")) : null,
+        d && d.motif ? el("div.vsp-m", {}, d.motif) : null,
+        o ? [el("div.aspc-o", {}, "Fermée par : " + o.nom),
+          f.motif ? el("div.aspc-m", {}, f.motif) : null,
+          f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le)) : null] : null,
+        accroche ? el("div.aspc-d", {}, "Accroche d'alors : « " + accroche + " »") : null,
+        !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la V" + x.numero) : null));
   }
 
   function gestes(p, l, apres) {

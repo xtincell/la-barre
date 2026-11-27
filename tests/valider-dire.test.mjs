@@ -837,8 +837,8 @@ test('« Ce que le client en a dit » compte « 1 retour », « 2 retours », et
 
 test('la version précédente ne dit pas « Fermée par : undefined » quand elle n’a pas d’origine', async () => {
   const s = await bacDecisions(APP, 98);
+  for (const nom of ['image', 'versions-livrable', 'comparer']) await s.charger(nom);
   await s.charger('vue-asset', ['precedente']);
-  s.ctx.VERSION.fil = () => null;
   const l = livrable('L-pr', { versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve' }] });
   const t = texteDe(s.interne['vue-asset'].precedente(projet('PR'), l));
   assert.doesNotMatch(t, /undefined|Fermée par/, t);

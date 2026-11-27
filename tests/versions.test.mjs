@@ -1,6 +1,6 @@
-// Les versions empilées d'une pièce (versions-livrable.js), rejouées dans
-// le bac à sable des décisions : vrais modules, horloge et hasard figés,
-// faux DOM.
+// Les versions empilées d'une pièce et leur comparaison (versions-livrable.js,
+// comparer.js), rejouées dans le bac à sable des décisions : vrais modules,
+// horloge et hasard figés, faux DOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
@@ -22,7 +22,7 @@ const texte = n => (n && n.textContent) || '';
 async function installation(versions, extra = {}) {
   const s = await bac(app, 41);
   s.ctx.URL = URL;
-  for (const nom of ['production', 'image', 'versions-livrable']) await s.charger(nom);
+  for (const nom of ['production', 'image', 'versions-livrable', 'comparer']) await s.charger(nom);
   semer(s.ctx, { personnes: PERSONNES, projets: [projet('P', { livrables: [livrable('L', { versions, ...extra })] })] });
   const p = s.ctx.DEPOT.trouve('projets', 'P');
   return { s, p, l: p.livrables[0], V: s.ctx.VERSIONS };
@@ -243,4 +243,48 @@ test('les écrans soumettent par VERSIONS : demande rendue et « Soumettre une v
   for (const nom of (await readdir(app)).filter(n => n.endsWith('.js') && !['version.js', 'versions-livrable.js'].includes(n))) {
     assert.doesNotMatch(await readFile(join(app, nom), 'utf8'), /versions\.push\(/, nom);
   }
+});
+
+test('la comparaison : côte à côte, superposition, rideau, au curseur', async () => {
+  const { s } = await installation([]);
+  const C = s.ctx.COMPARER;
+  const avant = { src: 'assets/review/livrables/v1.jpg', titre: 'V1', legende: 'Modifs demandées' };
+  const apres = { src: 'assets/review/livrables/v2.jpg', titre: 'V2', legende: 'version en cours' };
+  const modes = [];
+  const vue = C.vue(avant, apres, 'cote', { quand: m => modes.push(m) });
+  const presse = () => parcourir(vue, n => n.tagName === 'BUTTON' && n.getAttribute('aria-pressed') === 'true').map(n => n.textContent);
+  assert.deepEqual(presse(), ['Côte à côte']);
+  assert.equal(parcourir(vue, n => n.tagName === 'IMG').length, 2);
+  cliquer(bouton(vue, 'Rideau'));
+  assert.deepEqual(presse(), ['Rideau']);
+  const curseur = parcourir(vue, n => n.tagName === 'INPUT' && n.getAttribute('type') === 'range')[0];
+  assert.equal(curseur.getAttribute('aria-valuetext'), 'V1 sur 50 % à gauche, V2 sur 50 % à droite');
+  curseur.value = '30';
+  for (const f of curseur.ecouteurs.input) f.call(curseur, {});
+  assert.equal(curseur.getAttribute('aria-valuetext'), 'V1 sur 30 % à gauche, V2 sur 70 % à droite');
+  cliquer(bouton(vue, 'Superposition'));
+  const part = parcourir(vue, n => n.tagName === 'INPUT' && n.getAttribute('type') === 'range')[0];
+  part.value = '25';
+  for (const f of part.ecouteurs.input) f.call(part, {});
+  assert.equal(parcourir(vue, n => /cmp-dessus/.test(n.className))[0].style.opacity, '0.25');
+  assert.deepEqual(modes, ['rideau', 'superposition']);
+  /* Un film ne se superpose pas : seul « Côte à côte » reste possible. */
+  const film = C.vue({ ...avant, src: 'a.mp4' }, apres, 'rideau');
+  const desactives = parcourir(film, n => n.tagName === 'BUTTON' && n.getAttribute('disabled') !== null).map(n => n.textContent);
+  assert.deepEqual(desactives, ['Superposition', 'Rideau']);
+  assert.equal(parcourir(film, n => n.tagName === 'VIDEO').length, 1);
+});
+
+test('« Comparer » ne s’offre que si les deux versions ont un visuel', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
+    { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  assert.equal(s.ctx.COMPARER.bouton(p, l, 1, 2), null);
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  const b = s.ctx.COMPARER.bouton(p, l, 1, 2, 'Comparer avec la V1');
+  assert.equal(b.textContent, 'Comparer avec la V1');
+  cliquer(b);
+  const panneau = s.dernier();
+  const srcs = parcourir(panneau, n => n.tagName === 'IMG').map(n => n.getAttribute('src'));
+  assert.deepEqual(srcs, ['assets/review/livrables/v1.jpg', 'assets/review/livrables/v2.jpg']);
+  assert.equal(parcourir(panneau, n => n.tagName === 'SELECT').length, 0, 'deux versions : rien à choisir');
 });
