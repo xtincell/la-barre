@@ -82,6 +82,13 @@
 .rvp-docs a { display: inline-flex; align-items: center; }
 .rvp-archive h2 { margin: 0 0 12px; font-size: clamp(20px, 2.5vw, 25px); }
 .rvp-archive > .rvp-docs, .rvp-archive > .rvp-meta { margin-top: 12px; }
+/* Un fichier déposé sur une version jugée : la question, une fois. */
+.vsd { display: grid; gap: 10px; }
+.vsd p { margin: 0; line-height: 1.5; }
+.vsd-demande { padding: 8px 12px; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
+.vsd .form-actions { flex-wrap: wrap; }
+.vsd .b { white-space: normal; text-align: start; }
+
 .revue-choix .rc-verdicts { display: grid; grid-template-columns: minmax(0, 1fr); }
 .revue-choix .rc-v { min-height: 52px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 3px 9px; text-align: start; }
 .revue-choix .rc-v .v-cout { grid-column: 2; overflow-wrap: anywhere; }

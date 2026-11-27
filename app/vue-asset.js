@@ -38,6 +38,10 @@ window.VUE_ASSET = (function () {
   function page(p, l, apres, modeInitial, numero) {
     var mode = ONGLETS.some(function (x) { return x.cle === modeInitial; }) ? modeInitial : "poser";
     var zone = el("div.asset-page");
+    /* Ouverte sur la version en cours, la page la suit : un fichier déposé
+     * comme V2 depuis la V1 mène à la V2, pas à l'historique de la V1. Un
+     * lien vers une version passée, lui, reste sur elle. */
+    var suivre = null;
     function lien(cle, version) {
       if (version === undefined) version = numero;
       return "#/projets/" + encodeURIComponent(p.id) + "/livrables/" + encodeURIComponent(l.id)
@@ -49,6 +53,11 @@ window.VUE_ASSET = (function () {
       O.vider(zone);
       if (!livrable) { zone.appendChild(vide("Ce livrable n’est plus au dossier.")); return; }
       var courante = REMISE.versionCourante(livrable);
+      if (suivre === null) suivre = !!numero && !!courante && String(courante.numero) === String(numero);
+      if (suivre && courante && String(courante.numero) !== String(numero) && APP.remplacerVue) {
+        APP.remplacerVue(lien(mode, courante.numero));
+        return;
+      }
       var historique = numero && (!courante || String(courante.numero) !== String(numero));
       function rafraichir() {
         var reprendreFocus = zone.contains(document.activeElement);

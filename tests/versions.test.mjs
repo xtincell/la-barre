@@ -156,6 +156,73 @@ test('un dépôt propose la version suivante quand la version est jugée ou a d�
   assert.equal(herite.V.choix(herite.l).action, 'poser');
 });
 
+/* Un faux fichier, un faux lecteur et un faux serveur : accueillir() monte un
+ * film (rien à réduire), et la base se lit après. */
+function televerser(s) {
+  const envois = [];
+  s.ctx.FileReader = class { readAsDataURL() { this.result = 'data:video/mp4;base64,AAAA'; this.onload(); } };
+  s.ctx.fetch = (chemin, o) => { envois.push([chemin, o.method]); return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) }); };
+  return envois;
+}
+const attendre = () => new Promise(r => setTimeout(r, 5));
+
+test('« Déposer comme V2 » : un geste, et la V1 jugée garde son visuel', async () => {
+  const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', motif: 'Agrandir le pack',
+    juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, review: 'assets/review/livrables/L-v1.mp4' });
+  const envois = televerser(s);
+  let fini = null;
+  s.ctx.IMAGE.accueillir(l, { name: 'kv-v2.mp4', size: 2048 }, r => { fini = r; });
+  assert.equal(envois.length, 0, 'rien ne part avant la réponse');
+  const question = s.dernier();
+  assert.match(texte(question), /La V1 a reçu « Modifs demandées » le 4 nov\./);
+  assert.match(texte(question), /Demandé : « Agrandir le pack »/);
+  assert.equal(parcourir(question, n => n.tagName === 'BUTTON' && /^Remplacer/.test(n.textContent)).length, 0,
+    'une version jugée ne se remplace pas');
+  cliquer(bouton(question, 'Déposer comme V2'));
+  await attendre();
+  assert.equal(envois.length, 1);
+  assert.ok(fini, 'le dépôt est fait');
+  assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.review])),
+    [[1, 'retour', 'assets/review/livrables/L-v1.mp4'], [2, null, envois[0][0]]]);
+  assert.equal(l.version, 2);
+  assert.equal(l.review, envois[0][0]);
+  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.version])), [['kv-v2.mp4', 2]], 'le fichier est celui de la V2');
+});
+
+test('un lot déposé sans question prend la réponse la plus sûre ; Annuler n’envoie rien', async () => {
+  const modifs = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
+    { version: 1, review: 'assets/review/livrables/a.mp4' });
+  televerser(modifs.s);
+  modifs.s.ctx.IMAGE.accueillir(modifs.l, { name: 'b.mp4', size: 10 }, () => {}, true);
+  await attendre();
+  assert.deepEqual(copie(modifs.l.versions.map(v => v.n)), [1, 2], 'après des modifs demandées, la version suivante');
+  const validee = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve' }],
+    { version: 1, review: 'assets/review/livrables/a.mp4' });
+  televerser(validee.s);
+  validee.s.ctx.IMAGE.accueillir(validee.l, { name: 'final.mp4', size: 10 }, () => {}, true);
+  await attendre();
+  assert.deepEqual([validee.l.versions.length, validee.l.review, validee.l.fichiers[0].version], [1, 'assets/review/livrables/a.mp4', 1],
+    'sur une version validée, le fichier est joint sans changer son visuel');
+  const annule = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve' }],
+    { version: 1, review: 'assets/review/livrables/a.mp4' });
+  const envois = televerser(annule.s);
+  let r = 'jamais';
+  annule.s.ctx.IMAGE.accueillir(annule.l, { name: 'x.mp4', size: 10 }, x => { r = x; });
+  cliquer(bouton(annule.s.dernier(), 'Annuler'));
+  await attendre();
+  assert.deepEqual([envois.length, r, annule.l.versions.length, (annule.l.fichiers || []).length], [0, false, 1, 0]);
+  /* Sans serveur, rien ne peut partir : le refus vient seul, sans question avant. */
+  const horsLigne = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
+    { version: 1, review: 'assets/review/livrables/a.mp4' });
+  const avantQuestion = horsLigne.s.panneaux.length;
+  horsLigne.s.ctx.location.protocol = 'file:';
+  televerser(horsLigne.s);
+  horsLigne.s.ctx.IMAGE.accueillir(horsLigne.l, { name: 'b.mp4', size: 10 }, () => {});
+  assert.equal(horsLigne.s.panneaux.length, avantQuestion, 'aucune question');
+  assert.match(horsLigne.s.refus.join(' '), /n'a pas été déposé/);
+  assert.equal(horsLigne.l.versions.length, 1);
+});
+
 test('les écrans soumettent par VERSIONS : demande rendue et « Soumettre une version »', async () => {
   const { s, p, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
     { version: 1, vignette: 'assets/review/vignettes/a.jpg' });

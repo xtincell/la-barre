@@ -191,11 +191,15 @@ window.IMAGE = (function () {
       a.quoi ? O.el("span.va-q", { title: a.quoi }, a.quoi) : null);
   }
 
-  /* Le bouton qui pose ou remplace une vignette. */
+  /* Le bouton qui pose ou remplace une vignette. Sur une pièce, le visuel
+   * entre comme un fichier déposé (accueillir) : une version jugée ne change
+   * pas d'image, le nouveau visuel propose la version suivante. */
   function bouton(objet, apres) {
+    var piece = !!(window.VERSIONS && VERSIONS.projetDe(objet));
     return O.el("button.b", {
       type: "button",
       onclick: function () {
+        if (piece) { importer(objet, apres, "asset", "image/*,video/mp4,video/webm"); return; }
         poser(function (chemin) {
           objet.vignette = chemin;
           DEPOT.enregistrer();
@@ -267,7 +271,14 @@ window.IMAGE = (function () {
    * lâché sur une carte. `apres(fichier)` reçoit l'entrée posée au dossier.
    * `type` force l'étage quand l'écran le connaît (« Poser le BAT ») ; sans
    * lui, l'extension le propose. Seul l'asset devient le visuel de la pièce :
-   * la photo d'un BAT ou d'une mise en situation se range à côté. */
+   * la photo d'un BAT ou d'une mise en situation se range à côté.
+   *
+   * Sur une pièce dont la version attend des modifs, ou qui a déjà son
+   * visuel, le fichier propose d'abord la version suivante (« Déposer comme
+   * V2 ») : jamais le visuel d'une version jugée n'est écrasé. Un lot déposé
+   * sans question (`muet`) prend la réponse la plus sûre : la version
+   * suivante après des modifs demandées, la pièce jointe sur une version
+   * validée, le remplacement sur une version pas encore jugée. */
   function accueillir(l, f, apres, muet, type) {
     if (!f) { if (apres) apres(false); return; }
     var ext = extension(f.name);
@@ -277,17 +288,27 @@ window.IMAGE = (function () {
       ? "  Le tableau annonçait « " + annonce + " » : les deux noms ne se ressemblent pas — "
         + "vérifiez que c'est bien le même livrable."
       : "";
+    var projet = window.VERSIONS ? VERSIONS.projetDe(l) : null;
+    var geste = "poser";
 
     function inscrire(chemin, regardable, nonDepose) {
-      var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
-      var visuel = regardable && etage === "asset";
+      var visuel = regardable && etage === "asset" && geste !== "joindre";
+      var numero = l.version || 1;
+      var nouvelle = null;
       if (visuel) {
-        if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
+        var v = estVideo(chemin) ? { review: chemin } : { vignette: chemin };
+        if (geste === "nouvelle" && projet) nouvelle = VERSIONS.deposer(projet, l, v);
+        else if (window.VERSIONS) VERSIONS.poserVisuel(l, v);
+        else if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
       }
+      var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
       if (!muet) {
         DEPOT.enregistrer();
-        AVIS.fait("« " + f.name + " » est au dossier de " + l.nom + "."
+        AVIS.fait(nouvelle
+          ? "« " + f.name + " » devient la V" + nouvelle.n + " de " + l.nom + ". La V" + numero + " garde son visuel." + ecart
+          : "« " + f.name + " » est au dossier de " + l.nom + "."
           + (visuel ? "  Il se regarde depuis la carte."
+            : geste === "joindre" && regardable ? "  Il est joint à la V" + numero + ", sans changer son visuel."
             : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
             : nonDepose ? "  Il n'a pas pu être déposé ici : seul son nom entre à la base. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce."
             : "  Le fichier reste où il est : seul son nom entre à la base.")
@@ -296,47 +317,67 @@ window.IMAGE = (function () {
       if (apres) apres(fich || true);
     }
 
-    /* Le PDF d'un BAT est la pièce elle-même, comme la photo d'un bon
-     * signé : il monte avec les preuves (deposerPreuve) et s'ouvre depuis le
-     * suivi, au lieu d'entrer par son seul nom. Trop lourd, en démonstration
-     * ou hors ligne, il entre par son nom, comme avant ; refusé par le
-     * serveur (réseau, taille, droits), aussi : le refus est dit, et le nom
-     * entre quand même, comme il entrait toujours avant. */
-    if (etage === "bat" && ext === "pdf" && f.size <= PLAFOND_MO * 1024 * 1024 && !demonstration()
-        && location.protocol !== "file:" && window.fetch) {
-      deposerPreuve(f, function (chemin) {
-        if (chemin) inscrire(chemin, true); else inscrire("", false, true);
+    /* Un visuel qui monterait sur une pièce déjà jugée, ou qui a le sien :
+     * la question d'abord, avant que le fichier ne parte. Là où rien ne peut
+     * partir (la démonstration, une page ouverte sans serveur), le refus
+     * vient seul, sans question avant. */
+    var visuelPossible = etage === "asset" && !!REGARDABLES[ext] && f.size <= PLAFOND_MO * 1024 * 1024
+      && !demonstration() && location.protocol !== "file:" && !!window.fetch;
+    var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
+    if (choix && choix.action === "demander") {
+      if (muet) { geste = choix.parDefaut; recevoir(); return; }
+      VERSIONS.proposer(projet, l, f.name, choix, function (reponse) {
+        if (!reponse) { if (apres) apres(false); return; }
+        geste = reponse;
+        recevoir();
       });
       return;
     }
+    recevoir();
 
-    /* Ce qui ne se regarde pas n'a rien à faire sur ce disque. */
-    if (!REGARDABLES[ext]) { inscrire("", false); return; }
+    function recevoir() {
+      /* Le PDF d'un BAT est la pièce elle-même, comme la photo d'un bon
+       * signé : il monte avec les preuves (deposerPreuve) et s'ouvre depuis le
+       * suivi, au lieu d'entrer par son seul nom. Trop lourd, en démonstration
+       * ou hors ligne, il entre par son nom, comme avant ; refusé par le
+       * serveur (réseau, taille, droits), aussi : le refus est dit, et le nom
+       * entre quand même, comme il entrait toujours avant. */
+      if (etage === "bat" && ext === "pdf" && f.size <= PLAFOND_MO * 1024 * 1024 && !demonstration()
+          && location.protocol !== "file:" && window.fetch) {
+        deposerPreuve(f, function (chemin) {
+          if (chemin) inscrire(chemin, true); else inscrire("", false, true);
+        });
+        return;
+      }
 
-    if (f.size > PLAFOND_MO * 1024 * 1024) {
-      AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
-        + "Au-delà de " + PLAFOND_MO + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
-        + "de revue plus léger, le master reste sur le Drive.");
-      if (apres) apres(false);
-      return;
+      /* Ce qui ne se regarde pas n'a rien à faire sur ce disque. */
+      if (!REGARDABLES[ext]) { inscrire("", false); return; }
+
+      if (f.size > PLAFOND_MO * 1024 * 1024) {
+        AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
+          + "Au-delà de " + PLAFOND_MO + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
+          + "de revue plus léger, le master reste sur le Drive.");
+        if (apres) apres(false);
+        return;
+      }
+
+      var lecteur = new FileReader();
+      lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
+      lecteur.onload = function () {
+        var donnee = String(lecteur.result);
+        var chemin = "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + ext;
+
+        /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
+         * de la poser, comme une vignette. Un film part tel quel — le réduire
+         * serait juger le montage sur autre chose que ce qui a été monté. */
+        if (ext === "mp4" || ext === "webm") { monter(chemin, donnee, inscrire, apres); return; }
+        reduire(donnee, function (reduite) {
+          if (!reduite) { AVIS.refus("Image illisible."); if (apres) apres(false); return; }
+          monter(chemin.replace(/\.[a-z0-9]+$/, ".jpg"), reduite, inscrire, apres);
+        });
+      };
+      lecteur.readAsDataURL(f);
     }
-
-    var lecteur = new FileReader();
-    lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
-    lecteur.onload = function () {
-      var donnee = String(lecteur.result);
-      var chemin = "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + ext;
-
-      /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
-       * de la poser, comme une vignette. Un film part tel quel — le réduire
-       * serait juger le montage sur autre chose que ce qui a été monté. */
-      if (ext === "mp4" || ext === "webm") { monter(chemin, donnee, inscrire, apres); return; }
-      reduire(donnee, function (reduite) {
-        if (!reduite) { AVIS.refus("Image illisible."); if (apres) apres(false); return; }
-        monter(chemin.replace(/\.[a-z0-9]+$/, ".jpg"), reduite, inscrire, apres);
-      });
-    };
-    lecteur.readAsDataURL(f);
   }
 
   function monter(chemin, donnee, apres, siRefus) {
@@ -391,10 +432,11 @@ window.IMAGE = (function () {
   }
 
   /* Le sélecteur de fichier, pour un livrable. `type` : l'étage, quand
-   * l'écran le connaît. */
-  function importer(l, apres, type) {
+   * l'écran le connaît ; `accepte`, les fichiers que le sélecteur propose. */
+  function importer(l, apres, type, accepte) {
     var entree = document.createElement("input");
     entree.type = "file";
+    if (accepte) entree.accept = accepte;
     entree.addEventListener("change", function () {
       accueillir(l, entree.files[0], apres, false, type);
     });
