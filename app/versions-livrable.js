@@ -1,0 +1,414 @@
+/* versions-livrable.js — les versions d'une pièce, empilées.
+ *
+ * Déposer la V2 ne doit rien effacer de la V1. Jusqu'ici, le fichier déposé
+ * remplaçait le visuel de la pièce, et la version qu'on archivait n'en gardait
+ * qu'une case cochée (« avaitVisuel ») : le DC ne pouvait plus vérifier que la
+ * correction demandée avait été faite. Chaque version garde maintenant son
+ * visuel, à côté de sa décision.
+ *
+ * Rien de nouveau à la racine de la base : la version porte un champ de plus,
+ * `visuel` ({vignette, review, hd, original, type, pages}), facultatif. Une
+ * version écrite avant ce module se relit telle quelle : son visuel se
+ * retrouve, quand il le peut, dans une fermeture qui l'a gardé ou dans les
+ * fichiers déposés sur elle ; sinon l'écran dit qu'il n'a pas été conservé.
+ *
+ * Deux façons d'écrire une version coexistent, et toutes deux se lisent ici :
+ * la soumission ({n, soumis_le, verdict}), qui attend une décision, et la
+ * fermeture que VERSION.ouvrir écrit ({n, close_le, origine, motif, etat}).
+ *
+ * Aucun effet au chargement : rien ne se lit ni ne s'écrit avant qu'un écran
+ * ne l'appelle.
+ */
+
+window.VERSIONS = (function () {
+
+  /* ————————————————————— Lire ————————————————————— */
+
+  function nombre(v) {
+    var n = Number(v && (v.n || v.numero));
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  }
+
+  function entrees(l) {
+    return (l && Array.isArray(l.versions) ? l.versions : []).filter(function (v) { return v && typeof v === "object"; });
+  }
+
+  function fermee(v) { return !!(v && v.close_le); }
+
+  /* La version en cours : celle que la pièce porte. Une fermeture dit que sa
+   * version est finie : celle d'après est donc au moins en cours. */
+  function numero(l) {
+    var n = Number(l && l.version) || 1;
+    entrees(l).forEach(function (v) {
+      var k = nombre(v);
+      if (k && fermee(v) && k + 1 > n) n = k + 1;
+    });
+    return n;
+  }
+
+  /* La version soumise et en attente ou jugée, comme REMISE.versionCourante :
+   * la dernière inscrite, pas une fermeture, et celle que la pièce porte. */
+  function courante(l) {
+    var vs = entrees(l), v = vs[vs.length - 1], n = nombre(v);
+    return n && !fermee(v) && Number((l && l.version) || n) === n ? { numero: n, objet: v } : null;
+  }
+
+  function de(l, n) {
+    return entrees(l).filter(function (v) { return nombre(v) === Number(n); });
+  }
+
+  /* Les numéros connus, du plus ancien au plus récent. */
+  function numeros(l) {
+    var vus = {};
+    entrees(l).forEach(function (v) { var n = nombre(v); if (n) vus[n] = true; });
+    vus[numero(l)] = true;
+    return Object.keys(vus).map(Number).sort(function (a, b) { return a - b; });
+  }
+
+  /* La décision d'une version : la dernière écrite sur elle. */
+  function decisionDe(l, n) {
+    var vs = de(l, n).filter(function (v) { return v.verdict; });
+    return vs[vs.length - 1] || null;
+  }
+
+  /* ————————————————————— Le visuel d'une version ————————————————————— */
+
+  var CHAMPS = ["vignette", "review", "hd", "original", "type", "pages"];
+
+  function estVideo(chemin) {
+    if (window.IMAGE && IMAGE.estVideo) return IMAGE.estVideo(chemin);
+    return /\.(mp4|mov|webm|m4v)(\?|$)/i.test(String(chemin || ""));
+  }
+
+  function source(o) {
+    if (!o) return null;
+    if (window.IMAGE && IMAGE.source) return IMAGE.source(o);
+    return o.review || o.vignette || null;
+  }
+
+  /* Un visuel : ses chemins. `aGarder` écarte une image restée en base64 dans
+   * la base : on la montre, on ne la recopie pas dans chaque version. */
+  function normaliser(o, aGarder) {
+    if (!o || typeof o !== "object") return null;
+    var v = {};
+    CHAMPS.forEach(function (k) {
+      if (o[k] === undefined || o[k] === null || o[k] === "") return;
+      if (aGarder && typeof o[k] === "string" && o[k].slice(0, 5) === "data:") return;
+      v[k] = o[k];
+    });
+    var s = source(v);
+    if (!s) return null;
+    if (!v.type) v.type = estVideo(s) ? "video" : "image";
+    return v;
+  }
+  /* Le visuel que la pièce montre maintenant. Le type se déduit du fichier,
+   * jamais d'un champ de la pièce qui porterait ce nom. */
+  function dePiece(l, aGarder) {
+    if (!l) return null;
+    return normaliser({ vignette: l.vignette, review: l.review, hd: l.hd, original: l.original, pages: l.pages }, aGarder);
+  }
+  function vivant(l) { return dePiece(l, false); }
+  function garder(l) { return dePiece(l, true); }
+
+  function cle(v) { return v ? source(v) : null; }
+
+  /* Le visuel qu'une entrée a gardé : le sien, ou celui de l'état archivé
+   * par une fermeture (VERSION.ouvrir garde maintenant ses chemins, et
+   * l'archive complète les a toujours eus). */
+  function visuelEntree(e) {
+    if (!e) return null;
+    return normaliser(e.visuel) || normaliser(e.etat);
+  }
+
+  /* Un fichier déposé sur cette version, que La Barre sert et qui se regarde :
+   * c'est là que se retrouve le visuel d'une version écrite avant ce module.
+   * Chaque dépôt avait son propre chemin, et le fichier est resté. */
+  var SERVI = /^assets\/review\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\/[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|mp4|webm|mov|m4v)$/i;
+  function fichierDe(l, n) {
+    var f = ((l && l.fichiers) || []).filter(function (x) {
+      return x && x.type === "asset" && Number(x.version || 1) === Number(n)
+        && SERVI.test(String(x.emplacement || "")) && String(x.emplacement).indexOf("..") === -1;
+    }).pop();
+    if (!f) return null;
+    return normaliser(estVideo(f.emplacement) ? { review: f.emplacement } : { vignette: f.emplacement });
+  }
+
+  /* La version qui a apporté le visuel que la pièce montre : celle du fichier
+   * qui le porte, ou la plus ancienne qui l'a gardé. Sans trace, la version
+   * en cours. */
+  function proprietaire(l) {
+    var v = vivant(l);
+    if (!v) return null;
+    var c = cle(v);
+    var f = ((l && l.fichiers) || []).filter(function (x) {
+      return x && x.emplacement && (x.emplacement === l.vignette || x.emplacement === l.review);
+    }).pop();
+    if (f) return Number(f.version || 1);
+    var n = null;
+    entrees(l).forEach(function (e) {
+      var k = nombre(e), g = visuelEntree(e);
+      if (k && g && cle(g) === c && (n === null || k < n)) n = k;
+    });
+    return n === null ? numero(l) : n;
+  }
+
+  /* Le jour où cette base a commencé à garder le visuel de chaque version :
+   * la première soumission qui en porte un. Avant, seul le dernier l'était. */
+  function debut() {
+    if (!window.DEPOT || !DEPOT.liste) return null;
+    var premier = null;
+    DEPOT.liste("projets").forEach(function (p) {
+      (p.livrables || []).forEach(function (l) {
+        entrees(l).forEach(function (e) {
+          if (!Object.prototype.hasOwnProperty.call(e, "visuel") || (e.visuel && e.visuel.garde_le)) return;
+          var t = Date.parse(e.soumis_le || e.close_le);
+          if (isFinite(t) && (premier === null || t < premier)) premier = t;
+        });
+      });
+    });
+    return premier === null ? null : new Date(premier).toISOString();
+  }
+
+  /* Le visuel de la version n, ou ce qu'on peut en dire. */
+  function visuelDe(l, n) {
+    var cur = numero(l);
+    n = n === undefined || n === null || n === "" ? cur : Number(n);
+    var es = de(l, n);
+    if (n === cur) {
+      var v = vivant(l);
+      if (v) return v;
+    } else {
+      for (var i = es.length - 1; i >= 0; i--) {
+        var g = visuelEntree(es[i]);
+        if (g) return g;
+      }
+      /* Rien gardé : elle montrait le visuel actuel si c'est elle qui l'a
+       * apporté, ou si elle l'a reçu d'une version d'avant ; sinon, le
+       * fichier déposé sur elle. */
+      var o = proprietaire(l);
+      if (o !== null && o <= n) return vivant(l);
+      var f = fichierDe(l, n);
+      if (f) return f;
+    }
+    /* Rien à montrer. Une version écrite depuis ce module dit qu'elle n'avait
+     * pas de visuel ; une plus ancienne, qu'il n'a pas été conservé. */
+    var recente = es.some(function (e) { return Object.prototype.hasOwnProperty.call(e, "visuel"); });
+    return { absent: true, numero: n, conserve: recente || n === cur, avant: recente || n === cur ? null : debut() };
+  }
+
+  function texteAbsent(x) {
+    if (!x || !x.absent) return "";
+    if (x.conserve) return "Aucun visuel déposé sur la V" + x.numero + ".";
+    return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant) + ")" : "")
+      + " : La Barre ne gardait alors que le dernier visuel d'une pièce.";
+  }
+
+  function precedente(l, n) {
+    n = n === undefined || n === null || n === "" ? numero(l) : Number(n);
+    var avant = numeros(l).filter(function (k) { return k < n; });
+    if (!avant.length) return null;
+    var k = avant[avant.length - 1];
+    return { numero: k, visuel: visuelDe(l, k), decision: decisionDe(l, k), entrees: de(l, k) };
+  }
+
+  function suivante(l, n) {
+    var apres = numeros(l).filter(function (k) { return k > Number(n); });
+    if (!apres.length) return null;
+    var k = apres[0];
+    return { numero: k, visuel: visuelDe(l, k), decision: decisionDe(l, k), entrees: de(l, k) };
+  }
+
+  /* Les versions qui ont un visuel à comparer. */
+  function comparables(l) {
+    return numeros(l).filter(function (n) { return !visuelDe(l, n).absent; });
+  }
+
+  /* La pile, de la plus récente à la plus ancienne. */
+  function pile(l) {
+    var cur = numero(l);
+    return numeros(l).slice().reverse().map(function (n) {
+      var es = de(l, n);
+      var soumissions = es.filter(function (e) { return !fermee(e); });
+      var fermetures = es.filter(fermee);
+      return { numero: n, courante: n === cur, visuel: visuelDe(l, n), decision: decisionDe(l, n),
+        soumission: soumissions[soumissions.length - 1] || null, fermeture: fermetures[fermetures.length - 1] || null };
+    });
+  }
+
+  /* ————————————————————— Écrire ————————————————————— */
+
+  function personne() {
+    var q = window.ACTEUR && ACTEUR.personne ? ACTEUR.personne() : null;
+    return q && q.id ? q.id : null;
+  }
+
+  /* Le numéro qu'une soumission prend : la version en cours si elle n'a pas
+   * encore été soumise (une fermeture vient de l'ouvrir), la suivante sinon.
+   * « Le nombre d'entrées plus un » comptait les fermetures : une V2 ouverte
+   * par « Nouvelle version » se soumettait en V3. */
+  function prochain(l) {
+    var cur = numero(l);
+    var soumise = entrees(l).some(function (v) { return !fermee(v) && nombre(v) === cur; });
+    if (!soumise) return cur;
+    return Math.max.apply(null, numeros(l)) + 1;
+  }
+
+  /* Avant que le visuel de la pièce change, chaque version qui le montrait
+   * le garde, si rien ne l'avait encore gardé : celle qui l'a apporté, et
+   * celles d'après qui l'ont reçu sans en déposer d'autre (une V4 soumise
+   * sur l'image de la V3 montrait l'image de la V3). Gardé après coup, le
+   * visuel porte sa date, qui ne compte pas comme le jour où La Barre a
+   * commencé à garder chaque visuel (debut). */
+  function figer(l) {
+    var g = garder(l);
+    if (!g) return [];
+    var cur = numero(l), depuis = proprietaire(l) || cur, quand = null, faits = [];
+    numeros(l).forEach(function (n) {
+      if (n < depuis || n > cur) return;
+      var es = de(l, n);
+      if (!es.length || es.some(visuelEntree)) return;
+      var soumises = es.filter(function (e) { return !fermee(e); });
+      var e = soumises[soumises.length - 1] || es[es.length - 1];
+      quand = quand || new Date().toISOString();
+      e.visuel = Object.assign({}, g, { garde_le: quand });
+      faits.push(e);
+    });
+    return faits;
+  }
+
+  /* Le visuel de la pièce devient celui-ci, entièrement : un rendu de revue
+   * resté d'un ancien dépôt ne passe plus devant la nouvelle image. Un film
+   * garde l'image d'avant comme affiche. */
+  function appliquer(l, v) {
+    if (!v) return;
+    if (v.type === "video" || estVideo(v.review)) {
+      l.review = v.review || v.vignette;
+      if (v.vignette && !estVideo(v.vignette)) l.vignette = v.vignette;
+    } else {
+      l.vignette = v.vignette || v.review;
+      delete l.review;
+    }
+    ["hd", "original", "pages"].forEach(function (k) {
+      if (v[k] !== undefined) l[k] = v[k]; else delete l[k];
+    });
+  }
+
+  /* La version en cours, tant qu'elle n'est pas jugée, suit son visuel. */
+  function suivre(l) {
+    var c = courante(l);
+    if (c && !c.objet.verdict) c.objet.visuel = garder(l);
+  }
+
+  /* Soumettre une version. `o` : {visuel, par, origine, motif, quand, trace}.
+   * Un visuel donné devient celui de la pièce ; sans lui, la version garde
+   * celui que la pièce montre. Le motif d'une soumission reste facultatif :
+   * il dit ce qui a été demandé (une demande de version), pas une décision. */
+  function soumettre(p, l, o) {
+    o = o || {};
+    figer(l);
+    var n = prochain(l);
+    var e = { n: n, soumis_le: o.quand || new Date().toISOString(), verdict: null };
+    var par = o.par !== undefined ? o.par : personne();
+    if (par) e.par = par;
+    if (o.origine) e.origine = o.origine;
+    if (o.motif) e.motif = o.motif;
+    var nouveau = normaliser(o.visuel);
+    if (nouveau) appliquer(l, nouveau);
+    e.visuel = garder(l);
+    if (!Array.isArray(l.versions)) l.versions = [];
+    l.versions.push(e);
+    l.version = n;
+    if (window.DEPOT && DEPOT.tracer) DEPOT.tracer(o.trace || "soumission", "livrables", p ? p.id : null, (l.nom || l.id) + " V" + n);
+    return e;
+  }
+
+  /* Un fichier déposé devient la version suivante, d'un geste. */
+  function deposer(p, l, visuel, o) {
+    return soumettre(p, l, Object.assign({}, o || {}, { visuel: visuel, trace: "version déposée" }));
+  }
+
+  /* Un visuel posé sur la version en cours, sans en ouvrir une autre. */
+  function poserVisuel(l, visuel) {
+    var v = normaliser(visuel);
+    if (!v) return;
+    figer(l);
+    appliquer(l, v);
+    suivre(l);
+  }
+
+  /* ————————————————————— Déposer sur une pièce jugée ————————————————————— */
+
+  /* Ce qu'un nouveau visuel propose. Sans version soumise, il se pose. Une
+   * version qui attend des modifs, ou qui a déjà son visuel, se voit proposer
+   * la suivante : jamais une version jugée ne change d'image après coup. */
+  function choix(l) {
+    var c = courante(l);
+    if (!c) return { action: "poser" };
+    var verdict = c.objet.verdict || null;
+    var montre = !!vivant(l);
+    var propre = montre && proprietaire(l) === c.numero;
+    var aRevoir = verdict === "retour" || verdict === "reserve";
+    if (!aRevoir && !propre && !(verdict && montre)) return { action: "poser", numero: c.numero };
+    return {
+      action: "demander", numero: c.numero, suivant: prochain(l), verdict: verdict,
+      motif: c.objet.motif || "", juge_le: c.objet.juge_le || null,
+      remplacer: !verdict, joindre: !!verdict,
+      parDefaut: aRevoir ? "nouvelle" : verdict ? "joindre" : "remplacer",
+    };
+  }
+
+  function projetDe(l) {
+    if (!l || !window.DEPOT || !DEPOT.liste) return null;
+    return DEPOT.liste("projets").filter(function (p) {
+      return (p.livrables || []).some(function (x) { return x === l || (!!l.id && x.id === l.id); });
+    })[0] || null;
+  }
+
+  function nomVerdict(cle) {
+    var d = ((window.MAISON && MAISON.verdicts) || []).filter(function (v) { return v.cle === cle; })[0];
+    return d ? d.nom : null;
+  }
+
+  /* La question, posée une fois, avant que le fichier ne parte. `suite`
+   * reçoit « nouvelle », « remplacer », « joindre », ou null. */
+  function proposer(p, l, nom, c, suite) {
+    var el = O.el;
+    var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
+    var enDessus = !!document.querySelector(".panneau[role='dialog']");
+    var fermer = enDessus ? PANNEAU.fermerSur : PANNEAU.fermer;
+    var fini = false;
+    function repondre(geste) {
+      return function () {
+        if (fini) return;
+        fini = true; fermer(); suite(geste);
+      };
+    }
+    var verdict = c.verdict ? nomVerdict(c.verdict) : null;
+    var situation = c.verdict
+      ? "La V" + c.numero + " a reçu « " + (verdict || "une décision") + " »"
+        + (c.juge_le ? " le " + O.joli(c.juge_le) : "") + " : son visuel reste celui qui a été regardé."
+      : "La V" + c.numero + " a déjà un visuel, en attente de décision.";
+    var corps = el("div.vsd", {},
+      el("p", {}, situation),
+      c.motif && (c.verdict === "retour" || c.verdict === "reserve")
+        ? el("p.vsd-demande", {}, "Demandé : « " + c.motif + " »") : null,
+      el("p", {}, "« " + nom + " » peut devenir la V" + c.suivant + ". La V" + c.numero + " restera visible, avec sa décision."),
+      el("div.form-actions", {},
+        el("button.b.or", { type: "button", "data-geste": "deposer-version", onclick: repondre("nouvelle") },
+          "Déposer comme V" + c.suivant),
+        c.remplacer ? el("button.b", { type: "button", onclick: repondre("remplacer") },
+          "Remplacer le visuel de la V" + c.numero) : null,
+        c.joindre ? el("button.b.nu", { type: "button", onclick: repondre("joindre") },
+          "Joindre à la V" + c.numero + " sans changer son visuel") : null,
+        el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")));
+    (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
+  }
+
+  return {
+    numero: numero, courante: courante, numeros: numeros, de: de, decisionDe: decisionDe,
+    visuelDe: visuelDe, texteAbsent: texteAbsent, precedente: precedente, suivante: suivante,
+    comparables: comparables, pile: pile, proprietaire: proprietaire, prochain: prochain,
+    normaliser: normaliser, soumettre: soumettre, deposer: deposer, poserVisuel: poserVisuel,
+    figer: figer, choix: choix, projetDe: projetDe, proposer: proposer,
+  };
+})();

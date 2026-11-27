@@ -1,0 +1,179 @@
+// Les versions empilées d'une pièce (versions-livrable.js), rejouées dans
+// le bac à sable des décisions : vrais modules, horloge et hasard figés,
+// faux DOM.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { bac, semer, projet, livrable, PERSONNES, bouton, cliquer } from './decisions-scenarios.mjs';
+
+const app = fileURLToPath(new URL('../app/', import.meta.url));
+const copie = x => JSON.parse(JSON.stringify(x));
+
+function parcourir(n, test, out = []) {
+  if (!n || typeof n !== 'object') return out;
+  if (test(n)) out.push(n);
+  for (const e of n.childNodes || []) parcourir(e, test, out);
+  return out;
+}
+const texte = n => (n && n.textContent) || '';
+
+async function installation(versions, extra = {}) {
+  const s = await bac(app, 41);
+  s.ctx.URL = URL;
+  for (const nom of ['production', 'image', 'versions-livrable']) await s.charger(nom);
+  semer(s.ctx, { personnes: PERSONNES, projets: [projet('P', { livrables: [livrable('L', { versions, ...extra })] })] });
+  const p = s.ctx.DEPOT.trouve('projets', 'P');
+  return { s, p, l: p.livrables[0], V: s.ctx.VERSIONS };
+}
+
+test('soumettre numérote la version en cours, sans compter les fermetures', async () => {
+  const { s, p, l, V } = await installation([], { version: 1 });
+  let e = V.soumettre(p, l);
+  assert.deepEqual([e.n, l.version, e.verdict, e.par], [1, 1, null, 'P-recette'], 'une pièce jamais soumise soumet sa V1');
+  assert.equal(e.visuel, null, 'sans visuel, la version le dit');
+  e.verdict = 'retour';
+  e = V.soumettre(p, l);
+  assert.deepEqual([e.n, l.version], [2, 2], 'une version déjà soumise passe à la suivante');
+  /* « Nouvelle version » (VERSION.ouvrir) ferme la V2 et ouvre la V3 :
+   * la soumettre donne la V3, pas une V4 (l'ancien « nombre d'entrées + 1 »). */
+  l.versions[1].verdict = 'retour';
+  s.ctx.VERSION.ouvrir(l, 'client', 'Le logo plus grand', null);
+  assert.equal(l.version, 3);
+  e = V.soumettre(p, l);
+  assert.deepEqual([e.n, l.version, l.versions.length], [3, 3, 4]);
+  assert.ok(s.ctx.DEPOT.journal().some(j => j.action === 'soumission' && /V3$/.test(j.quoi || j.detail || JSON.stringify(j))),
+    'la soumission est au journal');
+});
+
+test('déposer un visuel ouvre la version suivante ; la précédente garde le sien', async () => {
+  const { p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', motif: 'Agrandir le pack',
+    juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/L-v1.jpg' });
+  const avant = copie(l.versions[0]);
+  assert.equal(avant.visuel, undefined, 'une version écrite avant ce module n’a pas de champ visuel');
+  const e = V.deposer(p, l, { vignette: 'assets/review/livrables/L-v2.jpg' });
+  assert.equal(e.n, 2);
+  assert.equal(l.vignette, 'assets/review/livrables/L-v2.jpg');
+  const garde = copie(l.versions[0].visuel);
+  assert.match(garde.garde_le, /^2026-11-10T/, 'gardé au dépôt de la V2, et daté');
+  delete garde.garde_le;
+  assert.deepEqual(garde, { vignette: 'assets/review/livrables/L-v1.jpg', type: 'image' }, 'la V1 garde son visuel');
+  assert.deepEqual(copie(e.visuel), { vignette: 'assets/review/livrables/L-v2.jpg', type: 'image' });
+  assert.equal(l.versions[0].motif, 'Agrandir le pack', 'la décision de la V1 ne bouge pas');
+  assert.equal(V.visuelDe(l, 1).vignette, 'assets/review/livrables/L-v1.jpg');
+  assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/livrables/L-v2.jpg');
+  assert.equal(V.precedente(l).numero, 1);
+  assert.equal(V.precedente(l).decision.motif, 'Agrandir le pack');
+  assert.equal(V.suivante(l, 1).numero, 2);
+  assert.deepEqual(copie(V.comparables(l)), [1, 2]);
+  assert.deepEqual(copie(V.pile(l).map(x => [x.numero, x.courante, x.decision && x.decision.verdict])), [[2, true, null], [1, false, 'retour']]);
+  /* Un rendu de revue resté d'un ancien dépôt ne passe plus devant la nouvelle image. */
+  l.review = 'assets/review/livrables/ancien.mp4';
+  V.deposer(p, l, { vignette: 'assets/review/livrables/L-v3.jpg' });
+  assert.equal(l.review, undefined);
+  assert.equal(V.visuelDe(l, 3).vignette, 'assets/review/livrables/L-v3.jpg');
+});
+
+test('une version soumise sur l’image d’avant garde cette image quand la suivante arrive', async () => {
+  /* La V3 a apporté l'image (son fichier) ; la V4, soumise sans nouveau
+   * fichier, la montrait. La V5 déposée ne la lui retire pas. */
+  const { p, l, V } = await installation([
+    { n: 3, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'approuve' },
+    { n: 4, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', motif: 'Agrandir le logo' },
+  ], { version: 4, vignette: 'assets/review/livrables/L-v3.jpg',
+    fichiers: [{ id: 'F-3', type: 'asset', nom: 'v3.jpg', emplacement: 'assets/review/livrables/L-v3.jpg', version: 3 }] });
+  assert.equal(V.proprietaire(l), 3);
+  assert.equal(V.visuelDe(l, 4).vignette, 'assets/review/livrables/L-v3.jpg');
+  const c = V.choix(l);
+  assert.deepEqual([c.action, c.suivant, c.parDefaut], ['demander', 5, 'nouvelle'], 'des modifs demandées sur une image héritée : la V5');
+  V.deposer(p, l, { vignette: 'assets/review/livrables/L-v5.jpg' });
+  assert.deepEqual(copie(l.versions.map(v => [v.n, v.visuel && v.visuel.vignette])),
+    [[3, 'assets/review/livrables/L-v3.jpg'], [4, 'assets/review/livrables/L-v3.jpg'], [5, 'assets/review/livrables/L-v5.jpg']]);
+  assert.equal(V.visuelDe(l, 4).vignette, 'assets/review/livrables/L-v3.jpg');
+  assert.equal(V.precedente(l).decision.motif, 'Agrandir le logo');
+});
+
+test('une version écrite avant ce module retrouve son visuel, ou dit qu’il n’a pas été conservé', async () => {
+  const { s, p, l, V } = await installation([
+    { n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', juge_le: '2026-10-02T08:00:00.000Z' },
+    { n: 2, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', juge_le: '2026-10-06T08:00:00.000Z' },
+  ], { version: 2, vignette: 'assets/review/vignettes/v2.jpg',
+    fichiers: [{ id: 'F-1', type: 'asset', nom: 'kv-v1.jpg', emplacement: 'assets/review/livrables/L-f-1.jpg', version: 1 }] });
+  assert.equal(V.visuelDe(l, 1).vignette, 'assets/review/livrables/L-f-1.jpg', 'le fichier déposé sur la V1 la montre encore');
+  assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/vignettes/v2.jpg');
+  l.fichiers = [];
+  const absent = V.visuelDe(l, 1);
+  assert.equal(absent.absent, true);
+  assert.equal(V.texteAbsent(absent), "Visuel non conservé : La Barre ne gardait alors que le dernier visuel d'une pièce.");
+  /* La date dite est celle où la base a commencé à garder chaque visuel. */
+  V.deposer(p, l, { vignette: 'assets/review/livrables/L-v3.jpg' }, { quand: '2026-11-27T09:00:00.000Z' });
+  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le 27 nov.) : La Barre ne gardait alors que le dernier visuel d'une pièce.");
+  assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/vignettes/v2.jpg', 'la V2 a gardé le sien au dépôt de la V3');
+  /* Une version qui n'avait pas de visuel le dit, sans parler de conservation. */
+  const sans = await installation([], { version: 1 });
+  sans.V.soumettre(sans.p, sans.l);
+  sans.l.versions[0].verdict = 'retour';
+  sans.V.deposer(sans.p, sans.l, { vignette: 'assets/review/livrables/x.jpg' });
+  assert.equal(sans.V.texteAbsent(sans.V.visuelDe(sans.l, 1)), 'Aucun visuel déposé sur la V1.');
+  void s;
+});
+
+test('une fermeture (« Nouvelle version ») garde les chemins du visuel, plus seulement « avaitVisuel »', async () => {
+  const { s, l, V } = await installation([], { version: 1, vignette: 'assets/review/vignettes/kv.jpg',
+    review: 'assets/review/livrables/kv.mp4' });
+  s.ctx.VERSION.ouvrir(l, 'interne', 'Le cadrage change', null);
+  const etat = copie(l.versions[0].etat);
+  assert.deepEqual([etat.vignette, etat.review, etat.avaitVisuel], ['assets/review/vignettes/kv.jpg', 'assets/review/livrables/kv.mp4', true]);
+  assert.equal(V.visuelDe(l, 1).review, 'assets/review/livrables/kv.mp4');
+  /* Une image restée en base64 n'est pas recopiée dans l'archive. */
+  const lourd = await installation([], { version: 1, vignette: 'data:image/jpeg;base64,AAAA' });
+  lourd.s.ctx.VERSION.ouvrir(lourd.l, 'interne', 'Motif', null);
+  assert.equal(lourd.l.versions[0].etat.vignette, undefined);
+  assert.equal(lourd.l.versions[0].etat.avaitVisuel, true);
+});
+
+test('un dépôt propose la version suivante quand la version est jugée ou a déjà son visuel', async () => {
+  const cas = async (versions, extra) => { const x = await installation(versions, extra); return copie(x.V.choix(x.l)); };
+  const soumise = (verdict) => [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict }];
+  assert.equal((await cas([], { version: 1, vignette: 'assets/review/vignettes/a.jpg' })).action, 'poser', 'jamais soumise : le visuel se pose');
+  assert.equal((await cas(soumise(null), { version: 1 })).action, 'poser', 'soumise sans visuel : le visuel se pose');
+  const propre = await cas(soumise(null), { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
+  assert.deepEqual([propre.action, propre.suivant, propre.remplacer, propre.joindre, propre.parDefaut], ['demander', 2, true, false, 'remplacer']);
+  const modifs = await cas([{ ...soumise('retour')[0], motif: 'Agrandir le pack' }], { version: 1 });
+  assert.deepEqual([modifs.action, modifs.remplacer, modifs.joindre, modifs.parDefaut, modifs.motif],
+    ['demander', false, true, 'nouvelle', 'Agrandir le pack'], 'des modifs demandées : la V2, même sans visuel');
+  assert.equal((await cas(soumise('reserve'), { version: 1 })).parDefaut, 'nouvelle');
+  assert.equal((await cas(soumise('approuve'), { version: 1 })).action, 'poser', 'validée sans visuel : le fichier arrive');
+  const validee = await cas(soumise('approuve'), { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
+  assert.deepEqual([validee.action, validee.remplacer, validee.parDefaut], ['demander', false, 'joindre'],
+    'une version validée ne change jamais d’image');
+  /* Un visuel hérité de la version d'avant n'est pas celui de la V2 : il se remplace sans question. */
+  const herite = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
+    { version: 1, vignette: 'assets/review/livrables/v1.jpg',
+      fichiers: [{ id: 'F', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/v1.jpg', version: 1 }] });
+  herite.V.soumettre(herite.p, herite.l);
+  assert.equal(herite.V.choix(herite.l).action, 'poser');
+});
+
+test('les écrans soumettent par VERSIONS : demande rendue et « Soumettre une version »', async () => {
+  const { s, p, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
+    { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
+  await s.charger('demande-version');
+  const dm = { id: 'DV-1', qui: 'P-junior', quoi: 'Le pack plus grand', demande_le: '2026-11-04T08:00:00.000Z', rendu_le: null, version: null };
+  l.demandes = [dm];
+  s.ctx.DEMANDE_VERSION.rendue(p, l, dm);
+  const v = l.versions[1];
+  assert.deepEqual([v.n, v.origine, v.motif, v.par, dm.version, v.visuel.vignette], [2, 'interne', 'Le pack plus grand', 'P-junior', 2,
+    'assets/review/vignettes/a.jpg']);
+  assert.equal(l.versions[0].visuel.vignette, 'assets/review/vignettes/a.jpg', 'la V1 a gardé le visuel qu’elle montrait');
+  s.ctx.BRIEF_PRODUCTION = { bouton: () => null };
+  await s.charger('vue-livrable', ['actions']);
+  const barre = s.interne['vue-livrable'].actions(p, l, () => {});
+  cliquer(bouton(barre, 'Soumettre une version'));
+  assert.deepEqual(copie(l.versions.map(x => x.n)), [1, 2, 3]);
+  /* Plus aucun écran ne pousse une version à la main. */
+  for (const nom of (await readdir(app)).filter(n => n.endsWith('.js') && !['version.js', 'versions-livrable.js'].includes(n))) {
+    assert.doesNotMatch(await readFile(join(app, nom), 'utf8'), /versions\.push\(/, nom);
+  }
+});

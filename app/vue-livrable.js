@@ -151,11 +151,7 @@ window.VUE_LIVRABLE = (function () {
         PANNEAU.fermer(); GESTE.ouvrir("file"); } });
     } else {
       gestes.push({ nom: "Soumettre une version", fort: true, quand: function () {
-        var n = (l.versions || []).length + 1;
-        if (!l.versions) l.versions = [];
-        l.versions.push({ n: n, soumis_le: new Date().toISOString(), verdict: null });
-        l.version = n;
-        DEPOT.tracer("soumission", "livrables", p.id, l.nom + " V" + n);
+        VERSIONS.soumettre(p, l);
         DEPOT.enregistrer(); PANNEAU.fermer(); ouvrir(p, l);
       } });
     }
@@ -952,11 +948,7 @@ window.VUE_LIVRABLE = (function () {
   function actions(p, l, apres) {
     return el("div.form-actions", { style: { "margin-top": "1.2rem", "border-top": "1px solid var(--trait)", "padding-top": ".8rem" } },
       el("button.b.or", { type: "button", onclick: function () {
-        var n = (l.versions || []).length + 1;
-        if (!l.versions) l.versions = [];
-        l.versions.push({ n: n, soumis_le: new Date().toISOString(), verdict: null });
-        l.version = n;
-        DEPOT.tracer("soumission", "livrables", p.id, l.nom + " V" + n);
+        VERSIONS.soumettre(p, l);
         DEPOT.enregistrer();
         if (apres) apres();
       } }, "Soumettre une version"),
