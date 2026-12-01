@@ -193,7 +193,8 @@ test('« Poser un fichier » prend plusieurs fichiers : chacun va à sa pièce, 
   assert.equal(fini, true);
   assert.match(m.vignette, /^assets\/review\/livrables\/M-f-[a-z0-9]+\.jpg$/, 'la bannière va à sa pièce');
   assert.equal(m.hd, m.vignette.replace(/\.jpg$/, '-hd.jpg'));
-  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.type])), [['contrat-signe.pdf', 'bat']], 'le contrat reste sur la pièce d’où il vient');
+  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.type])), [['contrat-signe.pdf', 'asset']],
+    'le contrat reste sur la pièce d’où il vient, rangé avec elle : son nom ne dit pas BAT');
   assert.match(l.fichiers[0].emplacement, /^assets\/review\/originaux\/L-f-[a-z0-9]+\.pdf$/);
   assert.match(nav.faits.pop(), /^2 fichiers sont au dossier\./);
   /* Un étage précis, ou le visuel, ne prend qu'un fichier. */
@@ -445,4 +446,15 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   planche.s.ctx.VUE_LIVRAISON.arbitrer(planche.p, planche.p.livrables, [{ name: 'affiche.jpg', size: 10 }, { name: 'zzz.ai', size: 10 }], () => {});
   assert.deepEqual(bannieres2.at(-1).ton, 'rouge');
   assert.match(bannieres2.at(-1).texte, /^0 fichier trouve sa case, 1 hésite entre deux — le nom ne suffit pas à trancher, 1 ne correspond à rien et restera dehors\./);
+});
+
+test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
+  const { s, l, IMAGE } = await installation();
+  navigateur(s);
+  const etage = async (name, type) => (await new Promise(r => IMAGE.accueillir(l, { name, type: 'application/pdf', size: Mo }, r, false, type))).type;
+  /* Un fichier à la fois sur la même pièce : le suivant attend que le précédent soit au dossier. */
+  const etages = [];
+  for (const n of ['Maquette-print-GH.pdf', 'BAT-imprimeur.pdf', 'kv_bat_v2.pdf', 'BATv2.pdf', 'bon-a-tirer-GH.pdf', 'Bateau.pdf', 'combat.pdf']) etages.push(await etage(n));
+  assert.deepEqual(etages, ['asset', 'bat', 'bat', 'bat', 'bat', 'asset', 'asset']);
+  assert.equal(await etage('Maquette-print-GH.pdf', 'bat'), 'bat');
 });

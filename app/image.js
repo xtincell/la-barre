@@ -488,7 +488,16 @@ window.IMAGE = (function () {
     return bouts.length > 1 ? bouts.pop().toLowerCase() : "";
   }
 
-  function etageDe(ext) { return ETAGES[ext] || "asset"; }
+  /* Un PDF n'est pas toujours un BAT : « Maquette-print-GH.pdf » est la pièce
+   * à faire valider, pas le bon à tirer. Posé sans étage, il n'est rangé au
+   * BAT que si son nom le dit (« BAT-imprimeur.pdf », « kv_bat_v2.pdf »,
+   * « bon-a-tirer.pdf ») ; sinon, il se range avec la pièce. « Poser le BAT »
+   * le range toujours au BAT. */
+  var NOMME_BAT = /(^|[^a-zà-ÿ])(bat(?=$|[^a-zà-ÿ]|v\d)|bon[ ._-]*(a|à)[ ._-]*tirer)/i;
+  function etageDe(ext, nom) {
+    if (ext === "pdf") return NOMME_BAT.test(String(nom || "").replace(/\.[a-z0-9]+$/i, "")) ? "bat" : "asset";
+    return ETAGES[ext] || "asset";
+  }
 
   /* Deux noms qui désignent la même chose sans s'écrire pareil. Le tableau dit
    * « GOLD Spaghetti 500 gram », le fichier s'appelle
@@ -613,7 +622,7 @@ window.IMAGE = (function () {
       };
     }
     var ext = extension(f.name);
-    var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
+    var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext, f.name);
     var original = !!ORIGINAL[ext];
     var aReduire = !original && etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
     /* Une photo se réduit avant de partir, à quelque étage qu'elle aille. */
