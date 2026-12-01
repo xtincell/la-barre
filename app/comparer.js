@@ -10,7 +10,9 @@
  * Tout se règle au doigt (on tire sur l'image) et au clavier (un curseur, les
  * flèches). Un film ne se superpose pas : il se regarde côte à côte. Côte à
  * côte, une version s'agrandit d'un clic (ou d'Entrée) pour vérifier un
- * détail ; les repères V1 et V2 se lisent au-dessus de l'image, jamais
+ * détail ; sous 768 px, où les deux sont déjà empilées sur toute la largeur,
+ * rien ne s'agrandit : un toucher pendant le défilement ne cache pas l'autre
+ * version. Les repères V1 et V2 se lisent au-dessus de l'image, jamais
  * dessus : ils ne cachent ni un titre ni un logo.
  *
  * Aucun effet au chargement.
@@ -60,6 +62,12 @@ window.COMPARER = (function () {
 
   /* « la V2 » ne se coupe pas entre l'article et le numéro. */
   function la(titre) { return "la\u00a0" + titre; }
+
+  /* Sous 768 px, les deux versions sont déjà empilées, chacune sur toute la
+   * largeur (revue-remise.css) : les agrandir n'apporterait rien. */
+  function etroit() {
+    try { return !!(window.matchMedia && window.matchMedia("(max-width: 767px)").matches); } catch (e) { return false; }
+  }
 
   /* La vue. `avant` et `apres` : {src, titre, legende, vide}. `mode` : cote,
    * superposition ou rideau. `options.quand(mode)` est prévenu d'un changement. */
@@ -118,21 +126,29 @@ window.COMPARER = (function () {
       });
     }
 
-    /* Une version agrandie, seule sur la largeur ; un second clic, ou
-     * « Revoir les deux », rend le côte à côte. */
+    /* Une version agrandie, seule sur la largeur. Le bouton « Revoir les deux
+     * versions », au-dessus d'elle, rend le côte à côte ; un clic sur l'image
+     * aussi, pour la souris, sans faire de l'image un second bouton du même
+     * nom pour le clavier et le lecteur d'écran. */
     function volet(x, cle) {
-      var nom = etat.loupe === cle ? "Revoir les deux versions" : "Agrandir la " + x.titre;
+      var agrandi = etat.loupe === cle;
       var corps = media(x, "cmp-media");
-      var zoomable = !!(x && x.src) && !film(x);
-      var fig = el("figure.cmp-volet" + (etat.loupe === cle ? ".cmp-agrandi" : ""), {}, legende(x), corps);
+      var zoomable = !!(x && x.src) && !film(x) && (agrandi || !etroit());
+      var fig = el("figure.cmp-volet" + (agrandi ? ".cmp-agrandi" : ""), {}, legende(x), corps);
       if (!zoomable) return fig;
+      corps.setAttribute("data-volet", cle);
+      corps.addEventListener("click", basculer);
+      if (agrandi) { corps.setAttribute("title", "Revoir les deux versions"); return fig; }
+      var nom = "Agrandir la " + x.titre;
       corps.setAttribute("role", "button");
       corps.setAttribute("tabindex", "0");
       corps.setAttribute("aria-label", nom);
       corps.setAttribute("title", nom);
-      corps.setAttribute("data-volet", cle);
-      function basculer() { etat.loupe = etat.loupe === cle ? null : cle; dessiner(); focaliser(".cmp-cote [data-volet='" + cle + "']"); }
-      corps.addEventListener("click", basculer);
+      function basculer() {
+        etat.loupe = etat.loupe === cle ? null : cle;
+        dessiner();
+        focaliser(etat.loupe ? ".cmp-revoir" : ".cmp-cote [data-volet='" + cle + "']");
+      }
       corps.addEventListener("keydown", function (e) {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); basculer(); }
       });
@@ -140,8 +156,12 @@ window.COMPARER = (function () {
     }
 
     function cote() {
-      var seul = etat.loupe === "avant" ? [volet(avant, "avant")] : etat.loupe === "apres" ? [volet(apres, "apres")] : null;
-      return el("div.cmp-cote" + (seul ? ".cmp-loupe" : ""), {}, seul || [volet(avant, "avant"), volet(apres, "apres")]);
+      var cle = etat.loupe;
+      var seul = cle === "avant" ? volet(avant, "avant") : cle === "apres" ? volet(apres, "apres") : null;
+      if (!seul) return el("div.cmp-cote", {}, volet(avant, "avant"), volet(apres, "apres"));
+      var revoir = el("button.b.cmp-revoir", { type: "button", "data-geste": "revoir-versions",
+        onclick: function () { etat.loupe = null; dessiner(); focaliser(".cmp-cote [data-volet='" + cle + "']"); } }, "Revoir les deux versions");
+      return el("div.cmp-cote.cmp-loupe", {}, revoir, seul);
     }
 
     /* Les repères, au-dessus de la scène : à gauche la version d'avant, à
@@ -201,8 +221,12 @@ window.COMPARER = (function () {
       scene.appendChild(etat.mode === "superposition" ? superposition() : etat.mode === "rideau" ? rideau() : cote());
     }
     /* Le focus suit la version agrandie sans faire défiler le panneau :
-     * sa légende et les façons de comparer restent en vue. */
-    function focaliser(sel) { var n = scene.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
+     * sa légende et les façons de comparer restent en vue. Une version qui ne
+     * s'agrandit pas (sous 768 px) le rend à la façon de comparer choisie. */
+    function focaliser(sel) {
+      var n = scene.querySelector(sel) || racine.querySelector(".cmp-mode[aria-pressed='true']");
+      if (n) n.focus({ preventScroll: true });
+    }
 
     racine.appendChild(el("div.cmp-modes", { role: "group", "aria-label": "Façon de comparer" }, boutons));
     if (films) racine.appendChild(el("p.cmp-aide", {}, "Un film se compare côte à côte."));

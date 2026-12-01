@@ -114,11 +114,13 @@
  * versions s'empilent, chacune sur toute la largeur. */
 .cmp-cote { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; gap: 6px 8px; }
 .cmp-volet { display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: 6px; min-width: 0; margin: 0; align-content: start; }
-.cmp-loupe { grid-template-columns: minmax(0, 1fr); }
+.cmp-loupe { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+.cmp-loupe .cmp-volet { grid-row: auto; grid-template-rows: none; }
+.cmp-revoir { justify-self: start; min-height: 44px; }
 .cmp-volet .cmp-media { display: block; width: 100%; height: auto; max-height: 72vh; max-height: 72svh; object-fit: contain;
   background: var(--surface-3); border-radius: 6px; }
 .cmp-volet [role="button"] { cursor: zoom-in; }
-.cmp-agrandi [role="button"] { cursor: zoom-out; }
+.cmp-agrandi [data-volet] { cursor: zoom-out; }
 .cmp-agrandi .cmp-media { max-height: none; }
 @media (max-width: 767px) {
   .cmp-cote { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }

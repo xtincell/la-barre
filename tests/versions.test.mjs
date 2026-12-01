@@ -545,8 +545,30 @@ test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la
   for (const f of v2.ecouteurs.click) f.call(v2, {});
   const seule = parcourir(panneau, n => n.tagName === 'IMG').map(n => n.getAttribute('src'));
   assert.deepEqual(seule, ['assets/review/livrables/v2.jpg'], 'la V2 seule, sur toute la largeur');
+  /* Le retour se voit : un vrai bouton au-dessus de la version agrandie.
+   * L'image agrandie revient aussi d'un clic, sans être un second bouton du
+   * même nom pour le clavier. */
+  assert.equal(parcourir(panneau, n => n.tagName === 'BUTTON' && n.textContent === 'Revoir les deux versions').length, 1);
   const retour = parcourir(panneau, n => n.getAttribute && n.getAttribute('data-volet') === 'apres')[0];
-  assert.equal(retour.getAttribute('aria-label'), 'Revoir les deux versions');
+  assert.deepEqual([retour.getAttribute('role'), retour.getAttribute('aria-label'), retour.getAttribute('title')],
+    [null, null, 'Revoir les deux versions']);
   for (const f of retour.ecouteurs.click) f.call(retour, {});
   assert.equal(parcourir(panneau, n => n.tagName === 'IMG').length, 2);
+  const v1 = parcourir(panneau, n => n.getAttribute && n.getAttribute('data-volet') === 'avant')[0];
+  for (const f of v1.ecouteurs.click) f.call(v1, {});
+  cliquer(bouton(panneau, 'Revoir les deux versions'));
+  assert.equal(parcourir(panneau, n => n.tagName === 'IMG').length, 2);
+  assert.equal(parcourir(panneau, n => n.tagName === 'BUTTON' && n.textContent === 'Revoir les deux versions').length, 0);
+});
+
+test('sous 768 px, toucher une version ne la fait pas agrandir : l’autre reste en vue', async () => {
+  const { s } = await installation([]);
+  s.ctx.matchMedia = q => ({ matches: q === '(max-width: 767px)' });
+  const vue = s.ctx.COMPARER.vue({ src: 'v1.jpg', titre: 'V1' }, { src: 'v2.jpg', titre: 'V2' }, 'cote');
+  assert.equal(parcourir(vue, n => n.getAttribute && n.getAttribute('data-volet')).length, 0, 'aucune image ne réagit au toucher');
+  assert.equal(parcourir(vue, n => n.tagName === 'IMG').length, 2);
+  /* L'aide du rideau ne coupe pas « la V2 ». */
+  cliquer(bouton(vue, 'Rideau'));
+  assert.equal(texte(parcourir(vue, n => /cmp-aide/.test(n.className))[0]),
+    'Tirez le trait sur l\'image, ou réglez le curseur : à gauche la\u00a0V1, à droite la\u00a0V2.');
 });
