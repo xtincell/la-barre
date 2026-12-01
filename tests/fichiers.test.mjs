@@ -742,5 +742,25 @@ test('hors d’une pièce, un rendu HD qui n’arrive pas est dit', async () => 
   nav.choisir({ name: 'piste.png', type: 'image/png', size: 5 * Mo });
   await attendre();
   assert.deepEqual([piste.vignette, piste.hd], [nav.envois[0].chemin, undefined]);
-  assert.equal(nav.faits.pop(), 'Le visuel est posé.  Seul l\'aperçu a pu partir : déposez le fichier de nouveau pour le voir en haute définition.');
+  assert.equal(plat(nav.faits.pop()), 'Le visuel est posé.  Seul l\'aperçu a pu partir : déposez le fichier de nouveau pour le voir en haute définition.');
+});
+
+/* Hors d'une pièce, un GIF devient encore une image fixe (S5b le gardera
+ * animé) : l'avis le dit à celui qui le pose, comme sur une pièce. */
+test('hors d’une pièce, un GIF posé en image fixe le dit', async () => {
+  const { s, p } = await installation();
+  const nav = navigateur(s);
+  const piste = { id: 'PI-1', titre: 'Piste' };
+  p.sections = { pistes: [piste] };
+  cliquer(s.ctx.IMAGE.bouton(piste, () => {}));
+  nav.choisir({ name: 'piste-anim.gif', type: 'image/gif', size: 3 * Mo });
+  await attendre();
+  assert.match(piste.vignette, /^assets\/review\/vignettes\/vig-[a-z0-9]+\.jpg$/);
+  assert.equal(plat(nav.faits.pop()), '« piste-anim.gif » est posé en image fixe : seule sa première image est gardée, sans l\'animation.');
+  assert.equal(nav.tons.pop(), 'neutre');
+  /* Une photo ne dit rien de tel. */
+  cliquer(s.ctx.IMAGE.bouton(piste, () => {}));
+  nav.choisir({ name: 'piste.png', type: 'image/png', size: 3 * Mo });
+  await attendre();
+  assert.equal(nav.faits.length, 0);
 });

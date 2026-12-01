@@ -117,7 +117,8 @@ window.IMAGE = (function () {
    * Hors d'une pièce (une piste, une marque, le vault), un GIF se réduit
    * encore en image fixe : ces objets n'ont qu'une vignette et un rendu HD,
    * que toutes leurs listes et leurs exports lisent comme des images. Le
-   * garder animé attend les aperçus côté serveur (S5b). */
+   * garder animé attend les aperçus côté serveur (S5b) ; l'avis le dit à
+   * celui qui le pose, comme sur une pièce. */
   function poser(apres) {
     var entree = document.createElement("input");
     entree.type = "file";
@@ -136,12 +137,17 @@ window.IMAGE = (function () {
         if (location.protocol === "file:" || !window.fetch) { AVIS.refus("Ce visuel n'a pas été posé. " + HORS_LIGNE); return; }
         var base = DOSSIER + O.id("vig");
         envoyer(base + ".jpg", r.vignette, f.name, function (e) {
-          if (e) { AVIS.refus(refusEnvoi(e, "Ce visuel", f.name)); return; }
-          if (!r.hd) { apres(base + ".jpg", null); return; }
+          if (e) { AVIS.refus(O.typo(refusEnvoi(e, "Ce visuel", f.name))); return; }
+          var gif = extension(f.name) === "gif";
+          function fixe() {
+            if (gif) AVIS.poser(O.typo(cite(f.name) + " est posé en image fixe : seule sa première image est gardée, sans l'animation."), "neutre", 9000);
+          }
+          if (!r.hd) { apres(base + ".jpg", null); fixe(); return; }
           envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) {
             apres(base + ".jpg", e2 ? null : base + "-hd.jpg");
             /* La vignette suffit à poser le visuel ; ce qui manque se dit. */
-            if (e2) AVIS.fait("Le visuel est posé." + HORS_HD);
+            if (e2) AVIS.fait(O.typo("Le visuel est posé." + HORS_HD));
+            fixe();
           });
         });
       });
@@ -1108,15 +1114,15 @@ window.IMAGE = (function () {
       apres(null); return;
     }
     if (f.size > PLAFOND_PREUVE_MO * 1048576) {
-      AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. Au-delà de "
-        + PLAFOND_PREUVE_MO + " Mo, joignez plutôt son lien.");
+      AVIS.refus(O.typo(cite(f.name) + " pèse " + Math.round(f.size / 1048576) + " Mo. Au-delà de "
+        + PLAFOND_PREUVE_MO + " Mo, joignez plutôt son lien."));
       apres(null); return;
     }
     if (!peutEnvoyer(function () { apres(null); })) return;
     var base = "assets/review/preuves/" + O.id("preuve");
     function poser(chemin, corps, type) {
       envoyer(chemin, corps, f.name, function (e) {
-        if (e) { AVIS.refus(refusEnvoi(e, "Ce fichier", f.name)); apres(null); return; }
+        if (e) { AVIS.refus(O.typo(refusEnvoi(e, "Ce fichier", f.name))); apres(null); return; }
         apres(chemin);
       }, type);
     }
