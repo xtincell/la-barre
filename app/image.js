@@ -255,21 +255,28 @@ window.IMAGE = (function () {
     return octets < 10485760 ? (Math.round(octets / 104857.6) / 10).toString().replace(".", ",") + " Mo" : Math.round(octets / 1048576) + " Mo";
   }
 
-  /* L'avis qui suit un envoi : le nom, la taille, la part envoyée. */
+  /* L'avis qui suit un envoi : le nom, la taille, la part envoyée. Il reste
+   * jusqu'à la réception (AVIS.suivi), si longue soit-elle, et fermer
+   * l'onglet pendant l'envoi demande confirmation : ce serait le couper. */
   function progression(nom, octets) {
-    if (!window.AVIS || !AVIS.poser || !AVIS.retirer) return null;
+    if (!window.AVIS || !AVIS.retirer || !(AVIS.suivi || AVIS.poser)) return null;
     var dire = "Envoi de « " + nom + " » (" + mo(octets) + ")";
-    var n = AVIS.poser(dire + "…", "neutre", 0);
+    var n = AVIS.suivi ? AVIS.suivi(dire + "…") : AVIS.poser(dire + "…", "neutre", 0);
     var t = n && n.querySelector ? n.querySelector(".avis-t") : null;
     var barre = O.el("progress.avis-p", { max: "100", value: "0", "aria-label": dire });
     if (t) t.appendChild(barre);
+    function retenir(e) { e.preventDefault(); e.returnValue = ""; return ""; }
+    if (window.addEventListener) window.addEventListener("beforeunload", retenir);
     return {
       avance: function (fait, total) {
         var pc = total ? Math.min(100, Math.floor(fait * 100 / total)) : 0;
         barre.value = pc;
         if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + " : " + pc + " %";
       },
-      fin: function () { AVIS.retirer(n); },
+      fin: function () {
+        if (window.removeEventListener) window.removeEventListener("beforeunload", retenir);
+        AVIS.retirer(n);
+      },
     };
   }
 

@@ -62,8 +62,11 @@ window.AVIS = (function () {
     var z = zone(), grave = n.classList.contains("grave"), cible = grave ? graves() : z;
     cible.appendChild(n);
     /* Une pile qui s'allonge indéfiniment devient un mur : trois au plus,
-     * de chaque sorte. */
-    var autres = [].filter.call(cible.children, function (x) { return !x.classList.contains("avis-graves"); });
+     * de chaque sorte. Le suivi d'un envoi en cours, ou l'attente d'un
+     * travail qui n'est pas fini, n'en sort pas. */
+    var autres = [].filter.call(cible.children, function (x) {
+      return !x.classList.contains("avis-graves") && !x.classList.contains("suivi") && !x.classList.contains("attente");
+    });
     while (autres.length > 3) cible.removeChild(autres.shift());
     if (grave) decaler();
     if (duree !== 0) setTimeout(function () { retirer(n); }, duree);
@@ -91,6 +94,16 @@ window.AVIS = (function () {
     return empiler(n, 0);
   }
 
+  /* Ce qui suit un geste encore en cours (l'envoi d'un film de 150 Mo, qui
+   * met des minutes) : il reste jusqu'à ce que le geste le retire, sans
+   * minuterie, et les autres avis ne le poussent pas hors de la pile. */
+  function suivi(texte) {
+    var n = el("div.avis.neutre.suivi", { role: "status" },
+      el("span.avis-t", {}, texte),
+      el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
+    return empiler(n, 0);
+  }
+
   function retirer(n) {
     if (n && n.parentNode) n.parentNode.removeChild(n);
     if (n && n.classList && n.classList.contains("grave")) decaler();
@@ -109,5 +122,5 @@ window.AVIS = (function () {
   function fait(texte) { oublierRefus(); return poser(texte, "fait"); }
   function grave(texte) { return poser(texte, "grave", 0); }
 
-  return { poser: poser, action: action, attente: attente, refus: refus, fait: fait, grave: grave, retirer: retirer };
+  return { poser: poser, action: action, attente: attente, suivi: suivi, refus: refus, fait: fait, grave: grave, retirer: retirer };
 })();

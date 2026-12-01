@@ -280,3 +280,72 @@ test('le PowerPoint prend le rendu HD en ligne, l’original du disque en local'
   assert.deepEqual(copie(originaux(dossier)['assets/review/livrables/L-f-a.jpg']), { url: '/disque/matanga/kv/a.png', original: true },
     'en local, l’original du disque passe devant');
 });
+
+/* ————— Tour de correction 1 ————— */
+
+/* Un DOM où les classes se lisent et où un texte se réécrit, pour charger le
+ * vrai avis.js. */
+function classesLisibles(s) {
+  const creer = s.ctx.document.createElement, texte = s.ctx.document.createTextNode;
+  s.ctx.document.createTextNode = t => Object.defineProperty(texte(t), 'textContent',
+    { get() { return this.data; }, set(v) { this.data = String(v); } });
+  const trouver = (n, c) => {
+    for (const e of n.childNodes || []) {
+      if (String(e.className || '').split(' ').includes(c)) return e;
+      const r = trouver(e, c); if (r) return r;
+    }
+    return null;
+  };
+  s.ctx.document.createElement = t => {
+    const n = creer(t);
+    if (n && typeof n === 'object' && n.childNodes) {
+      n.classList = { contains: c => String(n.className || '').split(' ').includes(c), add() {}, remove() {}, toggle() {} };
+      n.querySelector = sel => trouver(n, sel.replace(/^\./, ''));
+      n.getBoundingClientRect = () => ({ top: 0, bottom: 0, height: 0 });
+    }
+    return n;
+  };
+}
+
+test('l’avis d’un gros envoi reste jusqu’à la réception, si longue soit-elle, et les autres avis ne le chassent pas', async () => {
+  const { s, l } = await installation();
+  navigateur(s);
+  classesLisibles(s);
+  /* Une horloge qu'on avance à la main. */
+  const minuteries = [];
+  s.ctx.setTimeout = (f, ms) => { minuteries.push({ f, ms, fait: false }); return minuteries.length; };
+  const avancer = ms => minuteries.filter(m => !m.fait && m.ms <= ms).forEach(m => { m.fait = true; m.f(); });
+  const ecoutes = [];
+  s.ctx.addEventListener = (type, f) => ecoutes.push([type, f]);
+  s.ctx.removeEventListener = (type, f) => { const i = ecoutes.findIndex(e => e[0] === type && e[1] === f); if (i >= 0) ecoutes.splice(i, 1); };
+  let xhr = null;
+  s.ctx.XMLHttpRequest = class {
+    constructor() { this.upload = {}; }
+    open(m, chemin) { this.chemin = chemin; }
+    setRequestHeader() {}
+    send() { xhr = this; }
+  };
+  await s.charger('avis');
+  const { AVIS, document } = s.ctx;
+  const pile = () => document.body.childNodes[0].childNodes;
+  const suivis = () => pile().filter(n => /\bsuivi\b/.test(n.className));
+  let fini = null;
+  s.ctx.IMAGE.accueillir(l, new File([new Uint8Array(3 * Mo)], 'spot.mov', { type: 'video/quicktime' }), x => { fini = x; });
+  const [suivi] = suivis();
+  assert.ok(suivi, 'un avis suit l’envoi');
+  assert.match(suivi.textContent, /^Envoi de « spot\.mov » \(3 Mo\)…/);
+  assert.deepEqual(ecoutes.map(e => e[0]), ['beforeunload'], 'fermer l’onglet pendant l’envoi demande confirmation');
+  xhr.upload.onprogress({ lengthComputable: true, loaded: Mo, total: 3 * Mo });
+  /* Quatre autres avis passent, et le temps passe : plus de 5,2 s. */
+  AVIS.fait('Un'); AVIS.fait('Deux'); AVIS.refus('Trois'); AVIS.poser('Quatre');
+  avancer(6000);
+  assert.deepEqual(suivis(), [suivi], 'l’avis de suivi est toujours là');
+  assert.match(suivi.textContent, /Envoi de « spot\.mov » \(3 Mo\) : 33 %/);
+  assert.equal(pile().length, 1, 'les autres avis, eux, se sont retirés');
+  /* À la réception, il se retire, et l'avis du dépôt le remplace. */
+  xhr.status = 200; xhr.responseText = '{"ok":true}'; xhr.onload();
+  assert.deepEqual(suivis(), []);
+  assert.deepEqual(ecoutes, [], 'la confirmation de fermeture se retire avec lui');
+  assert.ok(fini);
+  assert.match(pile().at(-1).textContent, /«\sspot\.mov\s» est au dossier/);
+});
