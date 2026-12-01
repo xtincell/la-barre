@@ -256,11 +256,21 @@ window.VUE_LIVRAISON = (function () {
     /* Ce que deviennent deux visuels posés sur la même pièce. Sur une version
      * validée, aucun ne devient le visuel : les deux y sont joints
      * (VERSIONS.choix, la réponse d'un lot posé sans question). */
+    function choixDe(l) { return window.VERSIONS && VERSIONS.choix ? VERSIONS.choix(l) : null; }
     function issueDouble(l) {
-      var c = window.VERSIONS && VERSIONS.choix ? VERSIONS.choix(l) : null;
+      var c = choixDe(l);
       return c && c.action === "demander" && c.parDefaut === "joindre"
-        ? ", dont la V" + c.numero + " est validée : tous deux y sont joints, sans changer son visuel"
+        ? " ; sa\u00a0V" + c.numero + " est validée : tous deux y sont joints, sans changer son visuel"
         : " : le dernier de la liste en devient le visuel, l'autre reste dans ses fichiers";
+    }
+
+    /* Un visuel sûr de sa pièce, dont la version attend sa décision avec le
+     * sien : posé sans question, il le remplace (VERSIONS.choix), et la ligne
+     * le dit avant qu'on valide, comme le bilan après. */
+    function issueSure(x) {
+      var c = visuel(x.f) ? choixDe(x.l) : null;
+      return c && c.action === "demander" && c.parDefaut === "remplacer"
+        ? " : remplacera le visuel de la\u00a0V" + c.numero + ", en attente de décision" : "";
     }
 
     var surs = r.filter(function (x) { return x.etat === "sur"; }).length;
@@ -295,17 +305,17 @@ window.VUE_LIVRAISON = (function () {
       return el("div.arb-l." + (reste ? "reste" : x.etat), {},
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
-          el("span.arb-e", {}, x.etat === "sur" ? "appariement sûr"
+          el("span.arb-e", {}, O.typo(x.etat === "sur" ? "appariement sûr" + issueSure(x)
             : autre ? "même pièce que " + cite(autre.f.name) + issueDouble(x.l)
             : x.etat === "hesite" ? "deux cases se valent — tranchez"
             : reste ? "ne ressemble à aucune autre pièce : reste sur " + cite(nomIci)
-            : "ne correspond à aucune case")),
+            : "ne correspond à aucune case"))),
         el("div.arb-c", {}, sel));
     });
 
     PANNEAU.sur("Déposer " + fichiers.length + (fichiers.length > 1 ? " fichiers" : " fichier"),
       (ou ? ou + " · " : "") + p.nom, el("div", {},
-      UI.banniere(aucun && !ici ? "rouge" : "",
+      UI.banniere(aucun && !ici ? "rouge" : "", O.typo(
         surs + (surs > 1 ? " fichiers trouvent leur case" : " fichier trouve sa case")
         + (hesite ? ", " + hesite + (hesite > 1 ? " hésitent" : " hésite") + " entre deux — le nom ne suffit pas à trancher" : "")
         + (doubles ? ", " + doubles + (doubles > 1 ? " vont" : " va") + " sur une pièce qu'un autre fichier du lot vise aussi" : "")
@@ -313,7 +323,7 @@ window.VUE_LIVRAISON = (function () {
             + (aucun > 1 ? "restent" : "reste") + " sur " + cite(nomIci)
             : ", " + aucun + (aucun > 1 ? " ne correspondent à rien et resteront dehors" : " ne correspond à rien et restera dehors")) : "")
         + ".  Rien n'est posé tant que vous n'avez pas validé : un artwork rangé sous le "
-        + "mauvais SKU s'imprime."),
+        + "mauvais SKU s'imprime.")),
 
       el("div.arb", {}, lignes),
 

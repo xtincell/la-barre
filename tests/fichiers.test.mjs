@@ -665,10 +665,10 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   assert.deepEqual(lignes.map(n => n.className), ['arb-l sur', 'arb-l hesite', 'arb-l reste'], 'ce qui reste sur la pièce n’est pas une erreur');
   assert.deepEqual(lignes.map(n => tous(n, e => e.className === 'arb-e')[0].textContent), [
     'appariement sûr',
-    'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0» : le dernier de la liste en devient le visuel, l\'autre reste dans ses fichiers',
-    'ne ressemble à aucune autre pièce : reste sur «\u00a0Key visual master · Orvelle\u00a0»']);
+    'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: le dernier de la liste en devient le visuel, l\'autre reste dans ses fichiers',
+    'ne ressemble à aucune autre pièce\u00a0: reste sur «\u00a0Key visual master · Orvelle\u00a0»'], 'les deux-points tiennent à ce qui les précède');
   assert.deepEqual(bannieres.at(-1), { ton: '', texte: '1 fichier trouve sa case, 1 va sur une pièce qu\'un autre fichier du lot vise aussi, '
-    + '1 ne ressemble à aucune autre pièce et reste sur «\u00a0Key visual master · Orvelle\u00a0».  Rien n\'est posé tant que vous n\'avez pas validé : '
+    + '1 ne ressemble à aucune autre pièce et reste sur «\u00a0Key visual master · Orvelle\u00a0».  Rien n\'est posé tant que vous n\'avez pas validé\u00a0: '
     + 'un artwork rangé sous le mauvais SKU s\'imprime.' });
   const options = tous(lignes[2], n => n.tagName === 'OPTION').map(n => n.textContent);
   assert.ok(options.includes('Key visual master · Orvelle'), 'la liste nomme la pièce comme la carte et la bannière');
@@ -690,7 +690,22 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
     () => {}, null, validee.l);
   const doublon = tous(validee.s.dernier(), n => /^arb-l /.test(n.className))[1];
   assert.equal(tous(doublon, e => e.className === 'arb-e')[0].textContent,
-    'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0», dont la V1 est validée : tous deux y sont joints, sans changer son visuel');
+    'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0; sa\u00a0V1 est validée\u00a0: tous deux y sont joints, sans changer son visuel',
+    '« sa V1 » : la version de la pièce, pas celle du fichier');
+  /* Un visuel sûr de sa pièce, dont la V1 attend sa décision avec le sien : la ligne dit qu'il le remplacera. */
+  const attente = await installation([
+    livrable('L', { nom: 'KV master commun Orvelle', version: 1, versions: [] }),
+    livrable('G', { nom: 'Key visual — Ghana', version: 1, vignette: 'assets/review/livrables/G-v1.jpg',
+      versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z' }] })]);
+  navigateur(attente.s);
+  attente.s.ctx.UI = { banniere: () => attente.s.ctx.document.createElement('div') };
+  await attente.s.charger('vue-livraison');
+  const G1 = attente.p.livrables[1];
+  attente.s.ctx.IMAGE.apparier = () => [{ f: { name: 'KV-GH-Orvelle-V2.jpg', size: 10 }, l: G1, etat: 'sur', score: 1, autres: [{ l: G1, s: 1 }] }];
+  attente.s.ctx.VUE_LIVRAISON.arbitrer(attente.p, attente.p.livrables, [{ name: 'KV-GH-Orvelle-V2.jpg', size: 10 }], () => {}, null, attente.l);
+  const sure = tous(attente.s.dernier(), n => /^arb-l /.test(n.className))[0];
+  assert.equal(tous(sure, e => e.className === 'arb-e')[0].textContent,
+    'appariement sûr\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
   /* Un KV et sa maquette en PDF sur la même pièce, c'est le cas normal : le PDF
    * ne peut pas devenir le visuel, et garde sa vraie hésitation. */
   const maquette = await installation([livrable('G', { nom: 'Key visual — Ghana' }), livrable('S', { nom: 'Post social 1:1 — Ghana' })]);
