@@ -860,6 +860,23 @@ try {
     assert.notEqual(v5.visuel.vignette, visuel);
     assert.deepEqual([empile.version, empile.vignette, v5.verdict], [5, v5.visuel.vignette, null]);
     assert.equal((await telecharger(v4.visuel.vignette)).statut, 200, 'Le fichier de la V4 est toujours servi');
+    // La pile des versions, dans « Versions et dépendances » : la plus récente
+    // en haut, chacune avec son visuel et sa décision ; une version d'avant
+    // que La Barre garde chaque visuel le dit, avec la date.
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/origine');
+    const pile = principal.locator('.vsp-liste > li');
+    await pile.first().waitFor();
+    assert.deepEqual(await pile.evaluateAll(ns => ns.map(n => n.getAttribute('data-version'))), ['5', '4', '3', '2', '1'], 'La V5, puis la V4');
+    assert.equal(await pile.nth(0).locator('img').getAttribute('src'), v5.visuel.vignette, 'La V5 montre son visuel');
+    assert.equal(await pile.nth(1).locator('img').getAttribute('src'), visuel, 'La V4 montre le sien');
+    await pile.nth(0).locator('.vsp-t').getByText('actuelle', { exact: true }).waitFor();
+    await pile.nth(1).locator('.vsp-t').getByText('Modifs demandées', { exact: true }).waitFor();
+    await pile.nth(1).getByText('Agrandir le logo', { exact: true }).waitFor();
+    assert.match(await pile.nth(1).getByRole('link', { name: 'Voir la V4', exact: true }).getAttribute('href'), /\/L-demo\/juger\/4$/);
+    assert.equal(await pile.nth(0).getByRole('link', { name: 'Voir la V5' }).count(), 0, 'La version actuelle ne renvoie pas à elle-même');
+    await principal.locator('.vsp').getByRole('button', { name: 'Comparer la V4 et la V5', exact: true }).waitFor();
+    assert.match(await pile.nth(4).locator('.vsp-vide').textContent(),
+      /^Visuel non conservé \(avant le \d+(er)? [a-zéû.]+\) : La Barre ne gardait alors que le dernier visuel d'une pièce\.$/);
     await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
     const archiveV4 = principal.locator('.rvp-archive');
     await archiveV4.getByRole('heading', { name: 'Version 4 · historique' }).waitFor();

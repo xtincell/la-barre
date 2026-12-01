@@ -197,7 +197,7 @@ window.VUE_ASSET = (function () {
       el("div.rvp-plan", {},
         visuelVersion(l, numero, KV.titre(l) + " — V" + numero),
         el("div.rvp-pupitre", {}, ancienne.verdict ? etatVerdict(ancienne) : el("p", {}, "Aucune décision enregistrée."),
-          ancienne.juge_le ? el("p.rvp-meta", {}, O.joli(ancienne.juge_le)) : null,
+          ancienne.juge_le ? el("p.rvp-meta", {}, O.joli(ancienne.juge_le, true)) : null,
           ancienne.motif ? el("p", {}, ancienne.motif) : null,
           comparer, ouverture)),
       fichiersRevue(l, numero),
@@ -258,11 +258,11 @@ window.VUE_ASSET = (function () {
           el("ul.rvp-docs", {}, historique.map(function (n) {
             var d = VERSIONS.decisionDe(l, n);
             return el("li", {}, ongletLien(lien, "juger", "rvp-lien", "Version " + n, n),
-              d ? " · " + nomVerdict(d.verdict) + (d.juge_le ? " · " + O.joli(d.juge_le) : "") : null);
+              d ? " · " + nomVerdict(d.verdict) + (d.juge_le ? " · " + O.joli(d.juge_le, true) : "") : null);
           }))) : null,
         el("nav.rvp-liens", { "aria-label": "Autres actions du livrable" }, zoom, annotation,
           ongletLien(lien, "poser", "b.nu", "Visuels et fichiers"),
-          ongletLien(lien, "origine", "b.nu", "Origine et dépendances"))));
+          ongletLien(lien, "origine", "b.nu", "Versions et dépendances"))));
   }
 
   function remise(p, l, lien, apres) {
@@ -718,7 +718,7 @@ window.VUE_ASSET = (function () {
     var t = VERSION.tours(l, l.toursVendus);
     return el("div.as-bloc.vsp", {},
       el("div.asb-t", {}, "Les versions",
-        el("span", {}, O.pluriel(pile.length, "version") + " · V" + pile[0].numero + " en cours")),
+        el("span", {}, O.pluriel(pile.length, "version") + " · V" + pile[0].numero + " actuelle")),
       t.depasse
         ? UI.banniere("rouge", t.faits + " allers-retours consommés pour " + t.vendus + " vendus : " + t.depasse + " au-delà du périmètre.")
         : t.vendus ? el("p.vsp-tours", {}, t.faits + " / " + t.vendus + " allers-retours consommés") : null,
@@ -726,24 +726,27 @@ window.VUE_ASSET = (function () {
       el("ol.vsp-liste", {}, pile.map(function (x) { return carteVersion(l, x, lien); })));
   }
 
+  /* Une fermeture d'origine client ou périmètre compte dans les
+   * allers-retours vendus : la carte le dit, comme le faisait le fil. */
   function carteVersion(l, x, lien) {
     var d = x.decision, f = x.fermeture, s = x.soumission;
     var o = f && f.origine ? VERSION.ORIGINES[f.origine] || { nom: f.origine } : null;
     var accroche = f && f.etat && f.etat.kv && f.etat.kv.copy;
-    return el("li.vsp-v" + (x.courante ? ".actuelle" : ""), {},
+    return el("li.vsp-v" + (x.courante ? ".actuelle" : ""), { "data-version": String(x.numero) },
       el("div.vsp-visuel", {}, x.visuel.absent
         ? el("span.vsp-vide", {}, VERSIONS.texteAbsent(x.visuel))
         : IMAGE.media(Object.assign({}, x.visuel, { nom: (window.KV && KV.titre ? KV.titre(l) : l.nom) + " — V" + x.numero }), "carte")),
       el("div.vsp-c", {},
         el("div.vsp-t", {}, el("b", {}, "V" + x.numero),
-          x.courante ? UI.eti("en cours", "terne") : null,
-          d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente") : null),
-        s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le)
-          + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le) : "")) : null,
+          x.courante ? UI.eti("actuelle", "terne") : null,
+          d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente") : null,
+          o && o.cout ? UI.eti("comptée", "alerte") : null),
+        s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le, true)
+          + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le, true) : "")) : null,
         d && d.motif ? el("div.vsp-m", {}, d.motif) : null,
         o ? [el("div.aspc-o", {}, "Fermée par : " + o.nom),
           f.motif ? el("div.aspc-m", {}, f.motif) : null,
-          f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le)) : null] : null,
+          f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le, true)) : null] : null,
         accroche ? el("div.aspc-d", {}, "Accroche d'alors : « " + accroche + " »") : null,
         !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la V" + x.numero) : null));
   }

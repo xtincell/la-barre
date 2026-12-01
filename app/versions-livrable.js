@@ -199,7 +199,7 @@ window.VERSIONS = (function () {
   function texteAbsent(x) {
     if (!x || !x.absent) return "";
     if (x.conserve) return "Aucun visuel déposé sur la V" + x.numero + ".";
-    return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant) + ")" : "")
+    return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant, true) + ")" : "")
       + " : La Barre ne gardait alors que le dernier visuel d'une pièce.";
   }
 
