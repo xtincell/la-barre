@@ -605,7 +605,7 @@ window.IMAGE = (function () {
       apres(false);
       return;
     }
-    var enLigne = !demonstration() && location.protocol !== "file:" && !!window.fetch;
+    var serveur = !demonstration() && location.protocol !== "file:" && !!window.fetch;
     var annonce = (l.releve || {}).fichier || null;
     var ecart = annonce && !proche(f.name, annonce)
       ? "  Le tableau annonçait « " + annonce + " » : les deux noms ne se ressemblent pas — "
@@ -640,9 +640,27 @@ window.IMAGE = (function () {
       if (!discret) statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
     }
 
-    /* `d` : { emplacement, visuel, horsHd, nonDepose }. L'emplacement est le
-     * fichier servi (la vignette, pour une photo devenue visuel) ; le visuel,
-     * ses rendus ({vignette, hd}, {review, original}…). */
+    /* Ce qu'on dit d'un fichier qui n'entre que par son nom, faute d'avoir
+     * pu partir : pourquoi, et ce qu'on peut faire. Le reposer tel quel ne
+     * sert que si c'est le réseau qui a manqué. */
+    function parNom(d) {
+      var e = d.erreur || {};
+      var nom = "seul son nom entre à la base";
+      if (d.trop || e.statut === 413) {
+        return "  Il " + (d.trop ? "pèse " + Math.round(f.size / 1048576) + " Mo, au-delà des " + plafondMo() + " Mo acceptés ici"
+          : "dépasse " + (e.plafondMo ? String(e.plafondMo).replace(".", ",") + " Mo, " : "") + "la taille que La Barre accepte ici")
+          + " : " + nom + ". Déposez une version plus légère pour la revue ; le master reste sur le Drive.";
+      }
+      if (e.statut === 403) {
+        return "  " + (original && ext !== "pdf" ? "Ce format ne se dépose pas encore ici" : "La Barre ne l'a pas reçu ici")
+          + " : " + nom + ", et le fichier reste où il est.";
+      }
+      return "  Il n'a pas pu être déposé ici : " + nom + ". Posez-le de nouveau pour qu'il s'ouvre depuis la pièce.";
+    }
+
+    /* `d` : { emplacement, visuel, horsHd, fixe, nonDepose, trop, erreur }.
+     * L'emplacement est le fichier servi (la vignette, pour une photo devenue
+     * visuel) ; le visuel, ses rendus ({vignette, hd}, {review, original}…). */
     function inscrire(d) {
       var chemin = d.emplacement || "";
       var regardable = !!chemin;
@@ -676,23 +694,29 @@ window.IMAGE = (function () {
       patienter(null);
       if (!muet) {
         DEPOT.enregistrer();
+        /* Un .mov peut être un ProRes que ce navigateur ne lit pas : il
+         * s'ouvre alors en téléchargement (media). */
+        var regarder = ext === "mov" || ext === "m4v"
+          ? "  Il s'ouvre depuis la carte ; si votre navigateur ne le lit pas, il se télécharge."
+          : "  Il se regarde depuis la carte.";
+        var fixe = d.fixe ? "  Les GIF ne se déposent pas encore tels quels ici : sa première image est posée, sans l'animation." : "";
         /* Un visuel remplacé sur une version qui attend sa décision : l'avis
          * le dit, et pas seulement que le fichier est au dossier. Les
          * guillemets et les deux-points tiennent à ce qui les précède. */
         AVIS.fait(O.typo(nouvelle
           ? "« " + f.name + " » devient la\u00a0V" + nouvelle.n + " " + titre + "."
-            + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + (d.horsHd ? HORS_HD : "") + ecart
+            + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + fixe + (d.horsHd ? HORS_HD : "") + ecart
           : visuel && geste === "remplacer"
           ? "« " + f.name + " » remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision."
-            + (d.horsHd ? HORS_HD : "") + ecart
+            + fixe + (d.horsHd ? HORS_HD : "") + ecart
           : enAttente
           ? "« " + f.name + " » devient le visuel de la\u00a0V" + enAttente + " " + titre + ", toujours en attente de décision."
-            + (d.horsHd ? HORS_HD : "") + ecart
+            + fixe + (d.horsHd ? HORS_HD : "") + ecart
           : "« " + f.name + " » est au dossier " + titre + "."
-          + (visuel ? "  Il se regarde depuis la carte." + (d.horsHd ? HORS_HD : "")
+          + (visuel ? regarder + fixe + (d.horsHd ? HORS_HD : "")
             : geste === "joindre" && regardable ? "  Il est joint à la\u00a0V" + numero + ", sans changer son visuel."
             : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
-            : d.nonDepose ? "  Il n'a pas pu être déposé ici : seul son nom entre à la base. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce."
+            : d.nonDepose ? parNom(d)
             : "  Le fichier reste où il est : seul son nom entre à la base.")
           + ecart));
       }
@@ -704,7 +728,7 @@ window.IMAGE = (function () {
      * la question d'abord, avant que le fichier ne parte. Là où rien ne peut
      * partir (la démonstration, une page ouverte sans serveur), le refus
      * vient seul, sans question avant. */
-    var visuelPossible = etage === "asset" && montrable && (!original || f.size <= plafond) && enLigne;
+    var visuelPossible = etage === "asset" && montrable && (!original || f.size <= plafond) && serveur;
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
     if (choix && choix.action === "demander") {
       if (muet) { geste = choix.parDefaut; recevoir(); return; }
@@ -779,28 +803,36 @@ window.IMAGE = (function () {
 
       /* Ce qui ne se regarde pas n'a rien à faire sur ce serveur. */
       if (!photo) { inscrire({ emplacement: "" }); return; }
-      if (!peutEnvoyer(apres)) return;
+      recevoirPhoto(pret);
+    }
 
-      /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
-       * de la poser. Devenue visuel, elle monte en vignette puis en rendu
-       * haute définition ; si seul ce dernier échoue, la vignette suffit à
-       * poser le visuel, et l'avis le dit. */
+    /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
+     * de la poser. Devenue visuel, elle monte en vignette puis en rendu
+     * haute définition ; si seul ce dernier échoue, la vignette suffit à
+     * poser le visuel, et l'avis le dit. `plus` s'ajoute à ce qui est
+     * inscrit (un GIF réduit faute de pouvoir partir tel quel). */
+    function recevoirPhoto(pret, plus) {
+      if (!peutEnvoyer(apres)) return;
       var base = "assets/review/livrables/" + l.id + "-" + O.id("f");
       var visuelVoulu = etage === "asset" && geste !== "joindre";
+      function poser(d) {
+        Object.keys(plus || {}).forEach(function (k) { d[k] = plus[k]; });
+        inscrire(d);
+      }
       function suite(r) {
         patienter("Envoi de « " + f.name + " »…");
         if (!visuelVoulu) {
           envoyer(base + ".jpg", r.hd || r.vignette, f.name, function (e) {
             if (e) { refuser(e); return; }
-            inscrire({ emplacement: base + ".jpg" });
+            poser({ emplacement: base + ".jpg" });
           });
           return;
         }
         envoyer(base + ".jpg", r.vignette, f.name, function (e) {
           if (e) { refuser(e); return; }
-          if (!r.hd) { inscrire({ emplacement: base + ".jpg", visuel: { vignette: base + ".jpg" } }); return; }
+          if (!r.hd) { poser({ emplacement: base + ".jpg", visuel: { vignette: base + ".jpg" } }); return; }
           envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) {
-            inscrire({ emplacement: base + ".jpg", horsHd: !!e2,
+            poser({ emplacement: base + ".jpg", horsHd: !!e2,
               visuel: e2 ? { vignette: base + ".jpg" } : { vignette: base + ".jpg", hd: base + "-hd.jpg" } });
           });
         });
@@ -809,34 +841,19 @@ window.IMAGE = (function () {
     }
 
     /* Un original monte tel quel : un film se juge sur ce qui a été monté, un
-     * GIF garde son animation, un BAT en PDF est la pièce elle-même. Le PDF
-     * trop lourd, en démonstration ou hors ligne, entre par son nom, comme
-     * avant ; refusé par le serveur, aussi : le refus est dit, et le nom
-     * entre quand même. Un film ou un GIF refusé ne se juge pas sur son nom :
-     * rien n'entre. */
+     * GIF garde son animation, un BAT en PDF est la pièce elle-même. Au-delà
+     * du plafond, en démonstration ou hors ligne pour un PDF, il entre par son
+     * nom, et l'avis dit pourquoi (parNom). */
     function recevoirOriginal() {
       var pdf = ext === "pdf";
-      if (f.size > plafond) {
-        if (pdf) { inscrire({ emplacement: "" }); return; }
-        AVIS.refus(O.typo("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
-          + "Au-delà de " + plafondMo() + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
-          + "de revue plus léger, le master reste sur le Drive."));
-        apres(false);
-        return;
-      }
-      if (pdf && !enLigne) { inscrire({ emplacement: "" }); return; }
+      if (f.size > plafond) { inscrire({ emplacement: "", nonDepose: true, trop: true }); return; }
+      if (pdf && !serveur) { inscrire({ emplacement: "" }); return; }
       if (!peutEnvoyer(apres)) return;
       var chemin = ORIGINAUX + l.id + "-" + O.id("f") + "." + ext;
       /* Au-delà de 2 Mo, l'avis de progression de l'envoi dit déjà qu'il part. */
       patienter("Envoi de « " + f.name + " »…", f.size >= SUIVI_OCTETS);
       envoyer(chemin, f, f.name, function (e) {
-        if (e) {
-          if (!pdf) { refuser(e); return; }
-          patienter(null);
-          AVIS.refus(O.typo(refusEnvoi(e, "Ce fichier", f.name)));
-          inscrire({ emplacement: "", nonDepose: true });
-          return;
-        }
+        if (e) { repli(e); return; }
         if (pdf) { inscrire({ emplacement: chemin }); return; }
         if (FILMS[ext]) { inscrire({ emplacement: chemin, visuel: { review: chemin, original: chemin } }); return; }
         imageFixe(function (fixe) {
@@ -844,6 +861,19 @@ window.IMAGE = (function () {
             : { vignette: chemin, original: chemin } });
         });
       }, pdf ? "application/pdf" : null);
+    }
+
+    /* Un original refusé. Un relais qui ne reçoit pas encore ce format (403 :
+     * le GIF, le .mov, tant que La Fusée ne les connaît pas) : on revient à ce
+     * qui se faisait avant, le GIF réduit en image fixe comme une photo, le
+     * film inscrit par son nom. Trop lourd pour le serveur (413) : son nom
+     * entre, avec la taille acceptée. Un PDF refusé entre par son nom, comme
+     * avant. Un film que le réseau a coupé ne se juge pas sur son nom : le
+     * refus est dit, rien n'entre, et on peut le reposer. */
+    function repli(e) {
+      if (e.statut === 403 && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
+      if (ext === "pdf" || e.statut === 403 || e.statut === 413) { inscrire({ emplacement: "", nonDepose: true, erreur: e }); return; }
+      refuser(e);
     }
 
     /* Un GIF devenu visuel : les listes montrent sa première image, fixe et

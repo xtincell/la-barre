@@ -12,6 +12,8 @@ const app = fileURLToPath(new URL('../app/', import.meta.url));
 const copie = x => JSON.parse(JSON.stringify(x));
 const attendre = () => new Promise(r => setTimeout(r, 5));
 const Mo = 1048576;
+/* Les avis tiennent leurs guillemets et leurs deux-points (O.typo) : on les lit ici sans les espaces insécables. */
+const plat = t => String(t).replace(/\u00a0/g, ' ');
 
 async function installation(livrables = [livrable('L', { nom: 'Affiche lancement', version: 1, versions: [] })]) {
   const s = await bac(app, 43);
@@ -86,6 +88,8 @@ test('un film .mov devient le visuel tel quel ; un PDF s’ouvre depuis la pièc
   assert.deepEqual([l.review, l.original, l.vignette], [nav.envois[0].chemin, nav.envois[0].chemin, 'assets/review/livrables/L-ancien.jpg'],
     'le film devient le visuel ; l’image d’avant reste son affiche');
   assert.equal(IMAGE.media(l, 'toile').video.getAttribute('src'), l.review);
+  /* Un .mov peut être un ProRes que le navigateur ne lit pas : l'avis ne promet pas qu'il se regarde. */
+  assert.match(plat(nav.faits.pop()), /« animatique-v1\.mov » est au dossier d’Affiche lancement\.\s+Il s'ouvre depuis la carte ; si votre navigateur ne le lit pas, il se télécharge\.$/);
   /* Le PDF posé à l'étage du visuel monte aussi, et se range à côté. */
   const pdf = { name: 'maquette.pdf', type: 'application/pdf', size: 40 * Mo };
   const fiche = await new Promise(r => IMAGE.accueillir(l, pdf, r, false, 'asset'));
@@ -106,17 +110,23 @@ test('le plafond : 200 Mo par défaut, ou celui de la maison ; au-delà de celui
   nav.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 80 * Mo });
   await attendre();
   assert.equal(nav.envois.length, 1, 'le dépôt a été tenté');
-  assert.equal(s.refus.pop(), '«\u00a0spot.mov\u00a0» n\'a pas été enregistré\u00a0: il dépasse 50 Mo, la taille que La Barre accepte ici. '
-    + 'Déposez un rendu de revue plus léger\u00a0; le master reste sur le Drive.');
-  assert.deepEqual([l.review, (l.fichiers || []).length], [undefined, 0], 'rien n’entre');
-  /* La maison suit le serveur : au-delà de son plafond, rien ne part. */
+  /* Le film n'est pas le visuel : seul son nom entre, comme un .ai, et l'avis
+   * dit la taille que le serveur accepte. */
+  assert.match(nav.faits.pop(), /«\u00a0spot\.mov\u00a0» est au dossier d’Affiche lancement\.\s+Il dépasse 50 Mo, la taille que La Barre accepte ici\u00a0: seul son nom entre à la base\. Déposez une version plus légère pour la revue\u00a0; le master reste sur le Drive\.$/);
+  assert.deepEqual([l.review, copie(l.fichiers.map(f => [f.nom, f.type, f.emplacement]))], [undefined, [['spot.mov', 'asset', '']]]);
+  assert.deepEqual(s.refus, [], 'aucun refus effacé aussitôt par l’avis final');
+  /* La maison suit le serveur : au-delà de son plafond, rien ne part, et le nom entre. */
   s.ctx.MAISON.doctrine.fichiers = { plafondMo: 50 };
   assert.equal(IMAGE.plafondMo(), 50);
   IMAGE.importer(l, () => {});
-  nav.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 80 * Mo });
-  assert.match(s.refus.pop(), /^«\u00a0spot\.mov\u00a0» pèse 80 Mo\. Au-delà de 50 Mo, le fichier ne se dépose pas ici/);
+  nav.choisir({ name: 'master-prores.mov', type: 'video/quicktime', size: 500 * Mo });
+  assert.match(nav.faits.pop(), /«\u00a0master-prores\.mov\u00a0» est au dossier d’Affiche lancement\.\s+Il pèse 500 Mo, au-delà des 50 Mo acceptés ici\u00a0: seul son nom entre à la base\. Déposez une version plus légère pour la revue\u00a0; le master reste sur le Drive\.$/);
   assert.equal(nav.envois.length, 1, 'rien ne part');
-  /* Un PDF trop lourd entre par son nom, comme avant. */
+  assert.deepEqual(copie(l.fichiers.at(-1)).emplacement, '');
+  /* Un GIF trop lourd aussi ; un PDF trop lourd entre par son nom, comme avant. */
+  IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'anim-lourd.gif', type: 'image/gif', size: 60 * Mo });
+  assert.match(plat(nav.faits.pop()), /« anim-lourd\.gif » est au dossier .*au-delà des 50 Mo acceptés ici : seul son nom entre/);
   const fiche = await new Promise(r => IMAGE.accueillir(l, { name: 'bat-lourd.pdf', size: 60 * Mo }, r, false, 'bat'));
   assert.deepEqual([fiche.nom, fiche.emplacement, nav.envois.length], ['bat-lourd.pdf', '', 1]);
 });
@@ -348,4 +358,26 @@ test('l’avis d’un gros envoi reste jusqu’à la réception, si longue soit-
   assert.deepEqual(ecoutes, [], 'la confirmation de fermeture se retire avec lui');
   assert.ok(fini);
   assert.match(pile().at(-1).textContent, /«\sspot\.mov\s» est au dossier/);
+});
+
+test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF devient une image fixe, le film entre par son nom', async () => {
+  const refuse = chemin => /originaux\/.*\.(gif|mov)$/.test(chemin) ? { ok: false, status: 403, json: () => Promise.reject(new Error('texte')) } : null;
+  const { s, l, IMAGE } = await installation();
+  const nav = navigateur(s, { reponse: refuse });
+  IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
+  for (let i = 0; i < 10 && nav.envois.length < 3; i++) await attendre();
+  assert.deepEqual(nav.envois.map(e => e.chemin.replace(/-f-[a-z0-9]+/, '-f-x')),
+    ['assets/review/originaux/L-f-x.gif', 'assets/review/livrables/L-f-x.jpg', 'assets/review/livrables/L-f-x-hd.jpg'],
+    'refusé tel quel, il repart réduit, comme avant');
+  assert.deepEqual([l.vignette, l.hd, l.review], [nav.envois[1].chemin, nav.envois[2].chemin, undefined]);
+  assert.match(plat(nav.faits.pop()), /« anim\.gif » est au dossier d’Affiche lancement\.\s+Il se regarde depuis la carte\.\s+Les GIF ne se déposent pas encore tels quels ici : sa première image est posée, sans l'animation\.$/);
+  const film = await installation();
+  const nav2 = navigateur(film.s, { reponse: refuse });
+  film.IMAGE.importer(film.l, () => {});
+  nav2.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 30 * Mo });
+  await attendre();
+  assert.deepEqual([nav2.envois.length, film.l.review, copie(film.l.fichiers.map(f => [f.nom, f.emplacement]))], [1, undefined, [['spot.mov', '']]]);
+  assert.match(plat(nav2.faits.pop()), /« spot\.mov » est au dossier .*Ce format ne se dépose pas encore ici : seul son nom entre à la base, et le fichier reste où il est\.$/);
+  assert.deepEqual(film.s.refus, []);
 });

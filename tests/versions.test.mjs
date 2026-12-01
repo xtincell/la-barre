@@ -955,7 +955,7 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   assert.deepEqual(await Promise.all(nav.envois.map(e => lire(e[2]))), ['REDUIT-900', 'REDUIT-2400'], 'ce qui part est l’image réduite');
   assert.deepEqual([l.vignette, l.hd], [nav.envois[0][0], nav.envois[1][0]]);
   assert.match(plat(nav.faits.pop()), /^« affiche-print\.png » est au dossier d’Affiche 4×3\./, '« d’ » devant une voyelle');
-  /* Un film de 27 Mo part tel quel ; au-delà de 200 Mo, il est refusé : il ne se réduit pas. */
+  /* Un film de 27 Mo part tel quel ; au-delà de 200 Mo, rien ne part : il ne se réduit pas, et seul son nom entre. */
   s.ctx.IMAGE.importer(l, () => {});
   const spot = { name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 };
   nav.choisir(spot);
@@ -965,8 +965,9 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   assert.deepEqual([l.review, l.original], [nav.envois[2][0], nav.envois[2][0]]);
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'spot-master.mov', type: 'video/quicktime', size: 250 * 1048576 });
-  assert.match(s.refus.pop(), /«\u00a0spot-master\.mov\u00a0» pèse 250 Mo\. Au-delà de 200 Mo, le fichier ne se dépose pas ici/);
+  assert.match(plat(nav.faits.pop()), /« spot-master\.mov » est au dossier d’Affiche 4×3\.\s+Il pèse 250 Mo, au-delà des 200 Mo acceptés ici : seul son nom entre à la base\. Déposez une version plus légère pour la revue ; le master reste sur le Drive\.$/);
   assert.equal(nav.envois.length, 3, 'rien ne part');
+  assert.deepEqual([l.review, l.fichiers.at(-1).nom, l.fichiers.at(-1).emplacement], [nav.envois[2][0], 'spot-master.mov', ''], 'le visuel reste le film déposé');
   /* La version suivante nomme la pièce de la même façon. L'affiche posée
    * plus haut l'a été avant la soumission de la V1 : c'est son visuel. */
   l.fichiers[0].quand = '2026-11-02T08:00:00.000Z';

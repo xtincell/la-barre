@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { bac, semer, projet, livrable, PERSONNES, saisie, soumettre, bouton, cliquer } from './decisions-scenarios.mjs';
 
 const app = fileURLToPath(new URL('../app/', import.meta.url));
+/* Les avis tiennent leurs guillemets et leurs deux-points (O.typo) : on les lit ici sans les espaces insécables. */
+const plat = t => String(t).replace(/\u00a0/g, ' ');
 const saisiePreuve = {
   nom: 'Accusé de réception',
   url: 'https://documents.example.test/remises/42.pdf',
@@ -785,19 +787,25 @@ test('le PDF posé à l’étage du BAT monte tel quel sous originaux/ ; un .ai 
   assert.doesNotMatch(suivi.textContent, /sans pièce jointe/);
 });
 
-test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son nom, comme avant, et le dit', async () => {
+test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son nom, comme avant, et dit pourquoi', async () => {
   const x = await televersement();
   const { IMAGE, REMISE } = x.s.ctx;
   const dits = [];
   x.s.ctx.AVIS.fait = m => dits.push(m);
   const { ci } = x;
-  x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false }) };
+  x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false, plafond_mo: 2 }) };
   const pdf = await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-imprimeur.pdf', size: 4096, donnee: 'data:application/pdf;base64,JVBERi0xLjQK' }, r, false, 'bat'));
   assert.equal(x.envois.length, 1, 'le dépôt a été tenté');
-  assert.match(x.s.refus.at(-1), /pas été enregistré/, 'le refus du serveur est dit');
   assert.deepEqual([pdf.type, pdf.nom, pdf.emplacement, pdf.signataire], ['bat', 'BAT-imprimeur.pdf', '', null]);
-  assert.match(dits.at(-1), /^«\u00a0BAT-imprimeur\.pdf\u00a0» est au dossier de .*Il n'a pas pu être déposé ici\u00a0: seul son nom entre à la base\./);
+  /* L'avis final dit la raison, au lieu d'effacer le refus qui la disait ;
+   * reposer le même fichier mènerait au même refus : il ne le propose pas. */
+  assert.match(dits.at(-1), /^«\u00a0BAT-imprimeur\.pdf\u00a0» est au dossier de .*Il dépasse 2 Mo, la taille que La Barre accepte ici\u00a0: seul son nom entre à la base\. Déposez une version plus légère pour la revue\u00a0; le master reste sur le Drive\.$/);
+  assert.doesNotMatch(dits.at(-1), /Posez-le de nouveau/);
   assert.equal(REMISE.etatPiece(ci).cle, 'bat', 'posé sans signataire, le BAT reste à accorder');
+  /* Refusé faute de réseau, il entre aussi par son nom, et là, le reposer sert. */
+  x.reponse = { ok: false, status: 503, json: () => Promise.reject(new Error('html')) };
+  await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-reseau.pdf', size: 4096, donnee: 'data:application/pdf;base64,JVBERi0xLjQK' }, r, false, 'bat'));
+  assert.match(plat(dits.at(-1)), /Il n'a pas pu être déposé ici : seul son nom entre à la base\. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce\.$/);
   /* Dans un lot apparié, le PDF refusé compte comme posé par son nom, pas comme « à poser ». */
   const bilan = await new Promise(r => IMAGE.poserLot([{ l: ci, f: { name: 'BAT-v2.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' } }], r));
   assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0, remplaces: 0 });
