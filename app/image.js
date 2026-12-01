@@ -129,7 +129,11 @@ window.IMAGE = (function () {
         envoyer(base + ".jpg", r.vignette, f.name, function (e) {
           if (e) { AVIS.refus(refusEnvoi(e, "Ce visuel", f.name)); return; }
           if (!r.hd) { apres(base + ".jpg", null); return; }
-          envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) { apres(base + ".jpg", e2 ? null : base + "-hd.jpg"); });
+          envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) {
+            apres(base + ".jpg", e2 ? null : base + "-hd.jpg");
+            /* La vignette suffit à poser le visuel ; ce qui manque se dit. */
+            if (e2) AVIS.fait("Le visuel est posé." + HORS_HD);
+          });
         });
       });
     });

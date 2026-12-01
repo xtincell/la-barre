@@ -458,3 +458,15 @@ test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le
   assert.deepEqual(etages, ['asset', 'bat', 'bat', 'bat', 'bat', 'asset', 'asset']);
   assert.equal(await etage('Maquette-print-GH.pdf', 'bat'), 'bat');
 });
+
+test('hors d’une pièce, un rendu HD qui n’arrive pas est dit', async () => {
+  const { s, p } = await installation();
+  const nav = navigateur(s, { reponse: chemin => /-hd\.jpg$/.test(chemin) ? { ok: false, status: 503, json: () => Promise.reject(new Error('html')) } : null });
+  const piste = { id: 'PI-1', titre: 'Piste' };
+  p.sections = { pistes: [piste] };
+  cliquer(s.ctx.IMAGE.bouton(piste, () => {}));
+  nav.choisir({ name: 'piste.png', type: 'image/png', size: 5 * Mo });
+  await attendre();
+  assert.deepEqual([piste.vignette, piste.hd], [nav.envois[0].chemin, undefined]);
+  assert.equal(nav.faits.pop(), 'Le visuel est posé.  Seul l\'aperçu a pu partir : déposez le fichier de nouveau pour le voir en haute définition.');
+});
