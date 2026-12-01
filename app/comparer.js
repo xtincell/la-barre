@@ -8,7 +8,10 @@
  *   superposition    la seconde par-dessus la première, plus ou moins opaque ;
  *   rideau           un trait qu'on tire : la V1 à gauche, la V2 à droite.
  * Tout se règle au doigt (on tire sur l'image) et au clavier (un curseur, les
- * flèches). Un film ne se superpose pas : il se regarde côte à côte.
+ * flèches). Un film ne se superpose pas : il se regarde côte à côte. Côte à
+ * côte, une version s'agrandit d'un clic (ou d'Entrée) pour vérifier un
+ * détail ; les repères V1 et V2 se lisent au-dessus de l'image, jamais
+ * dessus : ils ne cachent ni un titre ni un logo.
  *
  * Aucun effet au chargement.
  */
@@ -64,7 +67,7 @@ window.COMPARER = (function () {
     var possible = !!(avant && avant.src && apres && apres.src) && !films;
     var etat = {
       mode: MODES.some(function (m) { return m.cle === mode; }) && (possible || mode === "cote") ? mode : "cote",
-      part: 50, rideau: 50,
+      part: 50, rideau: 50, loupe: null,
     };
     var racine = el("div.cmp");
     var scene = el("div.cmp-scene");
@@ -77,11 +80,12 @@ window.COMPARER = (function () {
     function choisir(cle) {
       if (etat.mode === cle) return;
       etat.mode = cle;
+      etat.loupe = null;
       dessiner();
       if (options.quand) options.quand(cle);
     }
 
-    /* La scène prend les proportions de l'image d'après. */
+    /* La scène, et ses repères, prennent les proportions de l'image d'après. */
     function proportions(boite, img) {
       function regler() {
         if (!img.naturalWidth || !img.naturalHeight) return;
@@ -111,30 +115,56 @@ window.COMPARER = (function () {
       });
     }
 
+    /* Une version agrandie, seule sur la largeur ; un second clic, ou
+     * « Revoir les deux », rend le côte à côte. */
+    function volet(x, cle) {
+      var nom = etat.loupe === cle ? "Revoir les deux versions" : "Agrandir la " + x.titre;
+      var corps = media(x, "cmp-media");
+      var zoomable = !!(x && x.src) && !film(x);
+      var fig = el("figure.cmp-volet" + (etat.loupe === cle ? ".cmp-agrandi" : ""), {}, legende(x), corps);
+      if (!zoomable) return fig;
+      corps.setAttribute("role", "button");
+      corps.setAttribute("tabindex", "0");
+      corps.setAttribute("aria-label", nom);
+      corps.setAttribute("title", nom);
+      corps.setAttribute("data-volet", cle);
+      function basculer() { etat.loupe = etat.loupe === cle ? null : cle; dessiner(); focaliser(".cmp-cote [data-volet='" + cle + "']"); }
+      corps.addEventListener("click", basculer);
+      corps.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); basculer(); }
+      });
+      return fig;
+    }
+
     function cote() {
-      return el("div.cmp-cote", {},
-        el("figure.cmp-volet", {}, media(avant, "cmp-media"), legende(avant)),
-        el("figure.cmp-volet", {}, media(apres, "cmp-media"), legende(apres)));
+      var seul = etat.loupe === "avant" ? [volet(avant, "avant")] : etat.loupe === "apres" ? [volet(apres, "apres")] : null;
+      return el("div.cmp-cote" + (seul ? ".cmp-loupe" : ""), {}, seul || [volet(avant, "avant"), volet(apres, "apres")]);
+    }
+
+    /* Les repères, au-dessus de la scène : à gauche la version d'avant, à
+     * droite celle d'après, avec leur décision. */
+    function reperes() {
+      function repere(x) { return el("span.cmp-repere", {}, el("b", {}, x.titre), x.legende ? el("span", {}, x.legende) : null); }
+      return el("div.cmp-reperes", { "aria-hidden": "true" }, repere(avant), repere(apres));
     }
 
     function superposition() {
       var dessus = media(apres, "cmp-calque.cmp-dessus");
       dessus.style.opacity = String(etat.part / 100);
       var dessous = media(avant, "cmp-calque");
-      var boite = el("div.cmp-pile", { "data-geste": "superposition" }, dessous, dessus,
-        el("span.cmp-marque.cmp-gauche", { "aria-hidden": "true" }, avant.titre),
-        el("span.cmp-marque.cmp-droite", { "aria-hidden": "true" }, apres.titre));
-      proportions(boite, dessus);
+      var boite = el("div.cmp-pile", { "data-geste": "superposition" }, dessous, dessus);
       function regler(v) {
         etat.part = v;
         dessus.style.opacity = String(v / 100);
         reglage.regler(v);
       }
       function dire(v) { return v + " % de la " + apres.titre + " par-dessus la " + avant.titre; }
-      var reglage = curseur(id + "-part", "Part de la " + apres.titre, etat.part, dire, regler);
+      var reglage = curseur(id + "-part", "Opacité de la " + apres.titre, etat.part, dire, regler);
       tirer(boite, regler);
-      return el("div.cmp-bloc", {}, boite, reglage,
+      var bloc = el("div.cmp-bloc", {}, reperes(), boite, reglage,
         el("p.cmp-aide", {}, "Tirez sur l'image ou le curseur : à gauche la " + avant.titre + ", à droite la " + apres.titre + "."));
+      proportions(bloc, dessus);
+      return bloc;
     }
 
     function rideau() {
@@ -142,10 +172,7 @@ window.COMPARER = (function () {
       var dessus = media(apres, "cmp-calque");
       var voile = el("div.cmp-voile", {}, dessus);
       var trait = el("div.cmp-trait", { "aria-hidden": "true" }, el("span.cmp-poignee", {}));
-      var boite = el("div.cmp-pile.cmp-rideau", { "data-geste": "rideau" }, dessous, voile, trait,
-        el("span.cmp-marque.cmp-gauche", { "aria-hidden": "true" }, avant.titre),
-        el("span.cmp-marque.cmp-droite", { "aria-hidden": "true" }, apres.titre));
-      proportions(boite, dessus);
+      var boite = el("div.cmp-pile.cmp-rideau", { "data-geste": "rideau" }, dessous, voile, trait);
       function poser(v) {
         boite.style.setProperty("--cmp-rideau", v + "%");
       }
@@ -158,8 +185,10 @@ window.COMPARER = (function () {
       var reglage = curseur(id + "-rideau", "Position du rideau", etat.rideau, dire, regler);
       poser(etat.rideau);
       tirer(boite, regler);
-      return el("div.cmp-bloc", {}, boite, reglage,
+      var bloc = el("div.cmp-bloc", {}, reperes(), boite, reglage,
         el("p.cmp-aide", {}, "Tirez le trait sur l'image, ou réglez le curseur : à gauche la " + avant.titre + ", à droite la " + apres.titre + "."));
+      proportions(bloc, dessus);
+      return bloc;
     }
 
     function dessiner() {
@@ -168,6 +197,9 @@ window.COMPARER = (function () {
       O.vider(scene);
       scene.appendChild(etat.mode === "superposition" ? superposition() : etat.mode === "rideau" ? rideau() : cote());
     }
+    /* Le focus suit la version agrandie sans faire défiler le panneau :
+     * sa légende et les façons de comparer restent en vue. */
+    function focaliser(sel) { var n = scene.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
 
     racine.appendChild(el("div.cmp-modes", { role: "group", "aria-label": "Façon de comparer" }, boutons));
     if (films) racine.appendChild(el("p.cmp-aide", {}, "Un film se compare côte à côte."));
@@ -194,8 +226,8 @@ window.COMPARER = (function () {
     var v = VERSIONS.visuelDe(l, n);
     var d = VERSIONS.decisionDe(l, n);
     var courante = Number(n) === VERSIONS.numero(l);
-    var dit = d ? [nomVerdict(d.verdict), d.juge_le ? O.joli(d.juge_le) : null].filter(Boolean).join(" · ")
-      : courante ? "version en cours" : "";
+    var dit = d ? [nomVerdict(d.verdict), d.juge_le ? O.joli(d.juge_le, true) : null].filter(Boolean).join(" · ")
+      : courante ? "version actuelle" : "";
     return { numero: Number(n), titre: "V" + n, legende: dit, src: v.absent ? null : IMAGE.source(v),
       vide: v.absent ? VERSIONS.texteAbsent(v) : null };
   }
@@ -220,12 +252,22 @@ window.COMPARER = (function () {
       return el("div.cmp-version", {}, el("label", { for: id }, libelle), s);
     }
 
+    /* Ce qui avait été demandé sur la version d'avant : c'est ce qu'on
+     * vient vérifier, en tête, avant les images. */
+    function demande(n) {
+      var d = VERSIONS.decisionDe(l, n);
+      if (!d || !d.motif || !/^(retour|reserve)$/.test(d.verdict)) return null;
+      return el("p.cmp-demande", {}, el("b", {}, (nomVerdict(d.verdict) || "Demandé") + " sur la V" + n + " : "), "« " + d.motif + " »");
+    }
+
     /* Deux versions seulement : il n'y a rien à choisir. */
     function dessiner() {
       O.vider(zone);
       if (nums.length > 2) zone.appendChild(el("div.cmp-versions", {},
         choix("cmp-avant", "Avant", avant, apres, function (n) { avant = n; dessiner(); focaliser("#cmp-avant"); }),
         choix("cmp-apres", "Après", apres, avant, function (n) { apres = n; dessiner(); focaliser("#cmp-apres"); })));
+      var dit = demande(avant);
+      if (dit) zone.appendChild(dit);
       zone.appendChild(vue(entree(l, avant), entree(l, apres), mode, { quand: function (m) { mode = m; garderMode(m); } }));
     }
     function focaliser(sel) { var n = zone.querySelector(sel); if (n) n.focus(); }

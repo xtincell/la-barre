@@ -445,3 +445,23 @@ test('« Comparer » ne s’offre pas entre deux versions qui montrent le même 
   V.deposer(p, l, { vignette: 'assets/review/livrables/v3.jpg' });
   assert.ok(s.ctx.COMPARER.bouton(p, l, 2, 3));
 });
+
+test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la version d’avant', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
+    motif: 'Le logo plus grand', juge_le: '2026-11-05T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  cliquer(s.ctx.COMPARER.bouton(p, l, 1, 2, 'Comparer avec la V1'));
+  const panneau = s.dernier();
+  assert.match(texte(parcourir(panneau, n => /cmp-demande/.test(n.className))[0]), /^Modifs demandées sur la V1 : « Le logo plus grand »$/);
+  assert.deepEqual(parcourir(panneau, n => /cmp-legende/.test(n.className)).map(texte), ['V1Modifs demandées · 5 nov.', 'V2version actuelle']);
+  /* Côte à côte, une version s'agrandit d'un clic, et revient. */
+  const v2 = parcourir(panneau, n => n.getAttribute && n.getAttribute('data-volet') === 'apres')[0];
+  assert.equal(v2.getAttribute('aria-label'), 'Agrandir la V2');
+  for (const f of v2.ecouteurs.click) f.call(v2, {});
+  const seule = parcourir(panneau, n => n.tagName === 'IMG').map(n => n.getAttribute('src'));
+  assert.deepEqual(seule, ['assets/review/livrables/v2.jpg'], 'la V2 seule, sur toute la largeur');
+  const retour = parcourir(panneau, n => n.getAttribute && n.getAttribute('data-volet') === 'apres')[0];
+  assert.equal(retour.getAttribute('aria-label'), 'Revoir les deux versions');
+  for (const f of retour.ecouteurs.click) f.call(retour, {});
+  assert.equal(parcourir(panneau, n => n.tagName === 'IMG').length, 2);
+});

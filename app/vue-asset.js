@@ -186,7 +186,7 @@ window.VUE_ASSET = (function () {
     var ancienne = versions.find(function (v) { return v.verdict; }) || versions[0];
     var ouverture = ongletLien(lien, "juger", "b.rvp-action", "Voir le livrable actuel", null);
     var suite = VERSIONS.suivante(l, numero);
-    var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la V" + suite.numero, "b.rvp-action") : null;
+    var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la V" + suite.numero, "b.rvp-comparer") : null;
     if (!ancienne) return el("section.rvp-archive", {}, el("h2", {}, "Version introuvable"), ouverture);
     var motive = versions.find(function (v) { return v.close_le && v.motif; });
     var preuves = (p.preuvesRemise || []).filter(function (r) {
@@ -226,7 +226,7 @@ window.VUE_ASSET = (function () {
       ? el("p.rvp-demande", {}, el("b", {}, nomVerdict(avant.decision.verdict) + " sur la V" + avant.numero + " : "),
           "« " + avant.decision.motif + " »")
       : null;
-    var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la V" + avant.numero, "b.rvp-action") : null;
+    var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la V" + avant.numero, "b.rvp-comparer") : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
     var documents = fichiersRevue(l, numero);
@@ -242,9 +242,11 @@ window.VUE_ASSET = (function () {
             el("p.rvp-meta", {}, (marche ? marche.nom : "Marché non renseigné") + " · V" + numero),
             el("div.rvp-etat", { tabindex: "-1" }, verdict || !lecture ? etatVerdict(v, enCours, ailleurs)
               : UI.eti(v ? "Consultation" : "Version à soumettre", "terne"))),
+          /* Ce qui avait été demandé, et de quoi le vérifier, avant de
+           * décider : au-dessus des boutons, pas sous le pli. */
+          demande || comparer ? el("div.rvp-avant", {}, demande, comparer) : null,
           !verdict && critere ? el("p.rvp-critere", {}, critere) : null,
           action,
-          demande || comparer ? el("div.rvp-avant", {}, demande, comparer) : null,
           verdict && v.motif ? el("p.rvp-motif", {}, v.motif) : null,
           !lecture && verdict ? VUE_LIVRABLE.changerDecision(p, l, version, apres) : null)),
       el("div.rvp-annexes", {},

@@ -64,7 +64,7 @@
 .rvp-meta, .rvp-critere, .rvp-motif { margin: 0; }
 .rvp-meta { color: var(--clair-doux); font-weight: 600; }
 .rvp-critere { font-size: 16px; line-height: 1.34; }
-.rvp-action { min-height: 44px; max-width: 100%; white-space: normal; text-align: center; }
+.rvp-action, .rvp-comparer { min-height: 44px; max-width: 100%; white-space: normal; text-align: center; }
 .rvp-decision, .rvp-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rvp-autre summary { padding-block: 12px; cursor: pointer; }
 .rvp-decision > .rvp-autre { flex-basis: 100%; }
@@ -82,8 +82,9 @@
 .rvp-docs a { display: inline-flex; align-items: center; }
 .rvp-archive h2 { margin: 0 0 12px; font-size: clamp(20px, 2.5vw, 25px); }
 .rvp-archive > .rvp-docs, .rvp-archive > .rvp-meta { margin-top: 12px; }
-/* Ce qui a été demandé sur la version d'avant, et de quoi la comparer. */
-.rvp-avant { display: grid; gap: 8px; justify-items: start; width: 100%; padding-top: 10px; border-top: 1px solid var(--trait); }
+/* Ce qui a été demandé sur la version d'avant, et de quoi la comparer :
+ * au-dessus des boutons de décision. */
+.rvp-avant { display: grid; gap: 8px; justify-items: start; width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--trait); }
 .rvp-demande { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 
 /* Un fichier déposé sur une version jugée : la question, une fois. */
@@ -99,23 +100,39 @@
 /* Comparer deux versions : côte à côte, superposées, ou sous un rideau. La
  * scène prend les proportions de l'image ; on la tire au doigt (un glissement
  * vertical reste au défilement) ou on règle le curseur au clavier. */
-.panneau.dessus.cmp-panneau { width: min(900px, 100%); }
+.panneau.cmp-panneau { width: 100vw; max-width: 100vw; }
 .cmp-zone, .cmp, .cmp-bloc { display: grid; gap: 12px; min-width: 0; }
+.cmp-demande { margin: 0; padding: 8px 12px; line-height: 1.45; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
 .cmp-versions, .cmp-modes { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
 .cmp-modes { gap: 6px; }
 .cmp-version { display: grid; gap: 4px; }
 .cmp-version label, .cmp-reglage label { font-size: 13px; color: var(--clair-terne); }
 .cmp-version select { min-height: 44px; min-width: 6.5rem; }
 .cmp-mode[aria-pressed="true"] { background: var(--studio-bleu-pale); border-color: var(--studio-bleu); color: var(--studio-bleu); }
-.cmp-cote { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.cmp-volet { display: grid; gap: 6px; min-width: 0; margin: 0; }
-.cmp-volet .cmp-media { display: block; width: 100%; height: auto; max-height: 56vh; max-height: 56svh; object-fit: contain;
+/* Les légendes au-dessus des images, sur une même ligne de grille : elles
+ * s'alignent même quand l'une revient à la ligne. Sous 768 px, les deux
+ * versions s'empilent, chacune sur toute la largeur. */
+.cmp-cote { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; gap: 6px 8px; }
+.cmp-volet { display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: 6px; min-width: 0; margin: 0; align-content: start; }
+.cmp-loupe { grid-template-columns: minmax(0, 1fr); }
+.cmp-volet .cmp-media { display: block; width: 100%; height: auto; max-height: 72vh; max-height: 72svh; object-fit: contain;
   background: var(--surface-3); border-radius: 6px; }
-.cmp-legende { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 13px; color: var(--clair-terne); }
-.cmp-legende b { color: var(--clair); }
+.cmp-volet [role="button"] { cursor: zoom-in; }
+.cmp-agrandi [role="button"] { cursor: zoom-out; }
+.cmp-agrandi .cmp-media { max-height: none; }
+@media (max-width: 767px) {
+  .cmp-cote { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .cmp-volet { grid-row: auto; grid-template-rows: none; }
+}
+.cmp-legende, .cmp-repere { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 13px; color: var(--clair-terne); }
+.cmp-legende b, .cmp-repere b { color: var(--clair); }
+.cmp-bloc { --cmp-ratio: 1.3333; }
+.cmp-reperes { display: flex; justify-content: space-between; gap: 8px 16px; margin-inline: auto;
+  width: min(100%, calc(64vh * var(--cmp-ratio))); width: min(100%, calc(64svh * var(--cmp-ratio))); }
+.cmp-reperes .cmp-repere:last-child { justify-content: flex-end; text-align: end; }
 .cmp-vide { margin: 0; padding: 16px; font-size: 13px; line-height: 1.45; color: var(--clair-terne); background: var(--surface-3); border-radius: 6px; }
-.cmp-pile { --cmp-ratio: 1.3333; position: relative; overflow: hidden; margin-inline: auto;
-  width: min(100%, calc(56vh * var(--cmp-ratio))); width: min(100%, calc(56svh * var(--cmp-ratio)));
+.cmp-pile { position: relative; overflow: hidden; margin-inline: auto;
+  width: min(100%, calc(64vh * var(--cmp-ratio))); width: min(100%, calc(64svh * var(--cmp-ratio)));
   aspect-ratio: var(--cmp-ratio); background: var(--surface-3); border-radius: 6px;
   touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: ew-resize; }
 .cmp-calque { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
@@ -125,10 +142,6 @@
 .cmp-poignee { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px;
   border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
 .cmp-poignee::before { content: "\2194"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--clair); font-size: 18px; }
-.cmp-marque { position: absolute; top: 8px; padding: 2px 8px; border-radius: 4px; background: rgba(20, 20, 20, .74); color: #fff;
-  font: 600 12px var(--affichage); pointer-events: none; }
-.cmp-gauche { left: 8px; }
-.cmp-droite { right: 8px; }
 .cmp-reglage { display: grid; gap: 2px; }
 .cmp-curseur { width: 100%; min-height: 44px; margin: 0; accent-color: var(--studio-bleu); }
 .cmp-aide { margin: 0; font-size: 13px; line-height: 1.45; color: var(--clair-terne); }
