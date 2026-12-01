@@ -79,13 +79,15 @@ test('déposer un visuel ouvre la version suivante ; la précédente garde le si
 });
 
 test('une version soumise sur l’image d’avant garde cette image quand la suivante arrive', async () => {
-  /* La V3 a apporté l'image (son fichier) ; la V4, soumise sans nouveau
-   * fichier, la montrait. La V5 déposée ne la lui retire pas. */
+  /* La V3 a apporté l'image (son fichier, posé avant sa décision) ; la V4,
+   * soumise sans nouveau fichier, la montrait. La V5 déposée ne la lui
+   * retire pas. */
   const { p, l, V } = await installation([
-    { n: 3, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'approuve' },
-    { n: 4, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', motif: 'Agrandir le logo' },
+    { n: 3, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-10-02T08:00:00.000Z' },
+    { n: 4, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', motif: 'Agrandir le logo', juge_le: '2026-10-06T08:00:00.000Z' },
   ], { version: 4, vignette: 'assets/review/livrables/L-v3.jpg',
-    fichiers: [{ id: 'F-3', type: 'asset', nom: 'v3.jpg', emplacement: 'assets/review/livrables/L-v3.jpg', version: 3 }] });
+    fichiers: [{ id: 'F-3', type: 'asset', nom: 'v3.jpg', emplacement: 'assets/review/livrables/L-v3.jpg', version: 3,
+      quand: '2026-09-30T08:00:00.000Z' }] });
   assert.equal(V.proprietaire(l), 3);
   assert.equal(V.visuelDe(l, 4).vignette, 'assets/review/livrables/L-v3.jpg');
   const c = V.choix(l);
@@ -102,8 +104,9 @@ test('une version écrite avant ce module retrouve son visuel, ou dit qu’il n�
     { n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', juge_le: '2026-10-02T08:00:00.000Z' },
     { n: 2, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', juge_le: '2026-10-06T08:00:00.000Z' },
   ], { version: 2, vignette: 'assets/review/vignettes/v2.jpg',
-    fichiers: [{ id: 'F-1', type: 'asset', nom: 'kv-v1.jpg', emplacement: 'assets/review/livrables/L-f-1.jpg', version: 1 }] });
-  assert.equal(V.visuelDe(l, 1).vignette, 'assets/review/livrables/L-f-1.jpg', 'le fichier déposé sur la V1 la montre encore');
+    fichiers: [{ id: 'F-1', type: 'asset', nom: 'kv-v1.jpg', emplacement: 'assets/review/livrables/L-f-1.jpg', version: 1,
+      quand: '2026-09-30T08:00:00.000Z' }] });
+  assert.equal(V.visuelDe(l, 1).vignette, 'assets/review/livrables/L-f-1.jpg', 'le fichier posé avant la décision de la V1 la montre encore');
   assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/vignettes/v2.jpg');
   l.fichiers = [];
   const absent = V.visuelDe(l, 1);
@@ -120,6 +123,53 @@ test('une version écrite avant ce module retrouve son visuel, ou dit qu’il n�
   sans.V.deposer(sans.p, sans.l, { vignette: 'assets/review/livrables/x.jpg' });
   assert.equal(sans.V.texteAbsent(sans.V.visuelDe(sans.l, 1)), 'Aucun visuel déposé sur la V1.');
   void s;
+});
+
+/* Avant ce module, « Soumettre une version » ne recevait pas de fichier : le
+ * fichier de la V2 se posait pendant que la pièce était encore en V1, et
+ * portait donc le numéro 1. C'est sa date qui dit à quelle version il
+ * appartient : posé après la décision sur la V1, il est celui de la V2. */
+test('deux fichiers étiquetés V1 : la date dit lequel est celui de la V2, avant et après le dépôt de la V3', async () => {
+  const versions = [
+    { n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', motif: 'Logo plus grand', juge_le: '2026-10-02T08:00:00.000Z' },
+    { n: 2, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', motif: 'Fond plus clair', juge_le: '2026-10-06T08:00:00.000Z' },
+  ];
+  const fichiers = [
+    { id: 'F1', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/L-f-v1.jpg', version: 1, quand: '2026-09-30T08:00:00.000Z' },
+    { id: 'F2', type: 'asset', nom: 'v2.jpg', emplacement: 'assets/review/livrables/L-f-v2.jpg', version: 1, quand: '2026-10-03T08:00:00.000Z' },
+  ];
+  const { s, p, l, V } = await installation(copie(versions), { version: 2, vignette: 'assets/review/livrables/L-f-v2.jpg', fichiers: copie(fichiers) });
+  assert.equal(V.proprietaire(l), 2, 'le fichier posé après la décision sur la V1 est celui de la V2');
+  assert.equal(V.visuelDe(l, 1).vignette, 'assets/review/livrables/L-f-v1.jpg', 'la V1 montre son propre fichier, pas l’image corrigée');
+  assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/livrables/L-f-v2.jpg');
+  assert.ok(s.ctx.COMPARER.bouton(p, l, 1, 2), 'les deux versions se comparent');
+  V.deposer(p, l, { vignette: 'assets/review/livrables/L-f-v3.jpg' });
+  assert.deepEqual(copie(l.versions.map(v => [v.n, v.visuel && v.visuel.vignette])),
+    [[1, null], [2, 'assets/review/livrables/L-f-v2.jpg'], [3, 'assets/review/livrables/L-f-v3.jpg']],
+    'la V2 garde son image ; rien n’est écrit sur la V1 par déduction');
+  assert.deepEqual([1, 2, 3].map(n => V.visuelDe(l, n).vignette),
+    ['assets/review/livrables/L-f-v1.jpg', 'assets/review/livrables/L-f-v2.jpg', 'assets/review/livrables/L-f-v3.jpg']);
+  assert.deepEqual(copie(V.comparables(l)), [1, 2, 3]);
+
+  /* Sans date, rien ne s'attribue : la V1 dit que son visuel n'a pas été
+   * conservé, plutôt que de montrer l'image de la V2, et le dépôt de la V3
+   * ne lui en écrit aucun. */
+  const sansDate = fichiers.map(({ quand, ...f }) => f);
+  const doute = await installation(copie(versions), { version: 2, vignette: 'assets/review/livrables/L-f-v2.jpg', fichiers: sansDate });
+  assert.equal(doute.V.proprietaire(doute.l), null);
+  assert.equal(doute.V.visuelDe(doute.l, 1).absent, true);
+  assert.equal(doute.V.visuelDe(doute.l, 2).vignette, 'assets/review/livrables/L-f-v2.jpg', 'la version en cours montre le visuel de la pièce');
+  assert.equal(doute.s.ctx.COMPARER.bouton(doute.p, doute.l, 1, 2), null);
+  doute.V.deposer(doute.p, doute.l, { vignette: 'assets/review/livrables/L-f-v3.jpg' });
+  assert.deepEqual(copie(doute.l.versions.map(v => [v.n, v.visuel && v.visuel.vignette])),
+    [[1, null], [2, 'assets/review/livrables/L-f-v2.jpg'], [3, 'assets/review/livrables/L-f-v3.jpg']]);
+  assert.match(doute.V.texteAbsent(doute.V.visuelDe(doute.l, 1)), /^Visuel non conservé/);
+
+  /* Un fichier dont le numéro contredit la date (étiqueté V3, posé pendant
+   * la V1) n'est attribué à aucune version. */
+  const contredit = await installation(copie(versions), { version: 2, vignette: 'assets/review/livrables/L-f-v2.jpg',
+    fichiers: [{ ...fichiers[0], version: 3 }, fichiers[1]] });
+  assert.equal(contredit.V.visuelDe(contredit.l, 1).absent, true);
 });
 
 test('une fermeture (« Nouvelle version ») garde les chemins du visuel, plus seulement « avaitVisuel »', async () => {

@@ -9,8 +9,9 @@
  * Rien de nouveau à la racine de la base : la version porte un champ de plus,
  * `visuel` ({vignette, review, hd, original, type, pages}), facultatif. Une
  * version écrite avant ce module se relit telle quelle : son visuel se
- * retrouve, quand il le peut, dans une fermeture qui l'a gardé ou dans les
- * fichiers déposés sur elle ; sinon l'écran dit qu'il n'a pas été conservé.
+ * retrouve, quand il le peut, dans une fermeture qui l'a gardé ou dans le
+ * fichier posé pendant qu'elle courait, d'après sa date ; sinon l'écran dit
+ * qu'il n'a pas été conservé.
  *
  * Deux façons d'écrire une version coexistent, et toutes deux se lisent ici :
  * la soumission ({n, soumis_le, verdict}), qui attend une décision, et la
@@ -110,6 +111,9 @@ window.VERSIONS = (function () {
   function vivant(l) { return dePiece(l, false); }
   function garder(l) { return dePiece(l, true); }
 
+  /* Une version écrite par ce module a dit ce qu'elle montrait. */
+  function aDit(e) { return Object.prototype.hasOwnProperty.call(e, "visuel"); }
+
   function cle(v) { return v ? source(v) : null; }
 
   /* Le visuel qu'une entrée a gardé : le sien, ou celui de l'état archivé
@@ -120,22 +124,73 @@ window.VERSIONS = (function () {
     return normaliser(e.visuel) || normaliser(e.etat);
   }
 
-  /* Un fichier déposé sur cette version, que La Barre sert et qui se regarde :
-   * c'est là que se retrouve le visuel d'une version écrite avant ce module.
-   * Chaque dépôt avait son propre chemin, et le fichier est resté. */
+  /* ————————————————————— Quand une version a couru ————————————————————— */
+
+  /* Un fichier posé avant ce module porte le numéro que la pièce avait au
+   * moment du dépôt, pas celui de la version qu'il a fait voir : le fichier
+   * de la V2 se posait quand la pièce était encore en V1, avant « Soumettre
+   * une version ». Son numéro ne suffit donc pas ; sa date, si.
+   *
+   * Une version court de la fin de la précédente (sa décision, ou sa
+   * fermeture quand elle vient après) jusqu'à sa propre décision, ou sa
+   * fermeture ; la version en cours, sans décision, court encore. Sans date
+   * sûre, on ne sait pas, et on ne devine pas : mieux vaut « visuel non
+   * conservé » que l'image d'une autre version. */
+  function temps(x) {
+    var t = x ? Date.parse(x) : NaN;
+    return isFinite(t) ? t : null;
+  }
+
+  function fin(l, k) {
+    var d = decisionDe(l, k);
+    if (d) return temps(d.juge_le);
+    var f = de(l, k).filter(fermee).pop();
+    if (f) return temps(f.close_le);
+    return k === numero(l) ? Infinity : null;
+  }
+
+  function depart(l, k) {
+    var avant = numeros(l).filter(function (x) { return x < k; });
+    if (!avant.length) return -Infinity;
+    var j = avant[avant.length - 1], d = decisionDe(l, j), bornes = [];
+    if (d) bornes.push(temps(d.juge_le));
+    de(l, j).filter(fermee).forEach(function (f) { bornes.push(temps(f.close_le)); });
+    if (!bornes.length || bornes.indexOf(null) !== -1) return null;
+    return Math.max.apply(null, bornes);
+  }
+
+  /* La version qu'un fichier a fait voir : celle qui courait quand il a été
+   * posé, si son numéro ne la contredit pas (le sien, ou celui de la version
+   * d'avant, pour un fichier posé avant la soumission). Sinon null. */
+  function versionDuFichier(l, f) {
+    var t = temps(f && f.quand);
+    if (t === null) return null;
+    var nums = numeros(l), etiquette = Number((f && f.version) || 1);
+    for (var i = 0; i < nums.length; i++) {
+      var k = nums[i], a = depart(l, k), b = fin(l, k);
+      if (a === null || b === null || !(t > a && t <= b)) continue;
+      return etiquette <= k && etiquette >= (i ? nums[i - 1] : k) ? k : null;
+    }
+    return null;
+  }
+
+  /* Le fichier posé pendant que la version courait, que La Barre sert et qui
+   * se regarde : c'est là que se retrouve le visuel d'une version écrite
+   * avant ce module. Chaque dépôt avait son propre chemin, et le fichier est
+   * resté. Le dernier posé est celui qui a été regardé. */
   var SERVI = /^assets\/review\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\/[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|mp4|webm|mov|m4v)$/i;
   function fichierDe(l, n) {
     var f = ((l && l.fichiers) || []).filter(function (x) {
-      return x && x.type === "asset" && Number(x.version || 1) === Number(n)
-        && SERVI.test(String(x.emplacement || "")) && String(x.emplacement).indexOf("..") === -1;
-    }).pop();
+      return x && x.type === "asset" && SERVI.test(String(x.emplacement || "")) && String(x.emplacement).indexOf("..") === -1
+        && versionDuFichier(l, x) === Number(n);
+    }).sort(function (a, b) { return temps(a.quand) - temps(b.quand); }).pop();
     if (!f) return null;
     return normaliser(estVideo(f.emplacement) ? { review: f.emplacement } : { vignette: f.emplacement });
   }
 
-  /* La version qui a apporté le visuel que la pièce montre : celle du fichier
-   * qui le porte, ou la plus ancienne qui l'a gardé. Sans trace, la version
-   * en cours. */
+  /* La version qui a apporté le visuel que la pièce montre, quand on la
+   * sait : celle que la date de son fichier désigne, ou la plus ancienne qui
+   * l'a gardé. Sinon null : un numéro seul ne désigne rien. */
   function proprietaire(l) {
     var v = vivant(l);
     if (!v) return null;
@@ -143,13 +198,14 @@ window.VERSIONS = (function () {
     var f = ((l && l.fichiers) || []).filter(function (x) {
       return x && x.emplacement && (x.emplacement === l.vignette || x.emplacement === l.review);
     }).pop();
-    if (f) return Number(f.version || 1);
+    var k = f ? versionDuFichier(l, f) : null;
+    if (k !== null) return k;
     var n = null;
     entrees(l).forEach(function (e) {
-      var k = nombre(e), g = visuelEntree(e);
-      if (k && g && cle(g) === c && (n === null || k < n)) n = k;
+      var m = nombre(e), g = visuelEntree(e);
+      if (m && g && cle(g) === c && (n === null || m < n)) n = m;
     });
-    return n === null ? numero(l) : n;
+    return n;
   }
 
   /* Le jour où cette base a commencé à garder le visuel de chaque version :
@@ -174,6 +230,7 @@ window.VERSIONS = (function () {
     var cur = numero(l);
     n = n === undefined || n === null || n === "" ? cur : Number(n);
     var es = de(l, n);
+    var recente = es.some(aDit);
     if (n === cur) {
       var v = vivant(l);
       if (v) return v;
@@ -182,17 +239,19 @@ window.VERSIONS = (function () {
         var g = visuelEntree(es[i]);
         if (g) return g;
       }
-      /* Rien gardé : elle montrait le visuel actuel si c'est elle qui l'a
-       * apporté, ou si elle l'a reçu d'une version d'avant ; sinon, le
-       * fichier déposé sur elle. */
-      var o = proprietaire(l);
-      if (o !== null && o <= n) return vivant(l);
-      var f = fichierDe(l, n);
-      if (f) return f;
+      /* Une version écrite par ce module a dit ce qu'elle montrait : rien ne
+       * se cherche ailleurs. Une plus ancienne se retrouve par les dates : le
+       * fichier posé pendant qu'elle courait ; ou le visuel actuel, quand son
+       * fichier date d'elle ou d'avant elle (il n'a pas changé depuis). */
+      if (!recente) {
+        var f = fichierDe(l, n);
+        if (f) return f;
+        var o = proprietaire(l);
+        if (o !== null && o <= n) return vivant(l);
+      }
     }
     /* Rien à montrer. Une version écrite depuis ce module dit qu'elle n'avait
      * pas de visuel ; une plus ancienne, qu'il n'a pas été conservé. */
-    var recente = es.some(function (e) { return Object.prototype.hasOwnProperty.call(e, "visuel"); });
     return { absent: true, numero: n, conserve: recente || n === cur, avant: recente || n === cur ? null : debut() };
   }
 
@@ -248,24 +307,31 @@ window.VERSIONS = (function () {
     return Math.max.apply(null, numeros(l)) + 1;
   }
 
-  /* Avant que le visuel de la pièce change, chaque version qui le montrait
-   * le garde, si rien ne l'avait encore gardé : celle qui l'a apporté, et
-   * celles d'après qui l'ont reçu sans en déposer d'autre (une V4 soumise
-   * sur l'image de la V3 montrait l'image de la V3). Gardé après coup, le
-   * visuel porte sa date, qui ne compte pas comme le jour où La Barre a
-   * commencé à garder chaque visuel (debut). */
+  /* Avant que le visuel de la pièce change, la version en cours le garde, si
+   * rien ne l'avait encore gardé. Les versions d'avant ne gardent quelque
+   * chose que si les dates le prouvent : à partir de celle qui a apporté le
+   * visuel (la date de son fichier, ou ce qu'une version a gardé), chacune
+   * garde le fichier posé pendant qu'elle courait, ou, sans fichier à elle,
+   * celui qu'elle a reçu (une V4 soumise sur l'image de la V3 montrait
+   * l'image de la V3). Rien ne s'écrit d'après un numéro seul : dans le
+   * doute, la version dira que son visuel n'a pas été conservé. Gardé après coup, le visuel porte sa date, qui ne compte pas
+   * comme le jour où La Barre a commencé à garder chaque visuel (debut). */
   function figer(l) {
     var g = garder(l);
     if (!g) return [];
-    var cur = numero(l), depuis = proprietaire(l) || cur, quand = null, faits = [];
+    var cur = numero(l), o = proprietaire(l), quand = null, faits = [];
     numeros(l).forEach(function (n) {
-      if (n < depuis || n > cur) return;
+      if (n > cur) return;
       var es = de(l, n);
       if (!es.length || es.some(visuelEntree)) return;
+      var v = n === cur ? g
+        : es.some(aDit) || o === null || o > n ? null
+        : fichierDe(l, n) || g;
+      if (!v) return;
       var soumises = es.filter(function (e) { return !fermee(e); });
       var e = soumises[soumises.length - 1] || es[es.length - 1];
       quand = quand || new Date().toISOString();
-      e.visuel = Object.assign({}, g, { garde_le: quand });
+      e.visuel = Object.assign({}, v, { garde_le: quand });
       faits.push(e);
     });
     return faits;
@@ -347,7 +413,8 @@ window.VERSIONS = (function () {
     if (!c) return { action: "poser" };
     var verdict = c.objet.verdict || null;
     var montre = !!vivant(l);
-    var propre = montre && proprietaire(l) === c.numero;
+    var o = montre ? proprietaire(l) : null;
+    var propre = montre && (o === null || o === c.numero);
     var aRevoir = verdict === "retour" || verdict === "reserve" || verdict === "hors";
     if (!aRevoir && !propre && !(verdict && montre)) return { action: "poser", numero: c.numero };
     var parDefaut = aRevoir ? "nouvelle" : verdict ? "joindre" : "remplacer";
