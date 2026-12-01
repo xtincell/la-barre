@@ -15,7 +15,9 @@
  * La haute définition : une vignette du dépôt pèse 200 Ko ; son original est au
  * disque, nommé par `master` (une image) ou `source` (un film) sur l'objet qui
  * porte la vignette. En local, l'export lit l'original ; en ligne, le disque
- * n'est pas joignable et l'export prend les aperçus — l'écran le dit.
+ * n'est pas joignable : l'export prend le rendu haute définition (2 400 px)
+ * déposé avec la vignette (`hd`), et l'aperçu pour un visuel posé avant
+ * lui — l'écran le dit.
  *
  * Ce que PowerPoint ne refait pas comme le navigateur, et qu'on assume : la
  * coupure des lignes peut tomber un mot plus tôt ou plus tard (les zones de
@@ -59,26 +61,35 @@ window.EXPORT_PPTX = (function () {
 
   /* ————————————————————— Les originaux ————————————————————— */
 
-  /* Vignette → original au disque, relevé sur tout le dossier : un KV porte
-   * `master`, une case de storyboard aussi, une animatique `source`. */
+  /* Vignette → l'image la plus fine qu'on ait, relevée sur tout le dossier :
+   * en local, l'original au disque (un KV porte `master`, une case de
+   * storyboard aussi, une animatique `source`) ; partout, sinon, le rendu
+   * haute définition déposé avec la vignette (IMAGE.hd). Chaque entrée dit
+   * son adresse et d'où elle vient. */
   function originaux(p) {
     var m = {};
-    if (!(window.DISQUE && DISQUE.local)) return m;
+    var local = !!(window.DISQUE && DISQUE.local);
     (function voir(o) {
       if (!o || typeof o !== "object") return;
       if (Array.isArray(o)) { o.forEach(voir); return; }
-      var img = o.master && DISQUE.depuisOrigine(o.master);
-      if (o.vignette && img && /\.(png|jpe?g|webp)$/i.test(img)) m[o.vignette] = img;
-      var film = o.source && DISQUE.depuisOrigine(o.source);
-      if (o.video && film && /\.(mp4|mov|m4v)$/i.test(film)) m[o.video] = film;
+      var rendu = o.vignette && window.IMAGE && IMAGE.hd ? IMAGE.hd(o) : null;
+      if (rendu) m[o.vignette] = { url: window.DISQUE ? DISQUE.src(rendu) : rendu, hd: true };
+      var img = local && o.master && DISQUE.depuisOrigine(o.master);
+      if (o.vignette && img && /\.(png|jpe?g|webp)$/i.test(img)) m[o.vignette] = { url: DISQUE.url(img), original: true };
+      var film = local && o.source && DISQUE.depuisOrigine(o.source);
+      if (o.video && film && /\.(mp4|mov|m4v)$/i.test(film)) m[o.video] = { url: DISQUE.url(film), original: true };
       Object.keys(o).forEach(function (k) { if (o[k] && typeof o[k] === "object") voir(o[k]); });
     })(p);
     return m;
   }
 
+  /* L'image d'une diapositive, à son adresse la plus fine. Le cadre la donne
+   * en adresse absolue : on retire le dossier de la page (« …/la-barre/ »,
+   * que la page soit ouverte sur « index.html » ou non) pour retrouver le
+   * chemin que porte le dossier. */
   function adresse(src, hd) {
-    var brut = String(src || "").replace(location.href.split("#")[0], "");
-    if (hd[brut]) return DISQUE.url(hd[brut]);
+    var brut = String(src || "").replace(location.href.split("#")[0].replace(/[^/]*$/, ""), "");
+    if (hd[brut]) return hd[brut].url;
     return window.DISQUE && !/^(data|blob|https?):/.test(brut) ? DISQUE.src(brut) : src;
   }
 
@@ -501,7 +512,9 @@ window.EXPORT_PPTX = (function () {
       });
     }).then(function (r) {
       if (f) f.remove();
-      r.hd = Object.keys(hd).length > 0;
+      var sources = Object.keys(hd).map(function (k) { return hd[k]; });
+      r.originaux = sources.some(function (x) { return x.original; });
+      r.hd = sources.some(function (x) { return x.hd; });
       return r;
     }, function (e) {
       if (f) f.remove();
@@ -516,7 +529,8 @@ window.EXPORT_PPTX = (function () {
       b.disabled = true; b.textContent = "PowerPoint en cours…";
       exporter(p, { progres: function (n, t) { b.textContent = "PowerPoint " + n + "/" + t + "…"; } })
         .then(function (r) {
-          AVIS.fait("PowerPoint exporté (" + r.pages + " diapositives" + (r.hd ? ", images originales" : ", aperçus : les originaux sont au disque, sur l'iMac") + ").");
+          AVIS.fait("PowerPoint exporté (" + r.pages + " diapositives" + (r.originaux ? ", images originales"
+            : r.hd ? ", images en haute définition" : ", aperçus : les originaux sont au disque, sur l'iMac") + ").");
         })
         .catch(function (x) { AVIS.refus("Le PowerPoint n'a pas pu être exporté : " + (x && x.message || x)); })
         .then(function () { b.disabled = false; b.textContent = "PowerPoint (.pptx)"; });

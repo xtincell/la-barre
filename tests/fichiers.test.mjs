@@ -1,8 +1,8 @@
 // Les fichiers réels, côté poste (image.js) : la vignette et le rendu haute
 // définition, les originaux tels quels (film, GIF, PDF), le plafond, l'envoi
-// binaire avec sa progression, et plusieurs fichiers d'un coup. Vrais
-// modules, dans le bac à sable des décisions ; faux sélecteur, faux canevas,
-// faux serveur.
+// binaire avec sa progression, plusieurs fichiers d'un coup, et le PowerPoint
+// qui prend la haute définition. Vrais modules, dans le bac à sable des
+// décisions ; faux sélecteur, faux canevas, faux serveur.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -255,4 +255,28 @@ test('un objet qui n’est pas une pièce reçoit sa vignette et son rendu HD ; 
   await attendre();
   assert.equal(nav2.envois.length, 1);
   assert.deepEqual([piste.vignette, piste.hd], [nav2.envois[0].chemin, undefined]);
+});
+
+test('le PowerPoint prend le rendu HD en ligne, l’original du disque en local', async () => {
+  const { s } = await installation();
+  /* La Barre servie par La Fusée s'ouvre sur …/la-barre/index.html. */
+  s.ctx.location.href = 'https://exemple.test/la-barre/index.html#/projets/P';
+  await s.charger('export-pptx', ['originaux', 'adresse']);
+  const { originaux, adresse } = s.interne['export-pptx'];
+  const dossier = { livrables: [
+    { vignette: 'assets/review/livrables/L-f-a.jpg', hd: 'assets/review/livrables/L-f-a-hd.jpg', master: 'Downloads/MATANGA — EXPORT DU TRAVAIL/kv/a.png' },
+    { vignette: 'assets/review/livrables/L-f-b.jpg', hd: 'assets/review/livrables/L-f-z-hd.jpg' },
+    { vignette: 'assets/review/livrables/L-f-c.jpg' }] };
+  s.ctx.DISQUE = { local: false, src: x => x, url: x => '/disque/' + x,
+    depuisOrigine: o => (/EXPORT DU TRAVAIL\/(.+)$/.exec(o) || [])[1] ? 'matanga/' + /EXPORT DU TRAVAIL\/(.+)$/.exec(o)[1] : null };
+  const enLigne = originaux(dossier);
+  assert.deepEqual(copie(enLigne), { 'assets/review/livrables/L-f-a.jpg': { url: 'assets/review/livrables/L-f-a-hd.jpg', hd: true } },
+    'en ligne, le rendu HD de sa vignette ; jamais celui d’une autre');
+  assert.equal(adresse('assets/review/livrables/L-f-a.jpg', enLigne), 'assets/review/livrables/L-f-a-hd.jpg');
+  assert.equal(adresse('https://exemple.test/la-barre/assets/review/livrables/L-f-a.jpg', enLigne), 'assets/review/livrables/L-f-a-hd.jpg',
+    'l’adresse absolue que donne le cadre se retrouve');
+  assert.equal(adresse('assets/review/livrables/L-f-c.jpg', enLigne), 'assets/review/livrables/L-f-c.jpg', 'un visuel plus ancien garde son aperçu');
+  s.ctx.DISQUE.local = true;
+  assert.deepEqual(copie(originaux(dossier)['assets/review/livrables/L-f-a.jpg']), { url: '/disque/matanga/kv/a.png', original: true },
+    'en local, l’original du disque passe devant');
 });
