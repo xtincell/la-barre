@@ -32,6 +32,7 @@ jobs:
       - run: node --test tests/entreprise.test.mjs
       - run: npm run test:radar
       - run: node outils/vitrine-base.mjs --check
+      - run: node outils/visuels-demo.mjs --check
       - run: npm run test:vitrine
       - name: Parcours du poste et recette des captures sur une base fictive
         # La recette tourne après npm ci, avec Playwright : RECETTE_NAVIGATEUR=exige
