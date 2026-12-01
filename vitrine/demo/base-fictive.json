@@ -914,7 +914,6 @@
        "n": 1,
        "soumis_le": "2026-10-24T17:00:00.000Z",
        "verdict": "retour",
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/kv-master-v1.jpg",
         "type": "image"
@@ -926,7 +925,6 @@
        "n": 2,
        "soumis_le": "2026-10-28T17:00:00.000Z",
        "verdict": "approuve",
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/kv-master.jpg",
         "type": "image"
@@ -989,7 +987,6 @@
        "n": 1,
        "soumis_le": "2026-11-04T16:00:00.000Z",
        "verdict": "approuve",
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/kv-ci.jpg",
         "type": "image"
@@ -1071,7 +1068,6 @@
        "n": 1,
        "soumis_le": "2026-11-04T16:30:00.000Z",
        "verdict": "approuve",
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/kv-sn.jpg",
         "type": "image"
@@ -1154,7 +1150,6 @@
        "n": 1,
        "soumis_le": "2026-11-06T16:00:00.000Z",
        "verdict": null,
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/kv-gh.jpg",
         "type": "image"
@@ -1234,7 +1229,6 @@
        "n": 1,
        "soumis_le": "2026-11-07T15:00:00.000Z",
        "verdict": "approuve",
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/affiche-ci.jpg",
         "type": "image"
@@ -1306,7 +1300,6 @@
        "n": 1,
        "soumis_le": "2026-11-11T15:00:00.000Z",
        "verdict": null,
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/social-ci.jpg",
         "type": "image"
@@ -1356,7 +1349,6 @@
        "n": 1,
        "soumis_le": "2026-11-09T15:00:00.000Z",
        "verdict": "approuve",
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/affiche-sn.jpg",
         "type": "image"
@@ -1623,7 +1615,6 @@
        "n": 1,
        "soumis_le": "2026-11-10T16:00:00.000Z",
        "verdict": null,
-       "par": "PE-clemence",
        "visuel": {
         "vignette": "visuels/noro-story.jpg",
         "type": "image"

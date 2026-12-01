@@ -31,7 +31,10 @@ async function installation(versions, extra = {}) {
 test('soumettre numérote la version en cours, sans compter les fermetures', async () => {
   const { s, p, l, V } = await installation([], { version: 1 });
   let e = V.soumettre(p, l);
-  assert.deepEqual([e.n, l.version, e.verdict, e.par], [1, 1, null, 'P-recette'], 'une pièce jamais soumise soumet sa V1');
+  assert.deepEqual([e.n, l.version, e.verdict], [1, 1, null], 'une pièce jamais soumise soumet sa V1');
+  /* Le poste ouvert n'est pas une attribution (en mode authentifié, c'est
+   * toujours le titulaire) : `par` ne s'écrit que s'il est donné. */
+  assert.equal('par' in e, false, 'personne n’est désigné à sa place');
   assert.equal(e.visuel, null, 'sans visuel, la version le dit');
   e.verdict = 'retour';
   e = V.soumettre(p, l);

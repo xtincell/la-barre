@@ -237,11 +237,6 @@ window.VERSIONS = (function () {
 
   /* ————————————————————— Écrire ————————————————————— */
 
-  function personne() {
-    var q = window.ACTEUR && ACTEUR.personne ? ACTEUR.personne() : null;
-    return q && q.id ? q.id : null;
-  }
-
   /* Le numéro qu'une soumission prend : la version en cours si elle n'a pas
    * encore été soumise (une fermeture vient de l'ouvrir), la suivante sinon.
    * « Le nombre d'entrées plus un » comptait les fermetures : une V2 ouverte
@@ -302,14 +297,16 @@ window.VERSIONS = (function () {
   /* Soumettre une version. `o` : {visuel, par, origine, motif, quand, trace}.
    * Un visuel donné devient celui de la pièce ; sans lui, la version garde
    * celui que la pièce montre. Le motif d'une soumission reste facultatif :
-   * il dit ce qui a été demandé (une demande de version), pas une décision. */
+   * il dit ce qui a été demandé (une demande de version), pas une décision.
+   * `par` ne s'écrit que s'il est donné (le designer d'une demande rendue) :
+   * le poste ouvert n'est pas une attribution, et en mode authentifié tout le
+   * monde reçoit celui du titulaire tant que « Mon travail » n'est pas là. */
   function soumettre(p, l, o) {
     o = o || {};
     figer(l);
     var n = prochain(l);
     var e = { n: n, soumis_le: o.quand || new Date().toISOString(), verdict: null };
-    var par = o.par !== undefined ? o.par : personne();
-    if (par) e.par = par;
+    if (o.par) e.par = o.par;
     if (o.origine) e.origine = o.origine;
     if (o.motif) e.motif = o.motif;
     var nouveau = normaliser(o.visuel);
