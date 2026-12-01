@@ -285,7 +285,7 @@ window.COMPARER = (function () {
       var d = VERSIONS.decisionDe(l, n);
       if (!d || !d.motif || !/^(retour|reserve)$/.test(d.verdict)) return null;
       return el("p.cmp-demande", {}, el("b", {}, (nomVerdict(d.verdict) || "Demandé") + " sur " + la("V" + n) + "\u00a0: "),
-        "«\u00a0" + d.motif + "\u00a0»");
+        "«\u00a0" + O.typo(d.motif) + "\u00a0»");
     }
 
     /* Deux versions seulement : il n'y a rien à choisir. */

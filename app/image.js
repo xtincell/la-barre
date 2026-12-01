@@ -346,7 +346,9 @@ window.IMAGE = (function () {
       : "";
     var projet = window.VERSIONS ? VERSIONS.projetDe(l) : null;
     var geste = "poser";
-    var nomPiece = window.KV && KV.titre ? KV.titre(l) : l.nom;
+    /* « Key visual — Ghana · Orvelle » : aucune ligne de l'avis ne commence
+     * par le tiret ni par le point médian. */
+    var nomPiece = String((window.KV && KV.titre ? KV.titre(l) : l.nom) || "").replace(/ ([—·])/g, "\u00a0$1");
     var titre = dePiece(nomPiece);
     if (EN_COURS.indexOf(l) !== -1) {
       AVIS.refus("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
@@ -390,8 +392,9 @@ window.IMAGE = (function () {
       if (!muet) {
         DEPOT.enregistrer();
         /* Un visuel remplacé sur une version qui attend sa décision : l'avis
-         * le dit, et pas seulement que le fichier est au dossier. */
-        AVIS.fait(nouvelle
+         * le dit, et pas seulement que le fichier est au dossier. Les
+         * guillemets et les deux-points tiennent à ce qui les précède. */
+        AVIS.fait(O.typo(nouvelle
           ? "« " + f.name + " » devient la V" + nouvelle.n + " " + titre + "."
             + (gardait ? " La V" + numero + " garde son visuel." : "") + ecart
           : visuel && geste === "remplacer"
@@ -402,7 +405,7 @@ window.IMAGE = (function () {
             : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
             : nonDepose ? "  Il n'a pas pu être déposé ici : seul son nom entre à la base. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce."
             : "  Le fichier reste où il est : seul son nom entre à la base.")
-          + ecart);
+          + ecart));
       }
       apres(fich || true, { geste: visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
         version: nouvelle ? nouvelle.n : null });

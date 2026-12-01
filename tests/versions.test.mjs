@@ -18,6 +18,10 @@ function parcourir(n, test, out = []) {
   return out;
 }
 const texte = n => (n && n.textContent) || '';
+/* Le texte tel qu'on le lit, espaces insécables comprises comme des espaces ;
+ * et la règle française appliquée à un texte attendu (O.typo). */
+const plat = t => String(t).replace(/\u00a0/g, ' ');
+const fr = t => t.replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
 
 async function installation(versions, extra = {}) {
   const s = await bac(app, 41);
@@ -111,19 +115,19 @@ test('une version écrite avant ce module retrouve son visuel, ou dit qu’il n�
   l.fichiers = [];
   const absent = V.visuelDe(l, 1);
   assert.equal(absent.absent, true);
-  assert.equal(V.texteAbsent(absent), "Visuel non conservé : La Barre ne gardait alors que le dernier visuel d'une pièce.");
+  assert.equal(V.texteAbsent(absent), "Visuel non conservé\u00a0: La Barre ne gardait alors que le dernier visuel d'une pièce.");
   /* La date dite est celle où la base a commencé à garder chaque visuel, avec
    * son année, même quand c'est celle d'aujourd'hui : à côté d'une version
    * de l'an passé, « avant le 27 nov. » se lirait comme une date de l'an passé. */
   V.deposer(p, l, { vignette: 'assets/review/livrables/L-v3.jpg' }, { quand: '2026-11-27T09:00:00.000Z' });
-  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le 27\u00a0nov.\u00a02026) : La Barre ne gardait alors que le dernier visuel d'une pièce.");
+  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le\u00a027\u00a0nov.\u00a02026)\u00a0: La Barre ne gardait alors que le dernier visuel d'une pièce.");
   assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/vignettes/v2.jpg', 'la V2 a gardé le sien au dépôt de la V3');
   /* Une version qui n'avait pas de visuel le dit, sans parler de conservation. */
   const sans = await installation([], { version: 1 });
   sans.V.soumettre(sans.p, sans.l);
   sans.l.versions[0].verdict = 'retour';
   sans.V.deposer(sans.p, sans.l, { vignette: 'assets/review/livrables/x.jpg' });
-  assert.equal(sans.V.texteAbsent(sans.V.visuelDe(sans.l, 1)), 'Aucun visuel déposé sur la V1.');
+  assert.equal(sans.V.texteAbsent(sans.V.visuelDe(sans.l, 1)), 'Aucun visuel déposé sur la\u00a0V1.');
   void s;
 });
 
@@ -242,7 +246,7 @@ test('un visuel posé après la décision de la version en cours n’est pas éc
   e.s.ctx.IMAGE.accueillir(e.l, { name: 'kv-v2.jpg', type: 'image/jpeg', size: 2048 }, () => {});
   cliquer(bouton(e.s.dernier(), 'Déposer comme V2'));
   await attendre();
-  assert.equal(nav.faits.pop(), '« kv-v2.jpg » devient la V2 de Livrable L.');
+  assert.equal(nav.faits.pop(), fr('« kv-v2.jpg » devient la V2 de Livrable L.'));
 });
 
 test('une version validée sans visuel reçoit celui qui arrive, et le garde quand la pièce est rouverte', async () => {
@@ -275,7 +279,7 @@ test('une version dont le visuel était resté en base64 dit qu’il n’a pas �
   assert.deepEqual(copie(l.versions[0].visuel), { nonGarde: true }, 'la marque reste celle de la soumission, sans date de garde');
   const v1 = V.visuelDe(l, 1);
   assert.equal(v1.absent, true);
-  assert.equal(V.texteAbsent(v1), "Visuel non conservé : il n'était pas enregistré comme fichier.");
+  assert.equal(V.texteAbsent(v1), "Visuel non conservé\u00a0: il n'avait pas été gardé à part.");
   assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/livrables/L-v2.jpg');
 });
 
@@ -336,7 +340,7 @@ test('« Déposer comme V2 » : un geste, et la V1 jugée garde son visuel', asy
   s.ctx.IMAGE.accueillir(l, { name: 'kv-v2.mp4', size: 2048 }, r => { fini = r; });
   assert.equal(envois.length, 0, 'rien ne part avant la réponse');
   const question = s.dernier();
-  assert.match(texte(question), /La V1 a reçu « Modifs demandées » le 4\u00a0nov\./);
+  assert.match(texte(question), /La V1 a reçu «\u00a0Modifs demandées\u00a0» le 4\u00a0nov\.\u00a0: son visuel/);
   assert.match(texte(question), /Demandé\u00a0: «\u00a0Agrandir le pack\u00a0»/, 'les guillemets tiennent à ce qu’ils citent');
   assert.equal(parcourir(question, n => n.tagName === 'BUTTON' && /^Remplacer/.test(n.textContent)).length, 0,
     'une version jugée ne se remplace pas');
@@ -494,7 +498,7 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   assert.equal(l.vignette, nav.envois[0][0]);
   assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.type, f.emplacement, f.version])), [['kv-print.png', 'asset', l.vignette, 1]]);
   assert.equal(rafraichi, 1);
-  assert.match(nav.faits.pop(), /« kv-print\.png » est au dossier de Livrable L\.\s+Il se regarde depuis la carte\./);
+  assert.match(plat(nav.faits.pop()), /« kv-print\.png » est au dossier de Livrable L\.\s+Il se regarde depuis la carte\./);
   /* Un GIF, sur une version qui attend des modifs : la question, puis la V2. */
   l.versions[0].verdict = 'retour';
   l.versions[0].motif = 'Le logo plus grand';
@@ -511,7 +515,7 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   assert.equal(nav.envois.length, 2);
   assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.vignette])),
     [[1, 'retour', nav.envois[0][0]], [2, null, nav.envois[1][0]]], 'le GIF devient le visuel de la V2 ; la V1 garde le sien');
-  assert.equal(nav.faits.pop(), '« anim.gif » devient la V2 de Livrable L. La V1 garde son visuel.');
+  assert.equal(nav.faits.pop(), fr('« anim.gif » devient la V2 de Livrable L. La V1 garde son visuel.'));
   assert.equal(rafraichi, 2);
   void p;
   /* Une version qui n'avait pas de visuel ne « garde » rien : l'avis se tait. */
@@ -521,7 +525,7 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   nav2.choisir({ name: 'kv-v2.png', type: 'image/png', size: 2048 });
   cliquer(bouton(sans.s.dernier(), 'Déposer comme V2'));
   await attendre();
-  assert.equal(nav2.faits.pop(), '« kv-v2.png » devient la V2 de Livrable L.');
+  assert.equal(nav2.faits.pop(), fr('« kv-v2.png » devient la V2 de Livrable L.'));
 });
 
 test('« Déposer un nouveau visuel » sur une version validée : joindre d’abord, rouvrir la pièce en second', async () => {
@@ -537,13 +541,13 @@ test('« Déposer un nouveau visuel » sur une version validée : joindre d’ab
   assert.deepEqual(actions, [['Joindre à la V1 sans changer son visuel', true], ['Rouvrir la pièce en V2', false], ['Annuler', false]],
     'le bouton principal joint le fichier ; rouvrir la pièce vient en second');
   assert.equal(s.focus && s.focus.textContent, 'Joindre à la V1 sans changer son visuel', 'Entrée ne rouvre pas la pièce');
-  assert.match(texte(question), /la V1 validée reste visible ; la V2 devra être validée, le BAT et la remise attendront/);
-  assert.match(texte(question), /La V1 a reçu « Validé » le 4\u00a0nov\./);
+  assert.match(plat(texte(question)), /la V1 validée reste visible ; la V2 devra être validée, le BAT et la remise attendront/);
+  assert.match(plat(texte(question)), /La V1 a reçu « Validé » le 4 nov\./);
   cliquer(bouton(question, 'Joindre à la V1 sans changer son visuel'));
   await attendre();
   assert.deepEqual([l.versions.length, l.version, l.vignette], [1, 1, 'assets/review/livrables/L-v1.jpg'], 'la pièce reste validée, avec son visuel');
   assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.version, f.emplacement])), [['mise-en-situation.png', 1, nav.envois[0][0]]]);
-  assert.match(nav.faits.pop(), /Il est joint à la V1, sans changer son visuel\./);
+  assert.match(plat(nav.faits.pop()), /Il est joint à la V1, sans changer son visuel\./);
 });
 
 test('ce que le bouton du visuel ne peut pas poser est dit, sans rien envoyer : une image illisible, un PDF', async () => {
@@ -615,7 +619,7 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   assert.ok(fini, 'la V2 est déposée');
   assert.equal(affiches.size, 0, 'l’avis d’attente s’efface quand le fichier est posé');
   assert.deepEqual([nav.envois.length, nav.envois[0][2], l.version], [1, 'data:image/jpeg;base64,UkVEVUlU', 2]);
-  assert.equal(nav.faits.pop(), '« kv-lourd.png » devient la V2 de Livrable L. La V1 garde son visuel.');
+  assert.equal(nav.faits.pop(), fr('« kv-lourd.png » devient la V2 de Livrable L. La V1 garde son visuel.'));
 
   /* Sans question (une pièce jamais soumise), l'avis vient aussitôt le
    * fichier choisi ; la pièce se libère après un refus. */
@@ -645,7 +649,7 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   assert.equal(nav.envois.length, 1);
   assert.equal(nav.envois[0][2], 'data:image/jpeg;base64,UkVEVUlU', 'ce qui part est l’image réduite');
   assert.equal(l.vignette, nav.envois[0][0]);
-  assert.match(nav.faits.pop(), /^« affiche-print\.png » est au dossier d’Affiche 4×3\./, '« d’ » devant une voyelle');
+  assert.match(plat(nav.faits.pop()), /^« affiche-print\.png » est au dossier d’Affiche 4×3\./, '« d’ » devant une voyelle');
   /* Un film trop lourd reste refusé : il ne se réduit pas. */
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 });
@@ -658,7 +662,7 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   nav.choisir({ name: 'affiche-v2.jpg', type: 'image/jpeg', size: 2048 });
   cliquer(bouton(s.dernier(), 'Déposer comme V2'));
   await attendre();
-  assert.equal(nav.faits.pop(), '« affiche-v2.jpg » devient la V2 d’Affiche 4×3. La V1 garde son visuel.');
+  assert.equal(nav.faits.pop(), fr('« affiche-v2.jpg » devient la V2 d’Affiche 4×3. La V1 garde son visuel.'));
 });
 
 test('la question dit la vérité : une version en attente n’a pas encore de décision, et se corrige d’abord', async () => {
@@ -671,7 +675,7 @@ test('la question dit la vérité : une version en attente n’a pas encore de d
   const reponses = [];
   V.proposer(p, l, 'kv-v2.png', c, r => reponses.push(r));
   const question = s.dernier();
-  const t = texte(question);
+  const t = plat(texte(question));
   assert.match(t, /La V1 a déjà un visuel, en attente de décision\./);
   assert.match(t, /« kv-v2\.png » peut remplacer le visuel de la V1 avant sa décision, ou devenir la V2\./);
   assert.match(t, /Déposer comme V2 : la V1 reste visible dans l'historique, sans décision\./);
@@ -721,7 +725,7 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   s.ctx.IMAGE.accueillir(n, { name: 'n-v1c.mp4', size: 10 }, () => {});
   cliquer(bouton(s.dernier(), 'Remplacer le visuel de la V1'));
   await attendre();
-  assert.equal(faits.pop(), '« n-v1c.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.');
+  assert.equal(faits.pop(), fr('« n-v1c.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.'));
 });
 
 test('« Comparer » ne s’offre pas entre deux versions qui montrent le même visuel', async () => {
@@ -751,7 +755,7 @@ test('une version soumise sans nouveau fichier le dit avant la décision : « M�
   const avant = () => texte(parcourir(revue(), n => /rvp-avant/.test(n.className || ''))[0]);
   V.soumettre(p, l);
   assert.equal(avant(), 'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Remonter le prix de deux lignes\u00a0»'
-    + 'Même visuel que la\u00a0V1 : aucun nouveau fichier déposé.');
+    + 'Même visuel que la\u00a0V1\u00a0: aucun nouveau fichier déposé.');
   /* Un nouveau fichier posé sur la V2 : la comparaison remplace la phrase. */
   V.poserVisuel(l, { vignette: 'assets/review/livrables/v2.jpg' });
   assert.equal(avant(), 'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Remonter le prix de deux lignes\u00a0»Comparer avec la\u00a0V1');
@@ -807,6 +811,41 @@ test('l’historique d’une version titre ses fichiers et dit lequel est le vis
   assert.equal(bloc.getAttribute('open'), '', 'la liste reste ouverte');
   assert.equal(texte(parcourir(bloc, n => n.tagName === 'SUMMARY')[0]), 'Fichiers déposés pendant la\u00a0V1');
   assert.deepEqual(parcourir(bloc, n => n.tagName === 'LI').map(texte), ['social-gh-v1.jpg', 'social-gh-v2.jpg · visuel de la\u00a0V2']);
+});
+
+/* À 320 px, un motif saisi « … à trois mètres : un critère … » laissait
+ * les deux-points en début de ligne, et « (avant le / 24 oct. 2026) »
+ * séparait la date de « le ». La même règle vaut pour ce qui est saisi et
+ * pour ce que l'outil écrit. */
+test('la typographie française tient les deux-points, les guillemets et les dates à ce qui les précède', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
+    motif: 'La canette ne se lit pas à trois mètres : un critère écrit de la big idea ; à revoir ?', juge_le: '2026-11-04T08:00:00.000Z' }],
+    { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  const O = s.ctx.O;
+  assert.equal(O.typo('Que manque-t-il ? « Le logo » : plus grand ; vite !'),
+    'Que manque-t-il\u00a0? «\u00a0Le logo\u00a0»\u00a0: plus grand\u00a0; vite\u00a0!');
+  assert.equal(O.typo('12:30, https://exemple.test'), '12:30, https://exemple.test', 'sans espace, rien ne change');
+  assert.equal(O.typo(null), null);
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
+  await s.charger('vue-asset', ['precedente']);
+  const el = O.el;
+  s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
+  const pile = s.interne['vue-asset'].precedente(p, l, (c, n) => '#' + c + n);
+  assert.equal(texte(parcourir(pile, n => /vsp-m/.test(n.className || ''))[0]),
+    'La canette ne se lit pas à trois mètres\u00a0: un critère écrit de la big idea\u00a0; à revoir\u00a0?');
+  cliquer(s.ctx.COMPARER.bouton(p, l, 1, 2, 'Comparer avec la V1'));
+  assert.match(texte(parcourir(s.dernier(), n => /cmp-demande/.test(n.className || ''))[0]), /trois mètres\u00a0: un critère/);
+  for (const t of [O.typo('« kv.jpg » est au dossier.'), V.texteAbsent({ absent: true, numero: 1, avant: '2025-10-24T10:00:00.000Z' })]) {
+    assert.doesNotMatch(t, / [:;?!»]|« /, t);
+  }
+  assert.match(V.texteAbsent({ absent: true, numero: 1, avant: '2025-10-24T10:00:00.000Z' }), /\(avant le\u00a024\u00a0oct\.\u00a02025\)\u00a0:/);
+  /* Le nom composé d'une pièce ne se coupe pas devant « — » ni devant « · ». */
+  const kv = await installation([], { version: 1, nom: 'Key visual — Ghana · Orvelle' });
+  const nav = navigateur(kv.s);
+  kv.s.ctx.IMAGE.accueillir(kv.l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  await attendre();
+  assert.equal(nav.faits.pop(), '«\u00a0kv.jpg\u00a0» est au dossier de Key visual\u00a0— Ghana\u00a0· Orvelle.  Il se regarde depuis la carte.');
 });
 
 test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la version d’avant', async () => {

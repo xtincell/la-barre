@@ -297,10 +297,10 @@ window.VERSIONS = (function () {
    * l'an passé se lirait comme une date de cette année-là. */
   function texteAbsent(x) {
     if (!x || !x.absent) return "";
-    if (x.nonGarde) return "Visuel non conservé : il n'était pas enregistré comme fichier.";
-    if (x.conserve) return "Aucun visuel déposé sur la V" + x.numero + ".";
-    return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant, "toujours") + ")" : "")
-      + " : La Barre ne gardait alors que le dernier visuel d'une pièce.";
+    if (x.nonGarde) return "Visuel non conservé\u00a0: il n'avait pas été gardé à part.";
+    if (x.conserve) return "Aucun visuel déposé sur la\u00a0V" + x.numero + ".";
+    return "Visuel non conservé" + (x.avant ? " (avant le\u00a0" + O.joli(x.avant, "toujours") + ")" : "")
+      + "\u00a0: La Barre ne gardait alors que le dernier visuel d'une pièce.";
   }
 
   function precedente(l, n) {
@@ -526,8 +526,8 @@ window.VERSIONS = (function () {
     /* Les guillemets tiennent à ce qu'ils citent : jamais « seul en fin de
      * ligne. */
     var motif = !c.motif ? null
-      : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé\u00a0: «\u00a0" + c.motif + "\u00a0»"
-      : c.verdict === "hors" ? "Motif du refus\u00a0: «\u00a0" + c.motif + "\u00a0»" : null;
+      : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé\u00a0: «\u00a0" + O.typo(c.motif) + "\u00a0»"
+      : c.verdict === "hors" ? "Motif du refus\u00a0: «\u00a0" + O.typo(c.motif) + "\u00a0»" : null;
     var deposer = el("button.b" + (c.valide || attente ? "" : ".or"), { type: "button", "data-geste": "deposer-version",
       onclick: repondre("nouvelle") }, (c.valide ? "Rouvrir la pièce en V" : "Déposer comme V") + k);
     var joindre = c.joindre ? el("button.b" + (c.valide ? ".or" : ".nu"), { type: "button", "data-geste": "joindre-version",
@@ -537,18 +537,18 @@ window.VERSIONS = (function () {
     var garde = "La V" + n + " restera visible" + (c.verdict ? ", avec sa décision." : ".");
     var corps = el("div.vsd", {},
       apercu ? el("figure.vsd-apercu", {}, apercu, el("figcaption", {}, nom)) : null,
-      el("p", {}, situation),
+      el("p", {}, O.typo(situation)),
       motif ? el("p.vsd-demande", {}, motif) : null,
       c.valide
-        ? el("p", {}, "« " + nom + " » peut être joint à la V" + n + " : la pièce reste validée.")
+        ? el("p", {}, O.typo("« " + nom + " » peut être joint à la V" + n + " : la pièce reste validée."))
         : attente
-          ? el("p", {}, "« " + nom + " » peut remplacer le visuel de la V" + n + " avant sa décision, ou devenir la V" + k + ".")
-          : el("p", {}, "« " + nom + " » peut devenir la V" + k + ". " + garde),
+          ? el("p", {}, O.typo("« " + nom + " » peut remplacer le visuel de la V" + n + " avant sa décision, ou devenir la V" + k + "."))
+          : el("p", {}, O.typo("« " + nom + " » peut devenir la V" + k + ". " + garde)),
       el("div.form-actions", {}, c.valide ? [joindre, deposer] : attente ? [remplacer, deposer] : [deposer, remplacer, joindre],
         el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")),
-      c.valide ? el("p.vsd-suite", {}, "Rouvrir la pièce en V" + k + " : la V" + n + " validée reste visible ; la V" + k
-        + " devra être validée, le BAT et la remise attendront.")
-        : attente ? el("p.vsd-suite", {}, "Déposer comme V" + k + " : la V" + n + " reste visible dans l'historique, sans décision.")
+      c.valide ? el("p.vsd-suite", {}, O.typo("Rouvrir la pièce en V" + k + " : la V" + n + " validée reste visible ; la V" + k
+        + " devra être validée, le BAT et la remise attendront."))
+        : attente ? el("p.vsd-suite", {}, O.typo("Déposer comme V" + k + " : la V" + n + " reste visible dans l'historique, sans décision."))
         : null);
     (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
     (c.valide ? joindre : attente ? remplacer : deposer).focus();

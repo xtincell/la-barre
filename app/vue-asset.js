@@ -218,14 +218,14 @@ window.VUE_ASSET = (function () {
         visuelVersion(l, numero, KV.titre(l) + " — V" + numero),
         el("div.rvp-pupitre", {}, ancienne.verdict ? etatVerdict(ancienne) : el("p", {}, "Aucune décision enregistrée."),
           ancienne.juge_le ? el("p.rvp-meta", {}, O.joli(ancienne.juge_le, true)) : null,
-          ancienne.motif ? el("p", {}, ancienne.motif) : null,
+          ancienne.motif ? el("p", {}, O.typo(ancienne.motif)) : null,
           comparer, ouverture)),
       documents ? el("details", { open: true }, el("summary", {}, titreFichiers(numero)), documents) : null,
       preuves.length ? el("details", {}, el("summary", {}, "Justificatifs de remise de la V" + numero),
         el("ul.rvp-docs", {}, preuves.map(function (r) {
           return el("li", {}, dossier({ nom: r.preuve.nom, preuve: r.preuve }), " · ", r.id, " · ", O.joli(r.remis_le));
         }))) : null,
-      motive && motive !== ancienne ? el("p.rvp-meta", {}, "Motif du passage à la version suivante « " + motive.motif + " »") : null);
+      motive && motive !== ancienne ? el("p.rvp-meta", {}, "Motif du passage à la version suivante « " + O.typo(motive.motif) + " »") : null);
   }
 
   function revue(p, l, version, lien, apres) {
@@ -244,7 +244,7 @@ window.VUE_ASSET = (function () {
     var avant = VERSIONS.precedente(l, numero);
     var demande = avant && avant.decision && /^(retour|reserve)$/.test(avant.decision.verdict) && avant.decision.motif
       ? el("p.rvp-demande", {}, el("b", {}, nomVerdict(avant.decision.verdict) + " sur la\u00a0V" + avant.numero + "\u00a0: "),
-          "«\u00a0" + avant.decision.motif + "\u00a0»")
+          "«\u00a0" + O.typo(avant.decision.motif) + "\u00a0»")
       : null;
     var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la\u00a0V" + avant.numero, "b.rvp-comparer") : null;
     /* Soumise sans nouveau fichier, la version montre le visuel de celle
@@ -252,7 +252,7 @@ window.VUE_ASSET = (function () {
      * identique à la V1 sans s'en apercevoir. */
     var ici = avant && !comparer ? VERSIONS.visuelDe(l, numero) : null;
     var meme = ici && !ici.absent && !avant.visuel.absent && IMAGE.source(ici) === IMAGE.source(avant.visuel)
-      ? el("p.rvp-meme", {}, "Même visuel que la\u00a0V" + avant.numero + " : aucun nouveau fichier déposé.") : null;
+      ? el("p.rvp-meme", {}, "Même visuel que la\u00a0V" + avant.numero + "\u00a0: aucun nouveau fichier déposé.") : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
     var documents = fichiersRevue(l, numero);
@@ -273,7 +273,7 @@ window.VUE_ASSET = (function () {
           demande || comparer || meme ? el("div.rvp-avant", {}, demande, comparer, meme) : null,
           !verdict && critere ? el("p.rvp-critere", {}, critere) : null,
           action,
-          verdict && v.motif ? el("p.rvp-motif", {}, v.motif) : null,
+          verdict && v.motif ? el("p.rvp-motif", {}, O.typo(v.motif)) : null,
           !lecture && verdict ? VUE_LIVRABLE.changerDecision(p, l, version, apres) : null)),
       el("div.rvp-annexes", {},
         horsEcart(p, l, apres, lecture),
@@ -400,7 +400,7 @@ window.VUE_ASSET = (function () {
   /* ————————————————————— La question ————————————————————— */
 
   function bande(p, l, apres, voirRetours) {
-    return UI.recevabilite("Que manque-t-il pour produire ?",
+    return UI.recevabilite("Que manque-t-il pour produire\u00a0?",
       PRODUCTION.porte(p, l), null,
       [
         /* Poser, c'est choisir le fichier : le sélecteur s'ouvre tout de
@@ -773,9 +773,9 @@ window.VUE_ASSET = (function () {
           o && o.cout ? UI.eti("comptée", "alerte") : null),
         s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le, true)
           + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le, true) : "")) : null,
-        d && d.motif ? el("div.vsp-m", {}, d.motif) : null,
+        d && d.motif ? el("div.vsp-m", {}, O.typo(d.motif)) : null,
         o ? [el("div.aspc-o", {}, "Fermée par : " + o.nom),
-          f.motif ? el("div.aspc-m", {}, f.motif) : null,
+          f.motif ? el("div.aspc-m", {}, O.typo(f.motif)) : null,
           f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le, true)) : null] : null,
         accroche ? el("div.aspc-d", {}, "Accroche d'alors : « " + accroche + " »") : null,
         !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la V" + x.numero) : null));

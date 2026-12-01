@@ -121,6 +121,15 @@ window.O = (function () {
       + (annee === "toujours" || (annee && x.getFullYear() !== auj().getFullYear()) ? "\u00a0" + x.getFullYear() : "");
   }
 
+  /* La typographie française d'un texte, saisi ou écrit par l'outil : une
+   * espace insécable avant « : ; ? ! » et à l'intérieur des guillemets, pour
+   * qu'aucune ligne ne commence par « : » ni par « ? ». Là où il n'y a pas
+   * d'espace (« 12:30 », une adresse), rien ne change. */
+  function typo(t) {
+    if (t === null || t === undefined) return t;
+    return String(t).replace(/[ \t]+([:;?!»])/g, "\u00a0$1").replace(/«[ \t]+/g, "«\u00a0");
+  }
+
   function jolieHeure(d) {
     if (!d) return "";
     var x = d instanceof Date ? d : new Date(d);
@@ -300,7 +309,7 @@ window.O = (function () {
 
   return {
     el: el, vider: vider, sortir: sortir, arrive: arrive,
-    resoudrePartout: resoudrePartout, jour: jour, joli: joli, jolieHeure: jolieHeure,
+    resoudrePartout: resoudrePartout, jour: jour, joli: joli, typo: typo, jolieHeure: jolieHeure,
     depuis: depuis, ancien: ancien, semaine: semaine, auj: auj, jourCourt: jourCourt,
     id: id, aleatoire: aleatoire, codePoste: codePoste, identifiantUnique: identifiantUnique, TIRAGES: TIRAGES,
     referenceSuivante: referenceSuivante, PREFIXE_REFERENCE: PREFIXE_REFERENCE,

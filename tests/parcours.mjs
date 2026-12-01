@@ -932,7 +932,7 @@ try {
     assert.equal(await pile.nth(0).getByRole('link', { name: 'Voir la V5' }).count(), 0, 'La version actuelle ne renvoie pas à elle-même');
     await principal.locator('.vsp').getByRole('button', { name: 'Comparer la V4 et la V5', exact: true }).waitFor();
     assert.match(await pile.nth(4).locator('.vsp-vide').textContent(),
-      /^Visuel non conservé \(avant le \d+(er)?\u00a0[a-zéû.]+\u00a0\d{4}\) : La Barre ne gardait alors que le dernier visuel d'une pièce\.$/);
+      /^Visuel non conservé \(avant le\u00a0\d+(er)?\u00a0[a-zéû.]+\u00a0\d{4}\)\u00a0: La Barre ne gardait alors que le dernier visuel d'une pièce\.$/);
     await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
     const archiveV4 = principal.locator('.rvp-archive');
     await archiveV4.getByRole('heading', { name: 'Version 4 · historique' }).waitFor();
