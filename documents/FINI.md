@@ -24,6 +24,7 @@ node --test tests/approches.test.mjs tests/entreprise.test.mjs
 node outils/vitrine-base.mjs --check
 node outils/distribuer-approches.mjs --check
 BROWSER_CHANNEL=chrome npm test        # ou npm test avec le Chromium de Playwright
+BROWSER_CHANNEL=chrome npm run test:revue-page   # la page de revue du client, au doigt
 ```
 
 La CI (`.github/workflows/verification.yml`) passe, avec ses jobs `image` et

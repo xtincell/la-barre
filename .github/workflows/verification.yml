@@ -51,6 +51,7 @@ jobs:
             npx playwright install --with-deps chromium
           fi
           npm test
+          npm run test:revue-page
           npm run test:recette
       - name: Joindre les passes de la recette si elle échoue
         if: failure()
