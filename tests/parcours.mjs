@@ -1148,6 +1148,17 @@ try {
     const lotPiece = principal.getByRole('dialog', { name: 'Déposer 2 fichiers' });
     await lotPiece.getByText('restent sur « Affiche de lancement »', { exact: false }).waitFor();
     assert.deepEqual(await lotPiece.locator('select').evaluateAll(ns => ns.map(n => n.value)), ['L-demo', 'L-demo']);
+    // À 1440 px, la liste porte le nom entier de la pièce choisie, et celui
+    // d'un KV long, marque et score compris : c'est la fin du nom qui
+    // distingue un SKU.
+    const coupes = await lotPiece.locator('select').evaluateAll(ns => ns.flatMap(n => {
+      const cs = getComputedStyle(n), g = document.createElement('canvas').getContext('2d');
+      g.font = cs.font || cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      const place = n.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
+      return [n.options[n.selectedIndex].text, 'Key visual — Côte d’Ivoire · Orvelle  ·  100 %']
+        .filter(t => g.measureText(t).width > place).map(t => t + ' (' + Math.round(place) + ' px)');
+    }));
+    assert.deepEqual(coupes, [], 'Le nom de la pièce tient dans sa liste à 1440 px');
     await lotPiece.getByRole('button', { name: 'Poser ce qui est apparié', exact: true }).click();
     await principal.getByText('2 fichiers sont au dossier.', { exact: false }).waitFor();
     const apresLot = await livrableServi();

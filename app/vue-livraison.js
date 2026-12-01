@@ -237,16 +237,31 @@ window.VUE_LIVRAISON = (function () {
     var choix = {};
     r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ici ? ici.id : ""; });
     function nomDe(l) { return window.KV && KV.titre ? KV.titre(l) : l.nom; }
+    var cite = IMAGE.cite || function (x) { return "«\u00a0" + x + "\u00a0»"; };
     var nomIci = ici ? nomDe(ici) : "";
+    var visuel = IMAGE.peutEtreVisuel || function () { return false; };
 
     /* Deux fichiers qui vont à la même pièce n'hésitent pas entre deux cases :
-     * ils se disputent la même. Le mieux placé la garde (apparier), l'autre
-     * le dit ; posés dans l'ordre de la liste, le dernier en devient le visuel. */
+     * ils se disputent son visuel. Le mieux placé la garde (apparier), l'autre
+     * le dit ; posés dans l'ordre de la liste, le dernier en devient le visuel.
+     * Ce n'est un doublon que si les deux peuvent devenir le visuel : un KV et
+     * sa maquette en PDF sur la même pièce, c'est le cas normal, et le PDF
+     * garde sa vraie hésitation, s'il en a une. */
     function premierSur(x, i) {
-      if (!x.l || x.etat !== "hesite") return null;
-      return r.filter(function (y, j) { return j !== i && y.l === x.l; })[0] || null;
+      if (!x.l || x.etat !== "hesite" || !visuel(x.f)) return null;
+      return r.filter(function (y, j) { return j !== i && y.l === x.l && visuel(y.f); })[0] || null;
     }
     var meme = r.map(premierSur);
+
+    /* Ce que deviennent deux visuels posés sur la même pièce. Sur une version
+     * validée, aucun ne devient le visuel : les deux y sont joints
+     * (VERSIONS.choix, la réponse d'un lot posé sans question). */
+    function issueDouble(l) {
+      var c = window.VERSIONS && VERSIONS.choix ? VERSIONS.choix(l) : null;
+      return c && c.action === "demander" && c.parDefaut === "joindre"
+        ? ", dont la V" + c.numero + " est validée : tous deux y sont joints, sans changer son visuel"
+        : " : le dernier de la liste en devient le visuel, l'autre reste dans ses fichiers";
+    }
 
     var surs = r.filter(function (x) { return x.etat === "sur"; }).length;
     var doubles = meme.filter(Boolean).length;
@@ -281,11 +296,9 @@ window.VUE_LIVRAISON = (function () {
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
           el("span.arb-e", {}, x.etat === "sur" ? "appariement sûr"
-            : autre ? "même pièce que « " + autre.f.name + " »"
-              + (IMAGE.peutEtreVisuel && IMAGE.peutEtreVisuel(x.f) && IMAGE.peutEtreVisuel(autre.f)
-                ? " : le dernier de la liste en devient le visuel, l'autre reste dans ses fichiers" : "")
+            : autre ? "même pièce que " + cite(autre.f.name) + issueDouble(x.l)
             : x.etat === "hesite" ? "deux cases se valent — tranchez"
-            : reste ? "ne ressemble à aucune autre pièce : reste sur « " + nomIci + " »"
+            : reste ? "ne ressemble à aucune autre pièce : reste sur " + cite(nomIci)
             : "ne correspond à aucune case")),
         el("div.arb-c", {}, sel));
     });
@@ -297,7 +310,7 @@ window.VUE_LIVRAISON = (function () {
         + (hesite ? ", " + hesite + (hesite > 1 ? " hésitent" : " hésite") + " entre deux — le nom ne suffit pas à trancher" : "")
         + (doubles ? ", " + doubles + (doubles > 1 ? " vont" : " va") + " sur une pièce qu'un autre fichier du lot vise aussi" : "")
         + (aucun ? (ici ? ", " + aucun + (aucun > 1 ? " ne ressemblent" : " ne ressemble") + " à aucune autre pièce et "
-            + (aucun > 1 ? "restent" : "reste") + " sur « " + nomIci + " »"
+            + (aucun > 1 ? "restent" : "reste") + " sur " + cite(nomIci)
             : ", " + aucun + (aucun > 1 ? " ne correspondent à rien et resteront dehors" : " ne correspond à rien et restera dehors")) : "")
         + ".  Rien n'est posé tant que vous n'avez pas validé : un artwork rangé sous le "
         + "mauvais SKU s'imprime."),
@@ -320,7 +333,7 @@ window.VUE_LIVRAISON = (function () {
           PANNEAU.fermerSur();
           DEPOT.tracer("fichier", "livraison", p.id,
             O.pluriel(couples.length, "fichier") + (couples.length > 1 ? " posés" : " posé")
-            + (ici ? " depuis la pièce « " + nomIci + " »" : " depuis la planche"));
+            + (ici ? " depuis la pièce " + cite(nomIci) : " depuis la planche"));
           IMAGE.poserLot(couples, function () { rafraichir(); });
         } }, "Poser ce qui est apparié"),
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermerSur }, "Annuler"))

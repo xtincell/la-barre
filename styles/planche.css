@@ -1329,8 +1329,11 @@ blockquote, .message, .verbatim {
 /* ————————————————————— L'arbitrage d'un lot ————————————————————— */
 
 .arb { display: grid; max-height: 46vh; overflow-y: auto; margin: .6rem 0; }
-.arb-l { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: .6rem; align-items: center; padding: .5rem .2rem;
+/* Le fichier, puis sa pièce, l'un sous l'autre à toutes les largeurs : la
+ * liste porte le nom entier de la pièce, sa marque et son score, et sur deux
+ * colonnes elle coupait justement la fin, celle qui distingue un SKU. */
+.arb-l { display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: .3rem; align-items: center; padding: .5rem .2rem;
   border-bottom: 1px solid var(--trait); border-left: 2px solid transparent; padding-left: .5rem; }
 .arb-l.sur { border-left-color: var(--succes); }
 .arb-l.hesite { border-left-color: var(--arbitrage); }
@@ -1342,10 +1345,6 @@ blockquote, .message, .verbatim {
 .arb-l.hesite .arb-e { color: var(--arbitrage); }
 .arb-l.aucun .arb-e { color: var(--bloquant-txt); }
 .arb-c select { width: 100%; min-width: 0; }
-
-@media (max-width: 760px) {
-  .arb-l { grid-template-columns: 1fr; gap: .3rem; }
-}
 
 /* ————————————————————— Les diapositives que le deck ne savait pas rendre ————————————————————— */
 
