@@ -270,7 +270,7 @@ test('un visuel posé après la décision de la version en cours n’est pas éc
   const e = await piece([F2]);
   const nav = navigateur(e.s);
   e.s.ctx.IMAGE.accueillir(e.l, { name: 'kv-v2.jpg', type: 'image/jpeg', size: 2048 }, () => {});
-  cliquer(bouton(e.s.dernier(), 'Déposer comme V2'));
+  cliquer(bouton(e.s.dernier(), 'Déposer comme\u00a0V2'));
   await attendre();
   assert.equal(nav.faits.pop(), fr('« kv-v2.jpg » devient la V2 de Livrable L.'));
 });
@@ -480,7 +480,7 @@ test('« Déposer comme V2 » : un geste, et la V1 jugée garde son visuel', asy
   assert.match(texte(question), /Demandé\u00a0: «\u00a0Agrandir le pack\u00a0»/, 'les guillemets tiennent à ce qu’ils citent');
   assert.equal(parcourir(question, n => n.tagName === 'BUTTON' && /^Remplacer/.test(n.textContent)).length, 0,
     'une version jugée ne se remplace pas');
-  cliquer(bouton(question, 'Déposer comme V2'));
+  cliquer(bouton(question, 'Déposer comme\u00a0V2'));
   await attendre();
   assert.equal(envois.length, 1);
   assert.ok(fini, 'le dépôt est fait');
@@ -645,9 +645,9 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 2 * 1048576 });
   const question = s.dernier();
   assert.match(texte(question), /Demandé\u00a0: «\u00a0Le logo plus grand\u00a0»/);
-  assert.equal(s.focus && s.focus.textContent, 'Déposer comme V2', 'le focus est sur le geste attendu, pas sur la croix');
+  assert.equal(s.focus && s.focus.textContent, 'Déposer comme\u00a0V2', 'le focus est sur le geste attendu, pas sur la croix');
   assert.equal(nav.envois.length, 1, 'rien ne part avant la réponse');
-  cliquer(bouton(question, 'Déposer comme V2'));
+  cliquer(bouton(question, 'Déposer comme\u00a0V2'));
   await attendre();
   assert.equal(nav.envois.length, 2);
   assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.vignette])),
@@ -660,7 +660,7 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   const nav2 = navigateur(sans.s);
   cliquer(sans.s.ctx.IMAGE.bouton(sans.l, () => {}));
   nav2.choisir({ name: 'kv-v2.png', type: 'image/png', size: 2048 });
-  cliquer(bouton(sans.s.dernier(), 'Déposer comme V2'));
+  cliquer(bouton(sans.s.dernier(), 'Déposer comme\u00a0V2'));
   await attendre();
   assert.equal(nav2.faits.pop(), fr('« kv-v2.png » devient la V2 de Livrable L.'));
 });
@@ -675,12 +675,12 @@ test('« Déposer un nouveau visuel » sur une version validée : joindre d’ab
   nav.choisir({ name: 'mise-en-situation.png', type: 'image/png', size: 1048576 });
   const question = s.dernier();
   const actions = parcourir(question, n => n.tagName === 'BUTTON').map(n => [n.textContent, /\bor\b/.test(n.className)]);
-  assert.deepEqual(actions, [['Joindre à la V1 sans changer son visuel', true], ['Rouvrir la pièce en V2', false], ['Annuler', false]],
+  assert.deepEqual(actions, [['Joindre à la\u00a0V1 sans changer son visuel', true], ['Rouvrir la pièce en\u00a0V2', false], ['Annuler', false]],
     'le bouton principal joint le fichier ; rouvrir la pièce vient en second');
-  assert.equal(s.focus && s.focus.textContent, 'Joindre à la V1 sans changer son visuel', 'Entrée ne rouvre pas la pièce');
+  assert.equal(s.focus && s.focus.textContent, 'Joindre à la\u00a0V1 sans changer son visuel', 'Entrée ne rouvre pas la pièce');
   assert.match(plat(texte(question)), /la V1 validée reste visible ; la V2 devra être validée, le BAT et la remise attendront/);
   assert.match(plat(texte(question)), /La V1 a reçu « Validé » le 4 nov\./);
-  cliquer(bouton(question, 'Joindre à la V1 sans changer son visuel'));
+  cliquer(bouton(question, 'Joindre à la\u00a0V1 sans changer son visuel'));
   await attendre();
   assert.deepEqual([l.versions.length, l.version, l.vignette], [1, 1, 'assets/review/livrables/L-v1.jpg'], 'la pièce reste validée, avec son visuel');
   assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.version, f.emplacement])), [['mise-en-situation.png', 1, nav.envois[0][0]]]);
@@ -741,7 +741,7 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
 
   let fini = null;
   s.ctx.IMAGE.accueillir(l, lourd, r => { fini = r; });
-  cliquer(bouton(s.dernier(), 'Déposer comme V2'));
+  cliquer(bouton(s.dernier(), 'Déposer comme\u00a0V2'));
   assert.deepEqual(statuts, [fr('Préparation de « kv-lourd.png »…')], 'l’avis vient dès la réponse');
   assert.equal(affiches.size, 1);
   assert.equal(lectures.length, 1);
@@ -799,7 +799,7 @@ test('la question refermée sans réponse vaut « Annuler » : l’aperçu se li
   const reponses = [];
   s.ctx.IMAGE.accueillir(l, fichier(), x => reponses.push(x));
   assert.equal(s.panneaux.length, questions + 1);
-  cliquer(bouton(s.dernier(), 'Déposer comme V2'));
+  cliquer(bouton(s.dernier(), 'Déposer comme\u00a0V2'));
   fermetures.pop()();
   await attendre();
   assert.equal(reponses.length, 1);
@@ -859,7 +859,7 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   l.versions = [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }];
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'affiche-v2.jpg', type: 'image/jpeg', size: 2048 });
-  cliquer(bouton(s.dernier(), 'Déposer comme V2'));
+  cliquer(bouton(s.dernier(), 'Déposer comme\u00a0V2'));
   await attendre();
   assert.equal(nav.faits.pop(), fr('« affiche-v2.jpg » devient la V2 d’Affiche 4×3. La V1 garde son visuel.'));
 });
@@ -883,10 +883,10 @@ test('la question dit la vérité : une version en attente n’a pas encore de d
    * ne crée pas une V2 qui laisserait la V1 sans décision. C'est aussi ce que
    * fait un lot déposé sans question. */
   const actions = parcourir(question, n => n.tagName === 'BUTTON').map(n => [n.textContent, /\bor\b/.test(n.className)]);
-  assert.deepEqual(actions, [['Remplacer le visuel de la V1', true], ['Déposer comme V2', false], ['Annuler', false]]);
-  assert.deepEqual(focus, ['Remplacer le visuel de la V1']);
+  assert.deepEqual(actions, [['Remplacer le visuel de la\u00a0V1', true], ['Déposer comme\u00a0V2', false], ['Annuler', false]]);
+  assert.deepEqual(focus, ['Remplacer le visuel de la\u00a0V1']);
   assert.equal(c.parDefaut, 'remplacer');
-  cliquer(bouton(question, 'Remplacer le visuel de la V1'));
+  cliquer(bouton(question, 'Remplacer le visuel de la\u00a0V1'));
   assert.deepEqual(reponses, ['remplacer']);
 });
 
@@ -922,7 +922,7 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.equal(faits.pop(), '2 fichiers sont au dossier. 2 visuels sont remplacés sur des versions en attente de décision.');
   /* Un seul, par la question : l'avis dit le remplacement. */
   s.ctx.IMAGE.accueillir(n, { name: 'n-v1c.mp4', size: 10 }, () => {});
-  cliquer(bouton(s.dernier(), 'Remplacer le visuel de la V1'));
+  cliquer(bouton(s.dernier(), 'Remplacer le visuel de la\u00a0V1'));
   await attendre();
   assert.equal(faits.pop(), fr('« n-v1c.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.'));
 });

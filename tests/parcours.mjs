@@ -774,10 +774,10 @@ try {
     await choixValidee.setFiles({ name: 'simulation.png', mimeType: 'image/png', buffer: PNG });
     const surValidee = principal.getByRole('dialog', { name: 'Nouveau fichier' });
     const principalValidee = surValidee.locator('.form-actions .b').first();
-    assert.equal(await principalValidee.textContent(), 'Joindre à la V3 sans changer son visuel', 'Le bouton principal joint le fichier');
+    assert.equal(await principalValidee.textContent(), 'Joindre à la\u00a0V3 sans changer son visuel', 'Le bouton principal joint le fichier');
     assert.match(await principalValidee.getAttribute('class'), /\bor\b/);
     assert.ok(await principalValidee.evaluate(n => n === document.activeElement), 'Le focus est sur le bouton principal');
-    await surValidee.getByRole('button', { name: 'Rouvrir la pièce en V4', exact: true }).waitFor();
+    await surValidee.getByRole('button', { name: 'Rouvrir la pièce en\u00a0V4', exact: true }).waitFor();
     await surValidee.getByText('le BAT et la remise attendront', { exact: false }).waitFor();
     await surValidee.getByRole('button', { name: 'Annuler', exact: true }).click();
     await surValidee.waitFor({ state: 'detached' });
@@ -908,7 +908,7 @@ try {
     assert.ok(question >= 0 && question < 300, 'La question s’ouvre en ' + question + ' ms');
     await nouveauFichier.getByText('Demandé : « Agrandir le logo »', { exact: true }).waitFor();
     assert.equal(await nouveauFichier.getByRole('button', { name: /^Remplacer/ }).count(), 0, 'Une version jugée ne change pas d’image');
-    await nouveauFichier.getByRole('button', { name: 'Déposer comme V5', exact: true }).click();
+    await nouveauFichier.getByRole('button', { name: 'Déposer comme\u00a0V5', exact: true }).click();
     const preparation = await delai();
     assert.ok(preparation >= 0 && preparation < 300, 'L’avis de préparation s’affiche en ' + preparation + ' ms');
     await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor({ timeout: 60000 });

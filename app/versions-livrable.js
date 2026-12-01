@@ -591,11 +591,11 @@ window.VERSIONS = (function () {
       : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé\u00a0: «\u00a0" + O.typo(c.motif) + "\u00a0»"
       : c.verdict === "hors" ? "Motif du refus\u00a0: «\u00a0" + O.typo(c.motif) + "\u00a0»" : null;
     var deposer = el("button.b" + (c.valide || attente ? "" : ".or"), { type: "button", "data-geste": "deposer-version",
-      onclick: repondre("nouvelle") }, (c.valide ? "Rouvrir la pièce en V" : "Déposer comme V") + k);
+      onclick: repondre("nouvelle") }, (c.valide ? "Rouvrir la pièce en\u00a0V" : "Déposer comme\u00a0V") + k);
     var joindre = c.joindre ? el("button.b" + (c.valide ? ".or" : ".nu"), { type: "button", "data-geste": "joindre-version",
-      onclick: repondre("joindre") }, "Joindre à la V" + n + " sans changer son visuel") : null;
+      onclick: repondre("joindre") }, "Joindre à la\u00a0V" + n + " sans changer son visuel") : null;
     var remplacer = c.remplacer ? el("button.b" + (attente ? ".or" : ""), { type: "button", "data-geste": "remplacer-visuel",
-      onclick: repondre("remplacer") }, "Remplacer le visuel de la V" + n) : null;
+      onclick: repondre("remplacer") }, "Remplacer le visuel de la\u00a0V" + n) : null;
     var garde = "La\u00a0V" + n + " restera visible" + (c.verdict ? ", avec sa décision." : ".");
     var corps = el("div.vsd", {},
       apercu ? el("figure.vsd-apercu", {}, apercu, el("figcaption", {}, nom)) : null,
