@@ -369,6 +369,26 @@ function classesLisibles(s) {
   };
 }
 
+/* Un envoi de moins de 2 Mo n'a pas de barre de progression : l'avis
+ * d'attente dit qu'il part, dès qu'il part, et s'efface à la réception. Au-
+ * delà, seule la progression le dit : pas deux avis pour un envoi. */
+test('un petit envoi se dit dès qu’il part ; un gros, par sa seule progression', async () => {
+  const { s, l, IMAGE } = await installation();
+  const nav = navigateur(s);
+  const attentes = [], affiches = new Set();
+  s.ctx.AVIS.attente = t => { const n = { t }; attentes.push(t); affiches.add(n); return n; };
+  s.ctx.AVIS.retirer = n => affiches.delete(n);
+  let fini = null;
+  IMAGE.accueillir(l, { name: 'spot-court.mov', type: 'video/quicktime', size: Mo }, x => { fini = x; });
+  assert.deepEqual([attentes.map(plat), affiches.size], [['Envoi de « spot-court.mov »…'], 1], 'l’avis vient avant la réponse du serveur');
+  for (let i = 0; i < 10 && !fini; i++) await attendre();
+  assert.ok(fini);
+  assert.equal(affiches.size, 0, 'il s’efface à la réception');
+  IMAGE.accueillir(l, { name: 'spot-long.mov', type: 'video/quicktime', size: 3 * Mo }, () => {});
+  assert.equal(attentes.length, 1, 'au-delà de 2 Mo, la progression suffit');
+  for (let i = 0; i < 10 && nav.envois.length < 2; i++) await attendre();
+});
+
 test('l’avis d’un gros envoi reste jusqu’à la réception, si longue soit-elle, et les autres avis ne le chassent pas', async () => {
   const { s, l } = await installation();
   navigateur(s);
