@@ -775,6 +775,68 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   assert.deepEqual([nav2.envois.length, neuve.s.refus.length], [1, 0], 'après un refus, la pièce reçoit le fichier suivant');
 });
 
+/* La question refermée sans réponse, par la croix, Échap ou le voile
+ * (PANNEAU.quandFerme), vaut « Annuler » : l'aperçu du fichier se libère,
+ * rien ne part, et la pièce accepte le fichier suivant. */
+test('la question refermée sans réponse vaut « Annuler » : l’aperçu se libère, rien ne part', async () => {
+  const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }],
+    { version: 1, vignette: 'assets/review/livrables/L-v1.jpg' });
+  const nav = navigateur(s);
+  const fermetures = [], liberees = [];
+  s.ctx.PANNEAU.quandFerme = f => fermetures.push(f);
+  s.ctx.Blob = class Blob {};
+  s.ctx.URL = { createObjectURL: () => 'blob:apercu', revokeObjectURL: u => liberees.push(u) };
+  const fichier = () => Object.assign(new s.ctx.Blob(), { name: 'kv-v2.jpg', type: 'image/jpeg', size: 2048 });
+  let r = 'jamais';
+  s.ctx.IMAGE.accueillir(l, fichier(), x => { r = x; });
+  assert.equal(fermetures.length, 1, 'la question demande à savoir quand elle se ferme');
+  fermetures.pop()();
+  assert.deepEqual([r, liberees, nav.envois.length, l.versions.length], [false, ['blob:apercu'], 0, 1]);
+  /* La pièce n'est pas restée occupée : la question se repose. Une réponse
+   * donnée, la fermeture qui suit ne rappelle personne une seconde fois. */
+  const questions = s.panneaux.length;
+  const reponses = [];
+  s.ctx.IMAGE.accueillir(l, fichier(), x => reponses.push(x));
+  assert.equal(s.panneaux.length, questions + 1);
+  cliquer(bouton(s.dernier(), 'Déposer comme V2'));
+  fermetures.pop()();
+  await attendre();
+  assert.equal(reponses.length, 1);
+  assert.ok(reponses[0], 'la V2 est déposée');
+  assert.equal(l.version, 2);
+});
+
+/* Une préparation qui casse en route (un canevas que le navigateur refuse,
+ * une image qui ne se construit pas) ne laisse pas la pièce occupée jusqu'au
+ * rechargement : le refus se dit, et le fichier suivant passe. */
+test('une préparation qui casse en route libère la pièce : le refus se dit, et le fichier suivant passe', async () => {
+  const { s, l } = await installation([], { version: 1 });
+  const nav = navigateur(s);
+  const creer = s.ctx.document.createElement;
+  let casse = 'canevas';
+  s.ctx.document.createElement = t => t === 'canvas' && casse === 'canevas' ? { getContext: () => { throw new Error('mémoire'); } } : creer(t);
+  const Image = s.ctx.Image;
+  const resultats = [];
+  const kv = { name: 'kv.png', type: 'image/png', size: 2048 };
+  s.ctx.IMAGE.accueillir(l, kv, x => resultats.push(x));
+  await attendre();
+  assert.deepEqual(resultats, [false]);
+  assert.equal(s.refus.pop(), 'Image illisible.');
+  casse = 'image';
+  s.ctx.Image = class { constructor() { throw new Error('décodeur'); } };
+  s.ctx.IMAGE.accueillir(l, kv, x => resultats.push(x));
+  await attendre();
+  assert.deepEqual(resultats, [false, false]);
+  assert.equal(s.refus.pop(), fr('« kv.png » n\'a pas pu être préparé : réessayez, ou exportez-le en JPEG ou en PNG.'));
+  casse = null;
+  s.ctx.Image = Image;
+  s.ctx.IMAGE.accueillir(l, kv, x => resultats.push(x));
+  await attendre();
+  assert.equal(s.refus.length, 0, 'aucun « fichier encore en préparation »');
+  assert.ok(resultats[2], 'le fichier suivant est posé');
+  assert.equal(nav.envois.length, 1);
+});
+
 test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel, et l’avis nomme la pièce', async () => {
   const { s, l } = await installation([], { version: 1, nom: 'Affiche 4×3' });
   const nav = navigateur(s);

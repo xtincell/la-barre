@@ -50,12 +50,17 @@ window.IMAGE = (function () {
     var img = new Image();
     img.onload = function () {
       if (!img.width || !img.height) { apres(null, 0); return; }
-      var ratio = Math.min(1, (largeur || LARGEUR) / img.width);
-      var c = document.createElement("canvas");
-      c.width = Math.round(img.width * ratio);
-      c.height = Math.round(img.height * ratio);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      var reduite = c.toDataURL("image/jpeg", QUALITE);
+      /* Un canevas que le navigateur refuse (une image trop grande pour sa
+       * mémoire) : l'image ne se lit pas, et celui qui attend le sait. */
+      var reduite;
+      try {
+        var ratio = Math.min(1, (largeur || LARGEUR) / img.width);
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.width * ratio);
+        c.height = Math.round(img.height * ratio);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        reduite = c.toDataURL("image/jpeg", QUALITE);
+      } catch (e) { apres(null, 0); return; }
       apres(reduite, Math.round(reduite.length / 1024));
     };
     img.onerror = function () { apres(null, 0); };
@@ -327,9 +332,29 @@ window.IMAGE = (function () {
    * `suite(fichier, issue)` : issue.geste dit ce qui a été fait (« nouvelle »,
    * « joindre », « poser »…), issue.version la version ouverte, s'il y en a. */
   function accueillir(l, f, suite, muet, type, image) {
-    var statut = null, occupe = false;
-    function apres(fichier, issue) { patienter(null); if (suite) suite(fichier, issue); }
+    var statut = null, occupe = false, rendu = false;
+    function apres(fichier, issue) {
+      patienter(null);
+      if (rendu) return;
+      rendu = true;
+      if (suite) suite(fichier, issue);
+    }
     if (!f) { apres(false); return; }
+    /* Une préparation qui casse en route (un canevas refusé, une lecture
+     * interrompue) ne laisse pas la pièce occupée : le refus se dit, et la
+     * pièce accepte de nouveau un fichier. Ce qui casse après la réponse,
+     * chez celui qui l'attendait, n'est pas un échec du dépôt. */
+    function echec(e) {
+      if (rendu) throw e;
+      patienter(null);
+      AVIS.refus(O.typo("« " + f.name + " » n'a pas pu être préparé : réessayez, ou exportez-le en JPEG ou en PNG."));
+      apres(false);
+    }
+    function garde(fn) {
+      return function () {
+        try { return fn.apply(this, arguments); } catch (e) { echec(e); }
+      };
+    }
     var ext = extension(f.name);
     var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
     var aReduire = etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
@@ -427,12 +452,12 @@ window.IMAGE = (function () {
 
     function demander(pret) {
       var vue = apercu(f, ext);
-      VERSIONS.proposer(projet, l, f.name, choix, function (reponse) {
+      VERSIONS.proposer(projet, l, f.name, choix, garde(function (reponse) {
         if (vue) vue.liberer();
         if (!reponse) { apres(false); return; }
         geste = reponse;
         recevoir(pret);
-      }, vue ? vue.noeud : null);
+      }), vue ? vue.noeud : null);
     }
 
     function illisible() {
@@ -452,12 +477,12 @@ window.IMAGE = (function () {
       if (!local) { preparer(function (pret) { patienter(null); suite(pret); }); return; }
       patienter("Ouverture de « " + f.name + " »…");
       var img = new Image();
-      img.onload = function () {
+      img.onload = garde(function () {
         local.liberer();
         if (!img.width || !img.height) { illisible(); return; }
         patienter(null);
         suite(null);
-      };
+      });
       img.onerror = function () { local.liberer(); illisible(); };
       img.src = local.url;
     }
@@ -467,16 +492,20 @@ window.IMAGE = (function () {
      * de 28 Mo se réduit plus vite. */
     function preparer(suite) {
       patienter("Préparation de « " + f.name + " »…");
-      function reduite(r) { if (!r) { illisible(); return; } suite(r); }
+      var reduite = garde(function (r) { if (!r) { illisible(); return; } suite(r); });
       var local = adresse(f);
       if (local) { reduire(local.url, function (r) { local.liberer(); reduite(r); }); return; }
       var lecteur = new FileReader();
       lecteur.onerror = function () { patienter(null); AVIS.refus("Fichier illisible."); apres(false); };
-      lecteur.onload = function () { reduire(String(lecteur.result), reduite); };
+      lecteur.onload = garde(function () { reduire(String(lecteur.result), reduite); });
       lecteur.readAsDataURL(f);
     }
 
     function recevoir(pret) {
+      try { envoyer(pret); } catch (e) { echec(e); }
+    }
+
+    function envoyer(pret) {
       /* Le PDF d'un BAT est la pièce elle-même, comme la photo d'un bon
        * signé : il monte avec les preuves (deposerPreuve) et s'ouvre depuis le
        * suivi, au lieu d'entrer par son seul nom. Trop lourd, en démonstration
@@ -513,7 +542,7 @@ window.IMAGE = (function () {
         patienter("Envoi de « " + f.name + " »…");
         var lecteur = new FileReader();
         lecteur.onerror = function () { patienter(null); AVIS.refus("Fichier illisible."); apres(false); };
-        lecteur.onload = function () { monter(chemin(ext), String(lecteur.result), inscrire, apres); };
+        lecteur.onload = garde(function () { monter(chemin(ext), String(lecteur.result), inscrire, apres); });
         lecteur.readAsDataURL(f);
         return;
       }

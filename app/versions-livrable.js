@@ -600,6 +600,10 @@ window.VERSIONS = (function () {
         : attente ? el("p.vsd-suite", {}, O.typo("Déposer comme V" + k + " : la V" + n + " reste visible dans l'historique, sans décision."))
         : null);
     (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
+    /* Fermée sans réponse (✕, Échap, le voile), la question vaut
+     * « Annuler » : celui qui l'a posée libère ce qu'il retenait, l'aperçu
+     * du fichier comme la pièce. */
+    if (PANNEAU.quandFerme) PANNEAU.quandFerme(function () { if (!fini) { fini = true; suite(null); } });
     (c.valide ? joindre : attente ? remplacer : deposer).focus();
   }
 
