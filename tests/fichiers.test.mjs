@@ -335,7 +335,9 @@ test('le PowerPoint prend le rendu HD en ligne, l’original du disque en local'
     'PowerPoint exporté (13 diapositives, 3 images en haute définition, l\'autre en aperçu).');
   assert.equal(bilan({ pages: 4, hd: true, fines: 4, apercus: 0 }), 'PowerPoint exporté (4 diapositives, images en haute définition).');
   assert.equal(bilan({ pages: 4, originaux: true, fines: 2, apercus: 0 }), 'PowerPoint exporté (4 diapositives, images originales).');
-  assert.equal(bilan({ pages: 4, fines: 0, apercus: 3 }), 'PowerPoint exporté (4 diapositives, aperçus : les originaux sont au disque, sur l\'iMac).');
+  assert.equal(bilan({ pages: 4, local: true, fines: 0, apercus: 3 }), 'PowerPoint exporté (4 diapositives, aperçus : les originaux sont au disque, sur l\'iMac).');
+  assert.equal(bilan({ pages: 4, fines: 0, apercus: 3 }), 'PowerPoint exporté (4 diapositives, aperçus : déposez les visuels en haute définition pour un deck net).',
+    'en ligne, l’iMac ne dit rien à celui qui exporte');
   s.ctx.DISQUE.local = true;
   assert.deepEqual(copie(originaux(dossier)['assets/review/livrables/L-f-a.jpg']), { url: '/disque/matanga/kv/a.png', original: true },
     'en local, l’original du disque passe devant');

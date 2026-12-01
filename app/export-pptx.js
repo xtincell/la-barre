@@ -482,11 +482,15 @@ window.EXPORT_PPTX = (function () {
   /* Ce que dit l'avis de l'export. Un seul visuel en haute définition ne
    * fait pas un deck en haute définition : on compte les images, et l'avis
    * ne dit « images en haute définition » que si toutes le sont. Un chef de
-   * projet qui envoie le deck au client doit savoir ce qu'il envoie. */
+   * projet qui envoie le deck au client doit savoir ce qu'il envoie. Sans
+   * aucune image fine, l'avis dit ce qui y remédie : sur le poste de
+   * l'agence, les originaux sont au disque ; en ligne, il faut déposer les
+   * visuels en haute définition. */
   function bilan(r) {
     var fines = r.fines || 0, apercus = r.apercus || 0;
     var sorte = r.originaux && !r.hd ? (fines > 1 ? " originales" : " originale") : " en haute définition";
-    var quoi = !fines ? "aperçus : les originaux sont au disque, sur l'iMac"
+    var quoi = !fines ? (r.local ? "aperçus : les originaux sont au disque, sur l'iMac"
+        : "aperçus : déposez les visuels en haute définition pour un deck net")
       : !apercus ? "images" + (r.originaux && !r.hd ? " originales" : " en haute définition")
       : O.pluriel(fines, "image") + sorte + ", " + (apercus > 1 ? "les autres" : "l'autre") + " en aperçu";
     return "PowerPoint exporté (" + r.pages + " diapositives, " + quoi + ").";
@@ -535,6 +539,7 @@ window.EXPORT_PPTX = (function () {
       if (f) f.remove();
       var sources = Object.keys(hd).map(function (k) { return hd[k]; }).filter(function (x) { return x.servi; });
       r.originaux = sources.some(function (x) { return x.original; });
+      r.local = !!(window.DISQUE && DISQUE.local);
       r.hd = sources.some(function (x) { return x.hd; });
       var vus = hd.vus || {};
       r.fines = Object.keys(vus).filter(function (k) { return vus[k]; }).length;
