@@ -247,6 +247,11 @@ window.IMAGE = (function () {
   var IMAGES = { jpg: 1, jpeg: 1, png: 1, webp: 1, gif: 1, avif: 1, bmp: 1, svg: 1, heic: 1, heif: 1, tif: 1, tiff: 1 };
   function imageLisible(f, ext) { return /^image\//.test(String((f && f.type) || "")) || !!IMAGES[ext]; }
 
+  /* « de Key visual », « d’Affiche 4×3 » : le nom d'une pièce, après « de ». */
+  function dePiece(titre) {
+    return /^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(String(titre || "")) ? "d’" + titre : "de " + titre;
+  }
+
   /* L'étage où ranger, déduit de l'extension. Ce n'est qu'une proposition :
    * elle est modifiable au dossier, et se tromper ne coûte rien. */
   var ETAGES = {
@@ -337,11 +342,11 @@ window.IMAGE = (function () {
       var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
       if (!muet) {
         DEPOT.enregistrer();
-        var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
+        var titre = dePiece(window.KV && KV.titre ? KV.titre(l) : l.nom);
         AVIS.fait(nouvelle
-          ? "« " + f.name + " » devient la V" + nouvelle.n + " de " + titre + "."
+          ? "« " + f.name + " » devient la V" + nouvelle.n + " " + titre + "."
             + (gardait ? " La V" + numero + " garde son visuel." : "") + ecart
-          : "« " + f.name + " » est au dossier de " + l.nom + "."
+          : "« " + f.name + " » est au dossier " + titre + "."
           + (visuel ? "  Il se regarde depuis la carte."
             : geste === "joindre" && regardable ? "  Il est joint à la V" + numero + ", sans changer son visuel."
             : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
