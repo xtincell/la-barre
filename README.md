@@ -165,6 +165,9 @@ Le serveur :
   imprime la présentation en PDF avec Chrome puis l'envoie à l'instance en ligne ;
 - sert à Radar les seules décisions sur `GET /radar/decisions`, derrière un
   jeton machine (voir plus bas) ;
+- reçoit de La Fusée la réponse d'un client par son lien de revue sur
+  `POST /revue-client/reponse`, derrière un autre jeton machine (voir plus
+  bas) ;
 - ajoute à chaque réponse l'en-tête `X-La-Barre-Runtime`, empreinte de
   `index.html`, `app/` et `styles/`.
 
@@ -234,6 +237,55 @@ La route ne ferme qu'elle-même. Le reste de `servir.mjs` reste sans
 authentification : une installation qui l'ouvre à Radar n'expose que
 `/radar/decisions` (La Fusée devant, ou une règle réseau), jamais tout le port.
 
+#### `POST /revue-client/reponse` — la réponse du client par son lien de revue
+
+Le client reçoit, pour une pièce et une version, un lien vers une page
+publique servie par La Fusée (`/la-barre/revue/<jeton>/…`). Il y regarde la
+pièce, pose ses remarques sur l'image et répond « Je valide » ou « Je demande
+une modification ». La Fusée relaie la réponse ici. Le contrat, pour la PR La
+Fusée qui sert la page :
+
+- **Capacité.** La Barre ne propose « Envoyer au client » que si le contexte de
+  La Fusée déclare `clientReview: "CLIENT_REVIEW_V1"`, et publie la page par
+  `POST revue` (`{ projectId, livrableId, jeton, version }`, réponse `{ url }`).
+- **Le droit.** `l.liensRevue[]` dans la base : `{ id, jeton (24 hex), version,
+  cree_le, cree_par, expire_le (30 jours), revoque_le, destinataire: { nom,
+  canal }, portee: "revue" }`. Un seul lien actif par pièce et par version.
+- **La page.** Une coquille HTML portant `<main id="revue-client">`, puis
+  exactement `app/epingle.js`, `app/revue-client.js`, `styles/revue-client.css`
+  et `styles/polices/asap-normal-latin*.woff2`. Elle lit `donnees.json` — le
+  paquet publié sous `assets/review/revue/<jeton>.json` (`schema`, `titre`,
+  `projet`, `agence`, `version`, `expire_le`, `media` : `image`, `video`,
+  `pages` ou `pdf`, `points` déjà envoyés), ses médias sous `media/`, et poste
+  `reponse` : `{ reponseId, decision: "valide" | "modifs", nom, texte, version,
+  points: [{ x, y, page, instant, texte }] }`.
+- **Jeton.** La Fusée ajoute le `jeton` du lien au corps et présente
+  `Authorization: Bearer <BARRE_REVUE_TOKEN>`, comparé en temps constant. Sans
+  jeton d'au moins 32 caractères, la route répond `503 ROUTE_FERMEE` ; un jeton
+  absent ou faux reçoit `401`. Toute autre méthode que `POST` reçoit `405`.
+- **Refus.** Corps illisible ou hors bornes (nom de 1 à 80 caractères, texte de
+  2000 au plus, 30 points au plus, `x` et `y` entre 0 et 100, page à partir de
+  1, instant positif ; une demande de modification dit ce qui ne va pas) :
+  `400 REPONSE_ILLISIBLE` ; plus de 64 Ko : `413`. Lien inconnu : `404
+  LIEN_INCONNU` ; écrit sur deux pièces : `409 LIEN_AMBIGU` ; révoqué ou
+  expiré : `410 LIEN_REVOQUE`, `410 LIEN_EXPIRE`. Base illisible : `503`.
+- **Écriture.** Sous le même verrou qu'un `PUT`, après la garde des
+  identifiants : un retour dans `feedbacks` (canal `lien`, signé
+  `auteurLibre` ; « Je valide » a l'issue `accord`, sans décision lue par
+  Radar), un point par remarque dans `l.annotations` (`source: "lien"`), la
+  réponse dans `l.reponsesClient` (avec la version vue et `versionDepassee`),
+  les attentes du lien fermées, une ligne de journal, et `enregistre_le`
+  changé. Un poste qui écrit ensuite avec une version lue avant reçoit `409`
+  et rapproche, sans rien à arbitrer. Les réponses vivent sur la pièce et non
+  dans `l.versions`, dont les entrées sans identifiant tomberaient en conflit
+  avec une décision prise au même moment.
+- **Rejeu.** Un `reponseId` déjà reçu rend `200 { ok, dejaRecu: true, recu_le,
+  versionDepassee }` sans rien écrire. Sinon : `200 { ok, recu_le,
+  versionDepassee, attentesCloses, revision }`.
+
+Ordre de mise en service : ce serveur d'abord (route fermée), puis le secret
+`BARRE_REVUE_TOKEN` posé des deux côtés, puis La Fusée.
+
 ### La vitrine
 
 `vitrine/index.html` raconte le brief-au-BAT ; `vitrine/demo/index.html` est
@@ -290,6 +342,7 @@ tourne sous l'utilisateur `node` et crée au premier démarrage
 | `LA_BARRE_EN_LIGNE` | Instance où `/partage-pdf` envoie le PDF et la base. Défaut : `https://labarre.powerupgraders.com/`. |
 | `LA_BARRE_PLAFOND_MO` | Plafond, en mégaoctets, d'un original déposé sous `assets/review/originaux/` (film, GIF, PDF). Défaut : `200`. Le poste lit le sien dans `doctrine.fichiers.plafondMo` de la maison. |
 | `BARRE_RADAR_TOKEN` | Jeton machine de `GET /radar/decisions`, au moins 32 caractères (par exemple `openssl rand -hex 32`). Absent ou trop court : la route reste fermée (`503`). Le même jeton se pose côté Radar. |
+| `BARRE_REVUE_TOKEN` | Jeton machine de `POST /revue-client/reponse`, au moins 32 caractères. Absent ou trop court : la route reste fermée (`503`). Le même jeton se pose côté La Fusée, qui relaie la réponse du client. |
 
 ## Où vivent les données
 
@@ -748,6 +801,7 @@ npm run test:marches
 npm run test:provenances
 npm run test:decisions
 npm run test:bilan
+npm run test:revue
 node --test tests/bilan-delai.test.mjs tests/ecarts.test.mjs tests/registre-radar.test.mjs
 node outils/distribuer-approches.mjs --check
 node --test tests/approches.test.mjs
@@ -760,10 +814,10 @@ npm run test:vitrine
 
 Puis il installe les dépendances (`npm ci`) et lance, avec Google Chrome s'il
 est installé, sinon avec le Chromium de Playwright, le parcours (`npm test`) et
-la recette des captures (`npm run test:recette`, avec
-`RECETTE_NAVIGATEUR=exige` : sans Playwright ni navigateur, ses tests échouent
-au lieu d'être sautés). Si la recette échoue, ses deux passes sont jointes à
-l'exécution (`recette-temoin`).
+la page de revue du client (`npm run test:revue-page`), puis la recette des
+captures (`npm run test:recette`, avec `RECETTE_NAVIGATEUR=exige` : sans
+Playwright ni navigateur, ses tests échouent au lieu d'être sautés). Si la
+recette échoue, ses deux passes sont jointes à l'exécution (`recette-temoin`).
 
 S'il réussit, deux jobs construisent et exercent les images Docker :
 
@@ -790,6 +844,8 @@ Les scripts de `package.json` :
 | `npm run test:decisions` | `node --test tests/reference-campagne.test.mjs tests/decisions.test.mjs tests/decisions-unicite.test.mjs tests/attestation.test.mjs tests/remise.test.mjs tests/versions.test.mjs tests/panneau.test.mjs` |
 | `npm run test:bilan` | `node --test tests/bilan-preuves.test.mjs tests/bilan-campagne.test.mjs` |
 | `npm run test:radar` | `node --test tests/radar-decisions.test.mjs` |
+| `npm run test:revue` | `node --test tests/epingle.test.mjs tests/lien-revue.test.mjs tests/revue-client.test.mjs tests/retours-colles.test.mjs` |
+| `npm run test:revue-page` | `node tests/revue-client-page.mjs` (la page de revue du client dans un navigateur, à 320, 390 et 1440 px) |
 | `npm run test:vitrine` | `node --test tests/vitrine.test.mjs` |
 | `npm run vitrine:base` | `node outils/vitrine-base.mjs` (réécrit la base fictive de la démonstration) |
 | `npm run vitrine:visuels` | `node outils/visuels-demo.mjs` (réécrit les visuels de la démonstration depuis ses deux photographies) |
