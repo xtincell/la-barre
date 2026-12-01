@@ -185,7 +185,7 @@ window.COMPARER = (function () {
       var reglage = curseur(id + "-part", "Opacité de " + la(apres.titre), etat.part, dire, regler);
       tirer(boite, regler);
       var bloc = el("div.cmp-bloc", {}, reperes(), boite, reglage,
-        el("p.cmp-aide", {}, "Tirez sur l'image ou le curseur : à gauche " + la(avant.titre) + ", à droite " + la(apres.titre) + "."));
+        el("p.cmp-aide", {}, "Tirez sur l'image ou le curseur\u00a0: à gauche " + la(avant.titre) + ", à droite " + la(apres.titre) + "."));
       proportions(bloc, dessus);
       return bloc;
     }
@@ -209,7 +209,7 @@ window.COMPARER = (function () {
       poser(etat.rideau);
       tirer(boite, regler);
       var bloc = el("div.cmp-bloc", {}, reperes(), boite, reglage,
-        el("p.cmp-aide", {}, "Tirez le trait sur l'image, ou réglez le curseur : à gauche " + la(avant.titre) + ", à droite " + la(apres.titre) + "."));
+        el("p.cmp-aide", {}, "Tirez le trait sur l'image, ou réglez le curseur\u00a0: à gauche " + la(avant.titre) + ", à droite " + la(apres.titre) + "."));
       proportions(bloc, dessus);
       return bloc;
     }

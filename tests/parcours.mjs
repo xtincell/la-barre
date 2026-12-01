@@ -912,7 +912,7 @@ try {
     const preparation = await delai();
     assert.ok(preparation >= 0 && preparation < 300, 'L’avis de préparation s’affiche en ' + preparation + ' ms');
     await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor({ timeout: 60000 });
-    assert.deepEqual(await principal.evaluate(() => window.__retour.avis), ['status Préparation de « kv-recette-v5.png »…✕'],
+    assert.deepEqual(await principal.evaluate(() => window.__retour.avis), ['status Préparation de «\u00a0kv-recette-v5.png\u00a0»…✕'],
       'Un avis dit la préparation, lu par les lecteurs d’écran');
     assert.equal(await principal.locator('.avis.attente').count(), 0, 'L’avis de préparation s’efface quand la V5 est posée');
     await principal.waitForURL('**/L-demo/poser/5');

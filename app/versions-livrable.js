@@ -569,9 +569,9 @@ window.VERSIONS = (function () {
     var n = c.numero, k = c.suivant, attente = !c.verdict;
     var verdict = c.verdict ? nomVerdict(c.verdict) : null;
     var situation = c.verdict
-      ? "La V" + n + " a reçu « " + (verdict || "une décision") + " »"
+      ? "La\u00a0V" + n + " a reçu « " + (verdict || "une décision") + " »"
         + (c.juge_le ? " le " + O.joli(c.juge_le, true) : "") + " : son visuel reste celui qui a été regardé."
-      : "La V" + n + " a déjà un visuel, en attente de décision.";
+      : "La\u00a0V" + n + " a déjà un visuel, en attente de décision.";
     /* Les guillemets tiennent à ce qu'ils citent : jamais « seul en fin de
      * ligne. */
     var motif = !c.motif ? null
@@ -583,21 +583,21 @@ window.VERSIONS = (function () {
       onclick: repondre("joindre") }, "Joindre à la V" + n + " sans changer son visuel") : null;
     var remplacer = c.remplacer ? el("button.b" + (attente ? ".or" : ""), { type: "button", "data-geste": "remplacer-visuel",
       onclick: repondre("remplacer") }, "Remplacer le visuel de la V" + n) : null;
-    var garde = "La V" + n + " restera visible" + (c.verdict ? ", avec sa décision." : ".");
+    var garde = "La\u00a0V" + n + " restera visible" + (c.verdict ? ", avec sa décision." : ".");
     var corps = el("div.vsd", {},
       apercu ? el("figure.vsd-apercu", {}, apercu, el("figcaption", {}, nom)) : null,
       el("p", {}, O.typo(situation)),
       motif ? el("p.vsd-demande", {}, motif) : null,
       c.valide
-        ? el("p", {}, O.typo("« " + nom + " » peut être joint à la V" + n + " : la pièce reste validée."))
+        ? el("p", {}, O.typo("« " + nom + " » peut être joint à la\u00a0V" + n + " : la pièce reste validée."))
         : attente
-          ? el("p", {}, O.typo("« " + nom + " » peut remplacer le visuel de la V" + n + " avant sa décision, ou devenir la V" + k + "."))
-          : el("p", {}, O.typo("« " + nom + " » peut devenir la V" + k + ". " + garde)),
+          ? el("p", {}, O.typo("« " + nom + " » peut remplacer le visuel de la\u00a0V" + n + " avant sa décision, ou devenir la\u00a0V" + k + "."))
+          : el("p", {}, O.typo("« " + nom + " » peut devenir la\u00a0V" + k + ". " + garde)),
       el("div.form-actions", {}, c.valide ? [joindre, deposer] : attente ? [remplacer, deposer] : [deposer, remplacer, joindre],
         el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")),
-      c.valide ? el("p.vsd-suite", {}, O.typo("Rouvrir la pièce en V" + k + " : la V" + n + " validée reste visible ; la V" + k
+      c.valide ? el("p.vsd-suite", {}, O.typo("Rouvrir la pièce en\u00a0V" + k + " : la\u00a0V" + n + " validée reste visible ; la\u00a0V" + k
         + " devra être validée, le BAT et la remise attendront."))
-        : attente ? el("p.vsd-suite", {}, O.typo("Déposer comme V" + k + " : la V" + n + " reste visible dans l'historique, sans décision."))
+        : attente ? el("p.vsd-suite", {}, O.typo("Déposer comme\u00a0V" + k + " : la\u00a0V" + n + " reste visible dans l'historique, sans décision."))
         : null);
     (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
     /* Fermée sans réponse (✕, Échap, le voile), la question vaut

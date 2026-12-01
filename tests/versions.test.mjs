@@ -19,9 +19,10 @@ function parcourir(n, test, out = []) {
 }
 const texte = n => (n && n.textContent) || '';
 /* Le texte tel qu'on le lit, espaces insécables comprises comme des espaces ;
- * et la règle française appliquée à un texte attendu (O.typo). */
+ * et la règle française appliquée à un texte attendu (O.typo), avec « la V2 »
+ * qui ne se coupe pas entre l'article et le numéro. */
 const plat = t => String(t).replace(/\u00a0/g, ' ');
-const fr = t => t.replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
+const fr = t => t.replace(/ ([:;?!»])/g, '\u00a0$1').replace(/« /g, '«\u00a0').replace(/\b(la|La) V(\d)/g, '$1\u00a0V$2');
 
 async function installation(versions, extra = {}) {
   const s = await bac(app, 41);
@@ -475,7 +476,7 @@ test('« Déposer comme V2 » : un geste, et la V1 jugée garde son visuel', asy
   s.ctx.IMAGE.accueillir(l, { name: 'kv-v2.mp4', size: 2048 }, r => { fini = r; });
   assert.equal(envois.length, 0, 'rien ne part avant la réponse');
   const question = s.dernier();
-  assert.match(texte(question), /La V1 a reçu «\u00a0Modifs demandées\u00a0» le 4\u00a0nov\.\u00a0: son visuel/);
+  assert.match(texte(question), /La\u00a0V1 a reçu «\u00a0Modifs demandées\u00a0» le 4\u00a0nov\.\u00a0: son visuel/);
   assert.match(texte(question), /Demandé\u00a0: «\u00a0Agrandir le pack\u00a0»/, 'les guillemets tiennent à ce qu’ils citent');
   assert.equal(parcourir(question, n => n.tagName === 'BUTTON' && /^Remplacer/.test(n.textContent)).length, 0,
     'une version jugée ne se remplace pas');
@@ -693,11 +694,11 @@ test('ce que le bouton du visuel ne peut pas poser est dit, sans rien envoyer : 
   nav.choisir({ name: 'photo.heic', type: 'image/heic', size: 4 * 1048576 });
   await attendre();
   assert.equal(nav.envois.length, 0);
-  assert.match(s.refus.pop(), /« photo\.heic » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG/);
+  assert.match(s.refus.pop(), /«\u00a0photo\.heic\u00a0» ne s'ouvre pas dans ce navigateur\u00a0: exportez-le en JPEG ou en PNG/);
   /* Ce qui n'est ni une image ni un film ne devient pas le visuel. */
   cliquer(s.ctx.IMAGE.bouton(l, () => {}));
   nav.choisir({ name: 'brief.pdf', type: 'application/pdf', size: 2048 });
-  assert.match(s.refus.pop(), /« brief\.pdf » n'est ni une image ni un film MP4 ou WebM/);
+  assert.match(s.refus.pop(), /«\u00a0brief\.pdf\u00a0» n'est ni une image ni un film MP4 ou WebM/);
   assert.deepEqual([nav.envois.length, (l.fichiers || []).length], [0, 0]);
 });
 
@@ -710,7 +711,7 @@ test('une image que le navigateur ne sait pas ouvrir est refusée avant la quest
   nav.choisir({ name: 'photo.heic', type: 'image/heic', size: 4 * 1048576 });
   await attendre();
   assert.equal(s.panneaux.length, avant, 'aucune question');
-  assert.match(s.refus.pop(), /« photo\.heic » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG/);
+  assert.match(s.refus.pop(), /«\u00a0photo\.heic\u00a0» ne s'ouvre pas dans ce navigateur\u00a0: exportez-le en JPEG ou en PNG/);
   assert.deepEqual([nav.envois.length, l.versions.length, (l.fichiers || []).length], [0, 1, 0]);
 });
 
@@ -741,7 +742,7 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   let fini = null;
   s.ctx.IMAGE.accueillir(l, lourd, r => { fini = r; });
   cliquer(bouton(s.dernier(), 'Déposer comme V2'));
-  assert.deepEqual(statuts, ['Préparation de « kv-lourd.png »…'], 'l’avis vient dès la réponse');
+  assert.deepEqual(statuts, [fr('Préparation de « kv-lourd.png »…')], 'l’avis vient dès la réponse');
   assert.equal(affiches.size, 1);
   assert.equal(lectures.length, 1);
   /* Un second fichier pour la même pièce attend son tour : il ne fait pas
@@ -749,7 +750,7 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   const questions = s.panneaux.length;
   s.ctx.IMAGE.accueillir(l, { name: 'kv-bis.jpg', type: 'image/jpeg', size: 2048 }, () => {});
   assert.equal(s.panneaux.length, questions, 'aucune seconde question');
-  assert.equal(s.refus.pop(), 'Un fichier est encore en préparation pour Livrable L : posez « kv-bis.jpg » quand il sera au dossier.');
+  assert.equal(s.refus.pop(), fr('Un fichier est encore en préparation pour Livrable L : posez « kv-bis.jpg » quand il sera au dossier.'));
   lectures[0].onload();
   await attendre();
   assert.ok(fini, 'la V2 est déposée');
@@ -766,7 +767,7 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   neuve.s.ctx.AVIS.attente = t => { statuts2.push(t); return {}; };
   neuve.s.ctx.AVIS.retirer = () => {};
   neuve.s.ctx.IMAGE.accueillir(neuve.l, lourd, () => {});
-  assert.deepEqual(statuts2, ['Préparation de « kv-lourd.png »…']);
+  assert.deepEqual(statuts2, [fr('Préparation de « kv-lourd.png »…')]);
   lectures2[0].onerror();
   assert.equal(neuve.s.refus.pop(), 'Fichier illisible.');
   neuve.s.ctx.IMAGE.accueillir(neuve.l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
@@ -851,7 +852,7 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   /* Un film trop lourd reste refusé : il ne se réduit pas. */
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 });
-  assert.match(s.refus.pop(), /« spot\.mp4 » pèse 27 Mo/);
+  assert.match(s.refus.pop(), /«\u00a0spot\.mp4\u00a0» pèse 27 Mo/);
   /* La version suivante nomme la pièce de la même façon. L'affiche posée
    * plus haut l'a été avant la soumission de la V1 : c'est son visuel. */
   l.fichiers[0].quand = '2026-11-02T08:00:00.000Z';
@@ -1087,8 +1088,12 @@ test('sous 768 px, toucher une version ne la fait pas agrandir : l’autre reste
   const vue = s.ctx.COMPARER.vue({ src: 'v1.jpg', titre: 'V1' }, { src: 'v2.jpg', titre: 'V2' }, 'cote');
   assert.equal(parcourir(vue, n => n.getAttribute && n.getAttribute('data-volet')).length, 0, 'aucune image ne réagit au toucher');
   assert.equal(parcourir(vue, n => n.tagName === 'IMG').length, 2);
-  /* L'aide du rideau ne coupe pas « la V2 ». */
+  /* L'aide du rideau ne coupe pas « la V2 », ni ne commence une ligne par
+   * les deux-points ; celle de la superposition non plus. */
   cliquer(bouton(vue, 'Rideau'));
   assert.equal(texte(parcourir(vue, n => /cmp-aide/.test(n.className))[0]),
-    'Tirez le trait sur l\'image, ou réglez le curseur : à gauche la\u00a0V1, à droite la\u00a0V2.');
+    'Tirez le trait sur l\'image, ou réglez le curseur\u00a0: à gauche la\u00a0V1, à droite la\u00a0V2.');
+  cliquer(bouton(vue, 'Superposition'));
+  assert.equal(texte(parcourir(vue, n => /cmp-aide/.test(n.className))[0]),
+    'Tirez sur l\'image ou le curseur\u00a0: à gauche la\u00a0V1, à droite la\u00a0V2.');
 });

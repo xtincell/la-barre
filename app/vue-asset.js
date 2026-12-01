@@ -789,10 +789,10 @@ window.VUE_ASSET = (function () {
         s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le, true)
           + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le, true) : "")) : null,
         d && d.motif ? el("div.vsp-m", {}, O.typo(d.motif)) : null,
-        o ? [el("div.aspc-o", {}, "Fermée par : " + o.nom),
+        o ? [el("div.aspc-o", {}, "Fermée par\u00a0: " + o.nom),
           f.motif ? el("div.aspc-m", {}, O.typo(f.motif)) : null,
           f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le, true)) : null] : null,
-        accroche ? el("div.aspc-d", {}, "Accroche d'alors : « " + accroche + " »") : null,
+        accroche ? el("div.aspc-d", {}, "Accroche d'alors\u00a0: «\u00a0" + O.typo(accroche) + "\u00a0»") : null,
         x.visuel.attend && !x.visuel.absent ? el("div.vsp-q", {}, attenteDe(x.visuel)) : null,
         !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la V" + x.numero) : null));
   }

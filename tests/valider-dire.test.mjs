@@ -854,7 +854,7 @@ test('la version précédente ne dit pas « Fermée par : undefined » quand ell
   const t = texteDe(s.interne['vue-asset'].precedente(projet('PR'), l));
   assert.doesNotMatch(t, /undefined|Fermée par/, t);
   const close = livrable('L-cl', { versions: [{ n: 1, origine: 'client', motif: 'Le logo plus grand', close_le: '2026-11-03T08:00:00.000Z' }] });
-  assert.match(texteDe(s.interne['vue-asset'].precedente(projet('PR'), close)), /Fermée par : Retour client\|Le logo plus grand\|3\u00a0nov\./);
+  assert.match(texteDe(s.interne['vue-asset'].precedente(projet('PR'), close)), /Fermée par\u00a0: Retour client\|Le logo plus grand\|3\u00a0nov\./);
 });
 
 test('un BAT se nomme « BAT · » parmi les documents d’une version, sauf si son nom le dit déjà', async () => {

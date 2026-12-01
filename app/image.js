@@ -359,8 +359,8 @@ window.IMAGE = (function () {
     var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
     var aReduire = etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
     if (image && !aReduire && !(etage === "asset" && (ext === "mp4" || ext === "webm"))) {
-      AVIS.refus("« " + f.name + " » n'est ni une image ni un film MP4 ou WebM : il ne peut pas devenir le visuel "
-        + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers ».");
+      AVIS.refus(O.typo("« " + f.name + " » n'est ni une image ni un film MP4 ou WebM : il ne peut pas devenir le visuel "
+        + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers »."));
       apres(false);
       return;
     }
@@ -376,8 +376,8 @@ window.IMAGE = (function () {
     var nomPiece = String((window.KV && KV.titre ? KV.titre(l) : l.nom) || "").replace(/ ([—·])/g, "\u00a0$1");
     var titre = dePiece(nomPiece);
     if (EN_COURS.indexOf(l) !== -1) {
-      AVIS.refus("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
-        + " » quand il sera au dossier.");
+      AVIS.refus(O.typo("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
+        + " » quand il sera au dossier."));
       apres(false);
       return;
     }
@@ -393,7 +393,7 @@ window.IMAGE = (function () {
         return;
       }
       if (!occupe) { EN_COURS.push(l); occupe = true; }
-      statut = AVIS.attente ? AVIS.attente(texte) : null;
+      statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
     }
 
     function inscrire(chemin, regardable, nonDepose) {
@@ -420,13 +420,13 @@ window.IMAGE = (function () {
          * le dit, et pas seulement que le fichier est au dossier. Les
          * guillemets et les deux-points tiennent à ce qui les précède. */
         AVIS.fait(O.typo(nouvelle
-          ? "« " + f.name + " » devient la V" + nouvelle.n + " " + titre + "."
-            + (gardait ? " La V" + numero + " garde son visuel." : "") + ecart
+          ? "« " + f.name + " » devient la\u00a0V" + nouvelle.n + " " + titre + "."
+            + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + ecart
           : visuel && geste === "remplacer"
-          ? "« " + f.name + " » remplace le visuel de la V" + numero + " " + titre + ", toujours en attente de décision." + ecart
+          ? "« " + f.name + " » remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision." + ecart
           : "« " + f.name + " » est au dossier " + titre + "."
           + (visuel ? "  Il se regarde depuis la carte."
-            : geste === "joindre" && regardable ? "  Il est joint à la V" + numero + ", sans changer son visuel."
+            : geste === "joindre" && regardable ? "  Il est joint à la\u00a0V" + numero + ", sans changer son visuel."
             : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
             : nonDepose ? "  Il n'a pas pu être déposé ici : seul son nom entre à la base. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce."
             : "  Le fichier reste où il est : seul son nom entre à la base.")
@@ -463,7 +463,7 @@ window.IMAGE = (function () {
     function illisible() {
       patienter(null);
       AVIS.refus(aReduire && !REGARDABLES[ext]
-        ? "« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau."
+        ? O.typo("« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau.")
         : "Image illisible.");
       apres(false);
     }
@@ -525,9 +525,9 @@ window.IMAGE = (function () {
       if (!REGARDABLES[ext] && !aReduire) { inscrire("", false); return; }
 
       if (f.size > PLAFOND_MO * 1024 * 1024 && !aReduire) {
-        AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
+        AVIS.refus(O.typo("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
           + "Au-delà de " + PLAFOND_MO + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
-          + "de revue plus léger, le master reste sur le Drive.");
+          + "de revue plus léger, le master reste sur le Drive."));
         apres(false);
         return;
       }
