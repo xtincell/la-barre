@@ -620,6 +620,7 @@ async function recevoirMedia(requete, reponse, chemin, cible) {
       const taille = requete.headers["x-la-barre-taille"];
       if (taille !== undefined && Number(taille) !== recu.octets) {
         json(reponse, 400, { ok: false, code: "TAILLE_DIFFERENTE",
+          octets_recus: recu.octets, octets_annonces: Number(taille),
           quoi: "Le fichier reçu ne fait pas la taille annoncée (" + recu.octets + " octets reçus, " + taille + " annoncés) : rien n'a été écrit." });
         return;
       }

@@ -509,6 +509,47 @@ test('un envoi coupé par le relais au bout d’une minute ne propose pas de ré
   assert.match(reseau.s.refus.pop(), /^Ce fichier n'a pas été enregistré\. Réessayez dans un instant/);
 });
 
+/* Le relais en ligne coupe le corps d'un envoi trop lourd pour lui : le
+ * serveur reçoit moins que la taille annoncée et refuse (400
+ * TAILLE_DIFFERENTE). Le reposer le couperait au même endroit : rien ne
+ * propose de réessayer, comme pour un envoi coupé au bout d'une minute. */
+test('un fichier arrivé en partie (400 TAILLE_DIFFERENTE) est noté sans le fichier, sans proposer de le reposer', async () => {
+  const coupe = (motif, annonces) => chemin => motif.test(chemin) ? { ok: false, status: 400,
+    json: () => Promise.resolve({ ok: false, code: 'TAILLE_DIFFERENTE', octets_recus: 16 * Mo, octets_annonces: annonces }) } : null;
+  /* Un film : noté sans le fichier, sur un ton neutre. */
+  const film = await installation();
+  const nav = navigateur(film.s, { reponse: coupe(/originaux\//, 40 * Mo) });
+  film.IMAGE.importer(film.l, () => {});
+  nav.choisir({ name: 'spot-40.mov', type: 'video/quicktime', size: 40 * Mo });
+  for (let i = 0; i < 10 && !nav.faits.length; i++) await attendre();
+  assert.deepEqual([film.l.review, copie(film.l.fichiers.map(f => [f.nom, f.emplacement]))], [undefined, [['spot-40.mov', '']]]);
+  assert.equal(plat(nav.faits.pop()), '« spot-40.mov » est noté au dossier d’Affiche lancement, sans le fichier : il est trop lourd pour '
+    + 'La Barre en ligne, qui n\'en a reçu que 16 Mo sur 40 Mo. Déposez une version plus légère pour la revue ; le master reste sur le Drive.');
+  assert.equal(nav.tons.pop(), 'neutre');
+  assert.deepEqual(film.s.refus, [], 'rien ne propose de réessayer');
+  /* Un GIF revient en image fixe, qui passe. */
+  const gif = await installation();
+  const nav2 = navigateur(gif.s, { reponse: coupe(/originaux\//, 40 * Mo) });
+  gif.IMAGE.importer(gif.l, () => {});
+  nav2.choisir({ name: 'anim.gif', type: 'image/gif', size: 40 * Mo });
+  for (let i = 0; i < 10 && !nav2.faits.length; i++) await attendre();
+  assert.match(gif.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
+  assert.match(plat(nav2.faits.pop()), /seule sa première image est gardée, sans l'animation\.$/);
+  assert.deepEqual(gif.s.refus, []);
+  /* Dans un lot, le bilan en garde la raison. */
+  const lot = await installation();
+  navigateur(lot.s, { reponse: coupe(/originaux\//, 40 * Mo) });
+  const bilan = await new Promise(r => lot.IMAGE.poserLot([{ f: { name: 'spot-40.mov', type: 'video/quicktime', size: 40 * Mo }, l: lot.l }], r));
+  assert.equal(bilan.nonDeposes, 1);
+  /* Une preuve arrivée en partie : le refus le dit, sans « réessayez ». */
+  const preuve = await installation();
+  navigateur(preuve.s, { reponse: coupe(/preuves\//, 20 * Mo) });
+  const chemin = await new Promise(r => preuve.IMAGE.deposerPreuve({ name: 'bon-livraison.pdf', type: 'application/pdf', size: 20 * Mo }, r));
+  assert.equal(chemin, null);
+  assert.equal(plat(preuve.s.refus.pop()), '« bon-livraison.pdf » n\'a pas été enregistré : il est trop lourd pour La Barre en ligne, '
+    + 'qui n\'en a reçu que 16 Mo sur 20 Mo. Déposez un rendu de revue plus léger ; le master reste sur le Drive.');
+});
+
 test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
   const { s, l, IMAGE } = await installation();
   navigateur(s);

@@ -192,7 +192,9 @@ test('un corps vide, abîmé en route ou interrompu ne laisse aucun fichier', as
   /* Un relais qui aurait lu les octets comme du texte en change la taille. */
   const abime = await put('/assets/review/originaux/abime.mov', octets(4096), { 'Content-Type': 'video/quicktime', 'X-La-Barre-Taille': '5000' });
   assert.equal(abime.status, 400);
-  assert.equal((await abime.json()).code, 'TAILLE_DIFFERENTE');
+  const dit = await abime.json();
+  assert.deepEqual([dit.code, dit.octets_recus, dit.octets_annonces], ['TAILLE_DIFFERENTE', 4096, 5000],
+    'le poste lit ce qui est arrivé, pour le dire sans proposer de reposer le fichier');
   /* La connexion coupée en plein envoi. */
   await brut('/assets/review/originaux/coupe.mov', [octets(2 * Mo)], { couper: true });
   for (let i = 0; i < 40 && (await provisoires()).length; i++) await new Promise(r => setTimeout(r, 25));

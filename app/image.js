@@ -227,7 +227,9 @@ window.IMAGE = (function () {
    * gonflée d'un tiers. Avec sa progression, au-delà de 2 Mo : un film de
    * 150 Mo sur un réseau lent met des minutes, et rien ne disait que ça
    * avançait. `fin(null)` quand le serveur a reçu ; sinon `fin({statut,
-   * plafondMo})` (413 : le fichier dépasse ce que le serveur accepte).
+   * code, plafondMo, tronque, recus, annonces, duree})` (413 : le fichier
+   * dépasse ce que le serveur accepte ; `tronque` : il n'est arrivé qu'en
+   * partie, `recus` octets sur les `annonces`).
    * `type` : le type déclaré, quand celui du fichier ne dit rien (un PDF
    * reçu sur un téléphone arrive parfois sans type). */
   var SUIVI_OCTETS = 2 * 1048576;
@@ -242,8 +244,17 @@ window.IMAGE = (function () {
     var debut = Date.now();
     function termine(statut, j) {
       if (suivi) suivi.fin();
-      fin(statut >= 200 && statut < 300 && j && j.ok ? null
-        : { statut: statut, plafondMo: (j && j.plafond_mo) || null, duree: Date.now() - debut });
+      if (statut >= 200 && statut < 300 && j && j.ok) { fin(null); return; }
+      j = j || {};
+      /* La taille reçue n'est pas celle annoncée (X-La-Barre-Taille) : un
+       * intermédiaire a coupé le corps, et le reposer tel quel mènerait au
+       * même refus. En ligne, c'est le relais de La Fusée, qui ne laisse pas
+       * passer un corps au-delà de sa limite. */
+      var tronque = statut === 400 && j.code === "TAILLE_DIFFERENTE";
+      fin({ statut: statut, code: j.code || null, plafondMo: j.plafond_mo || null, tronque: tronque,
+        recus: tronque && j.octets_recus >= 0 ? j.octets_recus : null,
+        annonces: tronque && j.octets_annonces > 0 ? j.octets_annonces : null,
+        duree: Date.now() - debut });
     }
     if (typeof XMLHttpRequest !== "undefined") {
       var x = new XMLHttpRequest();
@@ -305,12 +316,23 @@ window.IMAGE = (function () {
     };
   }
 
+  /* Un fichier arrivé incomplet : ce que La Barre en ligne en a reçu. */
+  function enPartie(e) {
+    return "il est trop lourd pour La Barre en ligne, qui "
+      + (e.recus !== null && e.annonces ? "n'en a reçu que " + mo(e.recus) + " sur " + mo(e.annonces) : "ne l'a pas reçu en entier");
+  }
+
   /* Ce qu'on dit d'un envoi refusé. Le plafond du serveur est dit tel qu'il
-   * l'a répondu ; le reste, sans détail technique. */
+   * l'a répondu ; un fichier arrivé incomplet, sans proposer de le reposer :
+   * il le serait de même ; le reste, sans détail technique. */
   function refusEnvoi(e, quoi, nom) {
     if (e && e.statut === 413) {
-      return (nom ? "« " + nom + " »" : quoi) + " n'a pas été enregistré : il dépasse "
+      return (nom ? cite(nom) : quoi) + " n'a pas été enregistré : il dépasse "
         + (e.plafondMo ? String(e.plafondMo).replace(".", ",") + " Mo, " : "") + "la taille que La Barre accepte ici. "
+        + "Déposez un rendu de revue plus léger ; le master reste sur le Drive.";
+    }
+    if (e && e.tronque) {
+      return (nom ? cite(nom) : quoi) + " n'a pas été enregistré : " + enPartie(e) + ". "
         + "Déposez un rendu de revue plus léger ; le master reste sur le Drive.";
     }
     return quoi + " n'a pas été enregistré. " + REFUSE;
@@ -748,6 +770,7 @@ window.IMAGE = (function () {
           + "." + PLUS_LEGER;
       }
       else if (e.relais) dit = "son envoi a duré plus d'une minute, le plus long que La Barre en ligne accepte pour l'instant." + PLUS_LEGER;
+      else if (e.tronque) dit = enPartie(e) + "." + PLUS_LEGER;
       else if (e.statut === 403) {
         dit = (original && ext !== "pdf" ? "ce format ne se dépose pas encore ici" : "La Barre ne l'a pas reçu ici")
           + ". Le fichier reste où il est.";
@@ -832,6 +855,7 @@ window.IMAGE = (function () {
         version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose,
         pourquoi: !d.nonDepose ? null : d.trop || e.statut === 413 ? "trop lourd pour être déposé ici"
           : e.relais ? "trop long à envoyer ici"
+          : e.tronque ? "trop lourd pour La Barre en ligne"
           : e.statut === 403 ? (original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
           : "l'envoi n'a pas abouti" });
     }
@@ -987,11 +1011,18 @@ window.IMAGE = (function () {
      * seconde ; un proxy d'entrée réglé sur une minute répond 502 ou 504, ou
      * coupe. Réessayer échouerait de même : le film entre par son nom, avec
      * un avis qui ne propose pas de réessayer, et le GIF revient en image
-     * fixe, comme pour un format refusé. */
+     * fixe, comme pour un format refusé.
+     *
+     * De même quand le fichier n'arrive qu'en partie (400 TAILLE_DIFFERENTE :
+     * le relais en ligne coupe un corps trop lourd pour lui) : le reposer le
+     * couperait au même endroit. */
     function repli(e) {
       e.relais = [0, 502, 503, 504].indexOf(e.statut) !== -1 && e.duree >= 55000 && e.duree < 75000;
-      if ((e.statut === 403 || e.relais) && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
-      if (ext === "pdf" || e.statut === 403 || e.statut === 413 || e.relais) { inscrire({ emplacement: "", nonDepose: true, erreur: e }); return; }
+      if ((e.statut === 403 || e.relais || e.tronque) && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
+      if (ext === "pdf" || e.statut === 403 || e.statut === 413 || e.relais || e.tronque) {
+        inscrire({ emplacement: "", nonDepose: true, erreur: e });
+        return;
+      }
       refuser(e);
     }
 
