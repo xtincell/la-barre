@@ -440,6 +440,8 @@ window.VUE_ASSET = (function () {
         { nom: "Poser un fichier", fort: true, quand: function () { IMAGE.importer(l, apres); } },
         { nom: "Décrire un fichier sans le déposer", doux: true, quand: function () { PRODUCTION.ajouter(p, l, apres); } },
         { nom: "Enregistrer un retour", quand: function () { FEEDBACK.ouvrir(p.id, [l.id], apres, voirRetours); } },
+        /* La réponse arrivée sur WhatsApp ou par courriel : collée telle quelle. */
+        { nom: "Coller un message du client", doux: true, quand: function () { IMPORT_FIL.retours(p, l, apres); } },
         { nom: "Nouvelle version", doux: true, quand: function () {
             VERSION.nouvelle(l, l.nom, apres, { perime: function () { return KV.descendance(p, l.id); } });
           } },
