@@ -389,9 +389,13 @@ window.IMAGE = (function () {
       patienter(null);
       if (!muet) {
         DEPOT.enregistrer();
+        /* Un visuel remplacé sur une version qui attend sa décision : l'avis
+         * le dit, et pas seulement que le fichier est au dossier. */
         AVIS.fait(nouvelle
           ? "« " + f.name + " » devient la V" + nouvelle.n + " " + titre + "."
             + (gardait ? " La V" + numero + " garde son visuel." : "") + ecart
+          : visuel && geste === "remplacer"
+          ? "« " + f.name + " » remplace le visuel de la V" + numero + " " + titre + ", toujours en attente de décision." + ecart
           : "« " + f.name + " » est au dossier " + titre + "."
           + (visuel ? "  Il se regarde depuis la carte."
             : geste === "joindre" && regardable ? "  Il est joint à la V" + numero + ", sans changer son visuel."
@@ -701,12 +705,13 @@ window.IMAGE = (function () {
    * séquentielles : le serveur écrit un fichier à la fois, et un compte-rendu
    * faux serait pire que pas de compte-rendu. */
   function poserLot(couples, apres) {
-    var faits = 0, refuses = 0, nouvelles = 0, joints = 0;
+    var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = 0;
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
-    /* Le bilan dit aussi ce que le lot a fait des pièces déjà jugées :
-     * lesquelles passent à la version suivante, et quels fichiers ne sont
-     * que joints à une version validée, sans changer son visuel. */
+    /* Le bilan dit aussi ce que le lot a fait des pièces déjà soumises :
+     * lesquelles passent à la version suivante, quels fichiers ne sont que
+     * joints à une version validée, sans changer son visuel, et quels
+     * visuels ont été remplacés sur une version qui attend sa décision. */
     function suivant() {
       if (!reste.length) {
         DEPOT.enregistrer();
@@ -715,8 +720,10 @@ window.IMAGE = (function () {
             : refuses ? ", 1 a été refusé — il reste à poser" : "") + "."
           + (nouvelles ? " " + (nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante." : "")
           + (joints ? " " + (joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint")
-            + " à une version validée, sans en changer le visuel." : ""));
-        if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints });
+            + " à une version validée, sans en changer le visuel." : "")
+          + (remplaces ? " " + (remplaces > 1 ? remplaces + " visuels sont remplacés sur des versions"
+            : "1 visuel est remplacé sur une version") + " en attente de décision." : ""));
+        if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces });
         return;
       }
       var c = reste.shift();
@@ -724,6 +731,7 @@ window.IMAGE = (function () {
         if (ok) faits++; else refuses++;
         if (ok && issue && issue.version) nouvelles++;
         else if (ok && issue && issue.geste === "joindre") joints++;
+        else if (ok && issue && issue.geste === "remplacer") remplaces++;
         suivant();
       }, true);
     }

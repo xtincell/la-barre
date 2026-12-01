@@ -701,9 +701,27 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   for (let i = 0; i < 20 && !bilan; i++) await attendre();
   assert.deepEqual(copie(l.versions.map(v => v.n)), [1, 2], 'le refus ouvre la V2');
   assert.deepEqual([m.versions.length, m.review], [1, 'assets/review/livrables/m.mp4'], 'la version validée garde son visuel');
-  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1 });
+  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1, remplaces: 0 });
   assert.equal(faits.pop(), '2 fichiers sont au dossier. 1 pièce passe à la version suivante. '
     + '1 fichier est joint à une version validée, sans en changer le visuel.');
+  /* Deux pièces dont la V1 attend sa décision : le lot remplace leurs
+   * visuels, et le bilan le dit au lieu de le taire. */
+  p.livrables.push(livrable('N', { versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], version: 1,
+    review: 'assets/review/livrables/n.mp4' }));
+  p.livrables.push(livrable('Q', { versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], version: 1,
+    review: 'assets/review/livrables/q.mp4' }));
+  const [n, q] = p.livrables.slice(2);
+  bilan = null;
+  s.ctx.IMAGE.poserLot([{ f: { name: 'n-v1b.mp4', size: 10 }, l: n }, { f: { name: 'q-v1b.mp4', size: 10 }, l: q }], r => { bilan = r; });
+  for (let i = 0; i < 20 && !bilan; i++) await attendre();
+  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 0, joints: 0, remplaces: 2 });
+  assert.deepEqual([n.versions.length, q.versions.length], [1, 1]);
+  assert.equal(faits.pop(), '2 fichiers sont au dossier. 2 visuels sont remplacés sur des versions en attente de décision.');
+  /* Un seul, par la question : l'avis dit le remplacement. */
+  s.ctx.IMAGE.accueillir(n, { name: 'n-v1c.mp4', size: 10 }, () => {});
+  cliquer(bouton(s.dernier(), 'Remplacer le visuel de la V1'));
+  await attendre();
+  assert.equal(faits.pop(), '« n-v1c.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.');
 });
 
 test('« Comparer » ne s’offre pas entre deux versions qui montrent le même visuel', async () => {
