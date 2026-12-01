@@ -438,6 +438,46 @@ test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF dev
   assert.deepEqual(film.s.refus, []);
 });
 
+/* Une fois La Fusée à jour, un 403 du relais ne veut plus dire « format
+ * refusé » : il dit un rôle sans droit d'écriture, ou une page ouverte hors
+ * de La Barre. Ce refus ne se contourne pas : il se dit tel que le relais le
+ * dit, sans repli. Le refus d'un format, lui, garde son repli. */
+test('un 403 du relais pour un droit qui manque se dit tel quel ; celui d’un format garde son repli', async () => {
+  const refus = texte => chemin => /originaux\//.test(chemin)
+    ? { ok: false, status: 403, text: () => Promise.resolve(texte), json: () => Promise.reject(new Error('texte')) } : null;
+  const role = 'L’enregistrement dans La Barre est pris en charge par votre équipe.';
+  const gif = await installation();
+  const nav = navigateur(gif.s, { reponse: refus(role) });
+  gif.IMAGE.importer(gif.l, () => {});
+  nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
+  for (let i = 0; i < 10 && !gif.s.refus.length; i++) await attendre();
+  assert.equal(nav.envois.length, 1, 'pas de second envoi, réduit, qui serait refusé de même');
+  assert.equal(plat(gif.s.refus.pop()), '« anim.gif » n\'a pas été enregistré. ' + role);
+  assert.deepEqual([gif.l.vignette, (gif.l.fichiers || []).length, nav.faits.length], [undefined, 0, 0], 'rien n’entre');
+  const film = await installation();
+  const nav2 = navigateur(film.s, { reponse: refus('Ouvrez La Barre pour enregistrer ce travail.') });
+  film.IMAGE.importer(film.l, () => {});
+  nav2.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 3 * Mo });
+  for (let i = 0; i < 10 && !film.s.refus.length; i++) await attendre();
+  assert.equal(plat(film.s.refus.pop()), '« spot.mov » n\'a pas été enregistré. Ouvrez La Barre pour enregistrer ce travail.');
+  assert.deepEqual([film.l.review, (film.l.fichiers || []).length], [undefined, 0]);
+  /* Le refus d'un format, dit en texte par une Fusée plus ancienne : le GIF revient en image fixe. */
+  const ancien = await installation();
+  const nav3 = navigateur(ancien.s, { reponse: refus('Écriture non autorisée à cette adresse.') });
+  ancien.IMAGE.importer(ancien.l, () => {});
+  nav3.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
+  for (let i = 0; i < 10 && !nav3.faits.length; i++) await attendre();
+  assert.match(ancien.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
+  assert.match(plat(nav3.faits.pop()), /seule sa première image est gardée, sans l'animation\.$/);
+  /* Une page HTML n'est pas dite : seul un texte court l'est. */
+  const page = await installation();
+  const nav4 = navigateur(page.s, { reponse: refus('<!doctype html><title>403</title>') });
+  page.IMAGE.importer(page.l, () => {});
+  nav4.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 3 * Mo });
+  for (let i = 0; i < 10 && !nav4.faits.length; i++) await attendre();
+  assert.doesNotMatch(plat(nav4.faits.pop()), /doctype/);
+});
+
 test('un GIF refusé par le relais et joint à une version validée dit aussi qu’il perd son animation', async () => {
   const refuse = chemin => /originaux\/.*\.gif$/.test(chemin) ? { ok: false, status: 403, json: () => Promise.reject(new Error('texte')) } : null;
   const { s, l, IMAGE } = await installation([livrable('L', { nom: 'Affiche 4×3 — Côte d’Ivoire', version: 1,

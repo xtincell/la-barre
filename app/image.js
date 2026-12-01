@@ -242,7 +242,7 @@ window.IMAGE = (function () {
     /* La durée de l'envoi : un relais qui coupe au bout d'une minute se
      * reconnaît à elle (voir repli, dans accueillir). */
     var debut = Date.now();
-    function termine(statut, j) {
+    function termine(statut, j, texte) {
       if (suivi) suivi.fin();
       if (statut >= 200 && statut < 300 && j && j.ok) { fin(null); return; }
       j = j || {};
@@ -251,7 +251,7 @@ window.IMAGE = (function () {
        * même refus. En ligne, c'est le relais de La Fusée, qui ne laisse pas
        * passer un corps au-delà de sa limite. */
       var tronque = statut === 400 && j.code === "TAILLE_DIFFERENTE";
-      fin({ statut: statut, code: j.code || null, plafondMo: j.plafond_mo || null, tronque: tronque,
+      fin({ statut: statut, code: j.code || null, plafondMo: j.plafond_mo || null, tronque: tronque, texte: dire(texte),
         recus: tronque && j.octets_recus >= 0 ? j.octets_recus : null,
         annonces: tronque && j.octets_annonces > 0 ? j.octets_annonces : null,
         duree: Date.now() - debut });
@@ -264,7 +264,7 @@ window.IMAGE = (function () {
       x.onload = function () {
         var j = null;
         try { j = JSON.parse(x.responseText); } catch (e) { j = null; }
-        termine(x.status, j);
+        termine(x.status, j, j ? null : x.responseText);
       };
       x.onerror = x.onabort = x.ontimeout = function () { termine(0, null); };
       x.send(corps);
@@ -273,11 +273,32 @@ window.IMAGE = (function () {
     fetch(chemin, { method: "PUT", headers: entetes, body: corps })
       .then(function (r) {
         var statut = r.status || (r.ok ? 200 : 500);
-        return Promise.resolve(r.json ? r.json() : null).catch(function () { return null; })
-          .then(function (j) { termine(statut, j); });
+        /* Une réponse qui n'est pas du JSON : le texte d'un refus du relais. */
+        var lu = r.text
+          ? Promise.resolve(r.text()).then(function (t) { try { return { j: JSON.parse(t) }; } catch (e) { return { t: t }; } })
+          : Promise.resolve(r.json ? r.json() : null).then(function (j) { return { j: j }; });
+        return lu.catch(function () { return {}; })
+          .then(function (x) { termine(statut, x.j || null, x.t || null); });
       })
       .catch(function () { termine(0, null); });
   }
+
+  /* Le texte d'un refus, quand c'est une phrase courte (« L’enregistrement
+   * dans La Barre est pris en charge par votre équipe. ») : pas une page. */
+  function dire(texte) {
+    var t = String(texte || "").trim();
+    return t && t.length <= 200 && !/[<>{}]/.test(t) ? t : null;
+  }
+
+  /* Un refus du relais en ligne (403). Avant sa version qui les reçoit, La
+   * Fusée refuse d'écrire un GIF ou un .mov à cette adresse (« Écriture non
+   * autorisée à cette adresse. ») : ce refus-là se contourne, en revenant à
+   * l'ancien dépôt. Un rôle sans droit d'écriture, une page ouverte hors de
+   * La Barre, non : ils se disent tels que le relais les dit, et le reposer,
+   * sous une autre forme, n'y changerait rien. Sans texte, le refus est lu
+   * comme avant, comme un format refusé. */
+  function formatRefuse(e) { return !!e && e.statut === 403 && (!e.texte || /non autoris/i.test(e.texte)); }
+  function droitRefuse(e) { return !!e && e.statut === 403 && !formatRefuse(e); }
 
   function mo(octets) {
     return octets < 10485760 ? (Math.round(octets / 104857.6) / 10).toString().replace(".", ",") + " Mo" : Math.round(octets / 1048576) + " Mo";
@@ -335,6 +356,7 @@ window.IMAGE = (function () {
       return (nom ? cite(nom) : quoi) + " n'a pas été enregistré : " + enPartie(e) + ". "
         + "Déposez un rendu de revue plus léger ; le master reste sur le Drive.";
     }
+    if (droitRefuse(e)) return (nom ? cite(nom) : quoi) + " n'a pas été enregistré. " + e.texte;
     return quoi + " n'a pas été enregistré. " + REFUSE;
   }
 
@@ -772,8 +794,8 @@ window.IMAGE = (function () {
       else if (e.relais) dit = "son envoi a duré plus d'une minute, le plus long que La Barre en ligne accepte pour l'instant." + PLUS_LEGER;
       else if (e.tronque) dit = enPartie(e) + "." + PLUS_LEGER;
       else if (e.statut === 403) {
-        dit = (original && ext !== "pdf" ? "ce format ne se dépose pas encore ici" : "La Barre ne l'a pas reçu ici")
-          + ". Le fichier reste où il est.";
+        dit = (formatRefuse(e) && original && ext !== "pdf" ? "ce format ne se dépose pas encore ici" : "La Barre ne l'a pas reçu ici")
+          + ". " + (droitRefuse(e) ? e.texte : "Le fichier reste où il est.");
       }
       else dit = "il n'a pas pu partir. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce.";
       var numero = (choix && choix.numero) || l.version || 1;
@@ -856,7 +878,7 @@ window.IMAGE = (function () {
         pourquoi: !d.nonDepose ? null : d.trop || e.statut === 413 ? "trop lourd pour être déposé ici"
           : e.relais ? "trop long à envoyer ici"
           : e.tronque ? "trop lourd pour La Barre en ligne"
-          : e.statut === 403 ? (original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
+          : e.statut === 403 ? (formatRefuse(e) && original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
           : "l'envoi n'a pas abouti" });
     }
 
@@ -923,7 +945,8 @@ window.IMAGE = (function () {
     }
 
     function refuser(e) {
-      refuse(refusEnvoi(e, "Ce fichier", f.name), e && e.statut === 413 ? refusEnvoi(e, "", f.name) : REFUSE);
+      refuse(refusEnvoi(e, "Ce fichier", f.name), e && (e.statut === 413 || e.tronque) ? refusEnvoi(e, "", f.name)
+        : droitRefuse(e) ? e.texte : REFUSE);
     }
 
     function recevoir(pret) {
@@ -1018,8 +1041,11 @@ window.IMAGE = (function () {
      * couperait au même endroit. */
     function repli(e) {
       e.relais = [0, 502, 503, 504].indexOf(e.statut) !== -1 && e.duree >= 55000 && e.duree < 75000;
-      if ((e.statut === 403 || e.relais || e.tronque) && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
-      if (ext === "pdf" || e.statut === 403 || e.statut === 413 || e.relais || e.tronque) {
+      /* Un droit qui manque ne se contourne pas : le refus se dit. Un PDF
+       * entre par son nom, comme avant. */
+      if (droitRefuse(e) && ext !== "pdf") { refuser(e); return; }
+      if ((formatRefuse(e) || e.relais || e.tronque) && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
+      if (ext === "pdf" || formatRefuse(e) || e.statut === 413 || e.relais || e.tronque) {
         inscrire({ emplacement: "", nonDepose: true, erreur: e });
         return;
       }
