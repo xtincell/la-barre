@@ -93,9 +93,11 @@ dépendent de la nature du projet (`MAISON.natures`, dans `app/maison-base.js`) 
 
 Un livrable s'ouvre en panneau (`vue-asset.js`, avec les onglets de
 `vue-livrable.js`). Ses versions s'empilent (`versions-livrable.js`) : chacune
-garde son visuel, un fichier déposé sur une version jugée propose « Déposer
-comme V2 », et deux versions se comparent côte à côte, en superposition ou
-sous un rideau (`comparer.js`). L'adresse `#/partage/<jeton>` affiche un document compilé
+garde son visuel. Un fichier déposé après des modifs demandées ou un refus
+propose d'abord « Déposer comme V2 » ; sur une version validée, « Joindre à la
+V1 » d'abord, « Rouvrir la pièce » en second ; sur une version qui attend sa
+décision, « Remplacer le visuel de la V1 » d'abord. Deux versions se comparent
+côte à côte, en superposition ou sous un rideau (`comparer.js`). L'adresse `#/partage/<jeton>` affiche un document compilé
 ou la présentation, sans la navigation (`partage.js`). Depuis les pistes,
 « Explorer des approches » ouvre l'atelier `app/ateliers/approches/index.html` ;
 son résultat revient par un fichier JSON (voir

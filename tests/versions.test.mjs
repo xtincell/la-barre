@@ -468,14 +468,30 @@ test('ce que le bouton du visuel ne peut pas poser est dit, sans rien envoyer : 
   assert.deepEqual([nav.envois.length, (l.fichiers || []).length], [0, 0]);
 });
 
-test('la question dit la vérité : une version en attente n’a pas encore de décision', async () => {
+test('la question dit la vérité : une version en attente n’a pas encore de décision, et se corrige d’abord', async () => {
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
     { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
-  V.proposer(p, l, 'kv-v2.png', V.choix(l), () => {});
-  const t = texte(s.dernier());
+  const focus = [];
+  const creer = s.ctx.document.createElement;
+  s.ctx.document.createElement = t => { const n = creer(t); n.focus = () => focus.push(n.textContent); return n; };
+  const c = V.choix(l);
+  const reponses = [];
+  V.proposer(p, l, 'kv-v2.png', c, r => reponses.push(r));
+  const question = s.dernier();
+  const t = texte(question);
   assert.match(t, /La V1 a déjà un visuel, en attente de décision\./);
-  assert.match(t, /« kv-v2\.png » peut devenir la V2\. La V1 restera visible\./);
+  assert.match(t, /« kv-v2\.png » peut remplacer le visuel de la V1 avant sa décision, ou devenir la V2\./);
+  assert.match(t, /Déposer comme V2 : la V1 reste visible, toujours en attente de décision\./);
   assert.doesNotMatch(t, /avec sa décision/);
+  /* Une coquille se corrige avant que le DC regarde : Entrée remplace, elle
+   * ne crée pas une V2 qui laisserait la V1 sans décision. C'est aussi ce que
+   * fait un lot déposé sans question. */
+  const actions = parcourir(question, n => n.tagName === 'BUTTON').map(n => [n.textContent, /\bor\b/.test(n.className)]);
+  assert.deepEqual(actions, [['Remplacer le visuel de la V1', true], ['Déposer comme V2', false], ['Annuler', false]]);
+  assert.deepEqual(focus, ['Remplacer le visuel de la V1']);
+  assert.equal(c.parDefaut, 'remplacer');
+  cliquer(bouton(question, 'Remplacer le visuel de la V1'));
+  assert.deepEqual(reponses, ['remplacer']);
 });
 
 test('un lot : un refus « hors brief » passe à la version suivante, et le bilan dit ce que devient chaque pièce', async () => {

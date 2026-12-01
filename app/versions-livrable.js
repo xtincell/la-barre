@@ -416,11 +416,16 @@ window.VERSIONS = (function () {
 
   /* Ce qu'un nouveau visuel propose. Sans version soumise, il se pose : un
    * brouillon que personne n'a encore regardé se remplace, c'est un choix.
-   * Une version qui attend des modifs, refusée, ou qui a déjà son visuel, se
-   * voit proposer la suivante : jamais une version jugée ne change d'image
-   * après coup. Sur une version validée, le geste sûr vient d'abord : joindre
-   * le fichier sans rouvrir la pièce ; la rouvrir reste possible, en second.
-   * `parDefaut` est la réponse d'un lot déposé sans question. */
+   * Une version qui attend des modifs, ou refusée, se voit proposer la
+   * suivante : jamais une version jugée ne change d'image après coup. Sur une
+   * version validée, le geste sûr vient d'abord : joindre le fichier sans
+   * rouvrir la pièce ; la rouvrir reste possible, en second. Une version
+   * soumise qui attend sa décision, et qui a déjà son visuel (ou dont on ne
+   * sait pas d'où il vient), se voit d'abord proposer de le remplacer : une
+   * coquille se corrige avant que la décision tombe, sans laisser derrière
+   * une version que personne ne jugera ; la version suivante reste possible,
+   * en second. `parDefaut` est la réponse d'un lot déposé sans question : la
+   * même que le premier bouton de la question. */
   function choix(l) {
     var c = courante(l);
     if (!c) return { action: "poser" };
@@ -457,7 +462,9 @@ window.VERSIONS = (function () {
    *
    * Le premier bouton est le geste attendu, et il reçoit le focus : la
    * version suivante après des modifs demandées ou un refus ; la pièce jointe
-   * sur une version validée, qu'un clic par réflexe ne doit pas rouvrir. */
+   * sur une version validée, qu'un clic par réflexe ne doit pas rouvrir ; le
+   * remplacement sur une version qui attend sa décision, qu'Entrée ne doit
+   * pas laisser sans décision derrière une V2. */
   function proposer(p, l, nom, c, suite, apercu) {
     var el = O.el;
     var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
@@ -470,7 +477,7 @@ window.VERSIONS = (function () {
         fini = true; fermer(); suite(geste);
       };
     }
-    var n = c.numero, k = c.suivant;
+    var n = c.numero, k = c.suivant, attente = !c.verdict;
     var verdict = c.verdict ? nomVerdict(c.verdict) : null;
     var situation = c.verdict
       ? "La V" + n + " a reçu « " + (verdict || "une décision") + " »"
@@ -479,12 +486,12 @@ window.VERSIONS = (function () {
     var motif = !c.motif ? null
       : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé : « " + c.motif + " »"
       : c.verdict === "hors" ? "Motif du refus : « " + c.motif + " »" : null;
-    var deposer = el("button.b" + (c.valide ? "" : ".or"), { type: "button", "data-geste": "deposer-version",
+    var deposer = el("button.b" + (c.valide || attente ? "" : ".or"), { type: "button", "data-geste": "deposer-version",
       onclick: repondre("nouvelle") }, (c.valide ? "Rouvrir la pièce en V" : "Déposer comme V") + k);
     var joindre = c.joindre ? el("button.b" + (c.valide ? ".or" : ".nu"), { type: "button", "data-geste": "joindre-version",
       onclick: repondre("joindre") }, "Joindre à la V" + n + " sans changer son visuel") : null;
-    var remplacer = c.remplacer ? el("button.b", { type: "button", onclick: repondre("remplacer") },
-      "Remplacer le visuel de la V" + n) : null;
+    var remplacer = c.remplacer ? el("button.b" + (attente ? ".or" : ""), { type: "button", "data-geste": "remplacer-visuel",
+      onclick: repondre("remplacer") }, "Remplacer le visuel de la V" + n) : null;
     var garde = "La V" + n + " restera visible" + (c.verdict ? ", avec sa décision." : ".");
     var corps = el("div.vsd", {},
       apercu ? el("figure.vsd-apercu", {}, apercu, el("figcaption", {}, nom)) : null,
@@ -492,13 +499,17 @@ window.VERSIONS = (function () {
       motif ? el("p.vsd-demande", {}, motif) : null,
       c.valide
         ? el("p", {}, "« " + nom + " » peut être joint à la V" + n + " : la pièce reste validée.")
-        : el("p", {}, "« " + nom + " » peut devenir la V" + k + ". " + garde),
-      el("div.form-actions", {}, c.valide ? [joindre, deposer] : [deposer, remplacer, joindre],
+        : attente
+          ? el("p", {}, "« " + nom + " » peut remplacer le visuel de la V" + n + " avant sa décision, ou devenir la V" + k + ".")
+          : el("p", {}, "« " + nom + " » peut devenir la V" + k + ". " + garde),
+      el("div.form-actions", {}, c.valide ? [joindre, deposer] : attente ? [remplacer, deposer] : [deposer, remplacer, joindre],
         el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")),
       c.valide ? el("p.vsd-suite", {}, "Rouvrir la pièce en V" + k + " : la V" + n + " validée reste visible ; la V" + k
-        + " devra être validée, le BAT et la remise attendront.") : null);
+        + " devra être validée, le BAT et la remise attendront.")
+        : attente ? el("p.vsd-suite", {}, "Déposer comme V" + k + " : la V" + n + " reste visible, toujours en attente de décision.")
+        : null);
     (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
-    (c.valide ? joindre : deposer).focus();
+    (c.valide ? joindre : attente ? remplacer : deposer).focus();
   }
 
   return {
