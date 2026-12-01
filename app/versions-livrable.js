@@ -111,8 +111,18 @@ window.VERSIONS = (function () {
   function vivant(l) { return dePiece(l, false); }
   function garder(l) { return dePiece(l, true); }
 
+  /* Ce qu'une version garde du visuel de la pièce. Une image restée en
+   * base64 ne se recopie pas : la version le note, pour dire plus tard que
+   * son visuel n'a pas été conservé, et pas qu'elle n'en avait aucun. */
+  function aGarder(l) {
+    var g = garder(l);
+    if (g) return g;
+    return vivant(l) ? { nonGarde: true } : null;
+  }
+
   /* Une version écrite par ce module a dit ce qu'elle montrait. */
   function aDit(e) { return Object.prototype.hasOwnProperty.call(e, "visuel"); }
+  function nonGarde(e) { return !!(e.visuel && e.visuel.nonGarde); }
 
   function cle(v) { return v ? source(v) : null; }
 
@@ -230,7 +240,7 @@ window.VERSIONS = (function () {
     var cur = numero(l);
     n = n === undefined || n === null || n === "" ? cur : Number(n);
     var es = de(l, n);
-    var recente = es.some(aDit);
+    var recente = es.some(aDit), perdu = es.some(nonGarde);
     if (n === cur) {
       var v = vivant(l);
       if (v) return v;
@@ -251,12 +261,15 @@ window.VERSIONS = (function () {
       }
     }
     /* Rien à montrer. Une version écrite depuis ce module dit qu'elle n'avait
-     * pas de visuel ; une plus ancienne, qu'il n'a pas été conservé. */
-    return { absent: true, numero: n, conserve: recente || n === cur, avant: recente || n === cur ? null : debut() };
+     * pas de visuel, ou que le sien n'était pas un fichier ; une plus
+     * ancienne, qu'il n'a pas été conservé. */
+    return { absent: true, numero: n, conserve: (recente && !perdu) || n === cur, nonGarde: perdu && n !== cur,
+      avant: recente || n === cur ? null : debut() };
   }
 
   function texteAbsent(x) {
     if (!x || !x.absent) return "";
+    if (x.nonGarde) return "Visuel non conservé : il n'était pas enregistré comme fichier.";
     if (x.conserve) return "Aucun visuel déposé sur la V" + x.numero + ".";
     return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant, true) + ")" : "")
       + " : La Barre ne gardait alors que le dernier visuel d'une pièce.";
@@ -317,13 +330,13 @@ window.VERSIONS = (function () {
    * doute, la version dira que son visuel n'a pas été conservé. Gardé après coup, le visuel porte sa date, qui ne compte pas
    * comme le jour où La Barre a commencé à garder chaque visuel (debut). */
   function figer(l) {
-    var g = garder(l);
+    var g = aGarder(l);
     if (!g) return [];
     var cur = numero(l), o = proprietaire(l), quand = null, faits = [];
     numeros(l).forEach(function (n) {
       if (n > cur) return;
       var es = de(l, n);
-      if (!es.length || es.some(visuelEntree)) return;
+      if (!es.length || es.some(visuelEntree) || es.some(nonGarde)) return;
       var v = n === cur ? g
         : es.some(aDit) || o === null || o > n ? null
         : fichierDe(l, n) || g;
@@ -357,7 +370,7 @@ window.VERSIONS = (function () {
   /* La version en cours, tant qu'elle n'est pas jugée, suit son visuel. */
   function suivre(l) {
     var c = courante(l);
-    if (c && !c.objet.verdict) c.objet.visuel = garder(l);
+    if (c && !c.objet.verdict) c.objet.visuel = aGarder(l);
   }
 
   /* Soumettre une version. `o` : {visuel, par, origine, motif, quand, trace}.
@@ -377,7 +390,7 @@ window.VERSIONS = (function () {
     if (o.motif) e.motif = o.motif;
     var nouveau = normaliser(o.visuel);
     if (nouveau) appliquer(l, nouveau);
-    e.visuel = garder(l);
+    e.visuel = aGarder(l);
     if (!Array.isArray(l.versions)) l.versions = [];
     l.versions.push(e);
     l.version = n;

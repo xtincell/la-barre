@@ -172,6 +172,20 @@ test('deux fichiers étiquetés V1 : la date dit lequel est celui de la V2, avan
   assert.equal(contredit.V.visuelDe(contredit.l, 1).absent, true);
 });
 
+test('une version dont le visuel était resté en base64 dit qu’il n’a pas été conservé, pas qu’elle n’en avait aucun', async () => {
+  const { p, l, V } = await installation([], { version: 1, vignette: 'data:image/jpeg;base64,AAAA' });
+  const e = V.soumettre(p, l);
+  assert.deepEqual(copie(e.visuel), { nonGarde: true }, 'l’image n’est pas recopiée, la version le note');
+  e.verdict = 'retour';
+  e.juge_le = '2026-11-04T08:00:00.000Z';
+  V.deposer(p, l, { vignette: 'assets/review/livrables/L-v2.jpg' });
+  assert.deepEqual(copie(l.versions[0].visuel), { nonGarde: true }, 'la marque reste celle de la soumission, sans date de garde');
+  const v1 = V.visuelDe(l, 1);
+  assert.equal(v1.absent, true);
+  assert.equal(V.texteAbsent(v1), "Visuel non conservé : il n'était pas enregistré comme fichier.");
+  assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/livrables/L-v2.jpg');
+});
+
 test('une fermeture (« Nouvelle version ») garde les chemins du visuel, plus seulement « avaitVisuel »', async () => {
   const { s, l, V } = await installation([], { version: 1, vignette: 'assets/review/vignettes/kv.jpg',
     review: 'assets/review/livrables/kv.mp4' });
