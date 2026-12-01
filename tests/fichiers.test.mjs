@@ -287,6 +287,10 @@ test('le PowerPoint prend le rendu HD en ligne, l’original du disque en local'
   assert.equal(adresse('https://exemple.test/la-barre/assets/review/livrables/L-f-a.jpg', enLigne), 'assets/review/livrables/L-f-a-hd.jpg',
     'l’adresse absolue que donne le cadre se retrouve');
   assert.equal(adresse('assets/review/livrables/L-f-c.jpg', enLigne), 'assets/review/livrables/L-f-c.jpg', 'un visuel plus ancien garde son aperçu');
+  /* L'avis ne parle que des images que les diapositives ont prises : une
+   * entrée HD jamais servie n'annonce pas « haute définition ». */
+  const autre = originaux({ livrables: [{ vignette: 'assets/review/livrables/L-f-d.jpg', hd: 'assets/review/livrables/L-f-d-hd.jpg' }] });
+  assert.deepEqual([enLigne['assets/review/livrables/L-f-a.jpg'].servi, autre['assets/review/livrables/L-f-d.jpg'].servi], [true, undefined]);
   s.ctx.DISQUE.local = true;
   assert.deepEqual(copie(originaux(dossier)['assets/review/livrables/L-f-a.jpg']), { url: '/disque/matanga/kv/a.png', original: true },
     'en local, l’original du disque passe devant');
@@ -383,6 +387,17 @@ test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF dev
   assert.deepEqual(film.s.refus, []);
 });
 
+test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
+  const { s, l, IMAGE } = await installation();
+  navigateur(s);
+  const etage = async (name, type) => (await new Promise(r => IMAGE.accueillir(l, { name, type: 'application/pdf', size: Mo }, r, false, type))).type;
+  /* Un fichier à la fois sur la même pièce : le suivant attend que le précédent soit au dossier. */
+  const etages = [];
+  for (const n of ['Maquette-print-GH.pdf', 'BAT-imprimeur.pdf', 'kv_bat_v2.pdf', 'BATv2.pdf', 'bon-a-tirer-GH.pdf', 'Bateau.pdf', 'combat.pdf']) etages.push(await etage(n));
+  assert.deepEqual(etages, ['asset', 'bat', 'bat', 'bat', 'bat', 'asset', 'asset']);
+  assert.equal(await etage('Maquette-print-GH.pdf', 'bat'), 'bat');
+});
+
 test('là où rien ne part, un lot de fichiers à déposer est refusé d’emblée ; un lot mêlé garde la raison du refus', async () => {
   const { s, l, IMAGE } = await installation();
   const nav = navigateur(s);
@@ -446,17 +461,6 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   planche.s.ctx.VUE_LIVRAISON.arbitrer(planche.p, planche.p.livrables, [{ name: 'affiche.jpg', size: 10 }, { name: 'zzz.ai', size: 10 }], () => {});
   assert.deepEqual(bannieres2.at(-1).ton, 'rouge');
   assert.match(bannieres2.at(-1).texte, /^0 fichier trouve sa case, 1 hésite entre deux — le nom ne suffit pas à trancher, 1 ne correspond à rien et restera dehors\./);
-});
-
-test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
-  const { s, l, IMAGE } = await installation();
-  navigateur(s);
-  const etage = async (name, type) => (await new Promise(r => IMAGE.accueillir(l, { name, type: 'application/pdf', size: Mo }, r, false, type))).type;
-  /* Un fichier à la fois sur la même pièce : le suivant attend que le précédent soit au dossier. */
-  const etages = [];
-  for (const n of ['Maquette-print-GH.pdf', 'BAT-imprimeur.pdf', 'kv_bat_v2.pdf', 'BATv2.pdf', 'bon-a-tirer-GH.pdf', 'Bateau.pdf', 'combat.pdf']) etages.push(await etage(n));
-  assert.deepEqual(etages, ['asset', 'bat', 'bat', 'bat', 'bat', 'asset', 'asset']);
-  assert.equal(await etage('Maquette-print-GH.pdf', 'bat'), 'bat');
 });
 
 test('hors d’une pièce, un rendu HD qui n’arrive pas est dit', async () => {

@@ -86,10 +86,11 @@ window.EXPORT_PPTX = (function () {
   /* L'image d'une diapositive, à son adresse la plus fine. Le cadre la donne
    * en adresse absolue : on retire le dossier de la page (« …/la-barre/ »,
    * que la page soit ouverte sur « index.html » ou non) pour retrouver le
-   * chemin que porte le dossier. */
+   * chemin que porte le dossier. L'entrée servie est marquée : l'avis ne
+   * parle que des images que les diapositives ont vraiment prises. */
   function adresse(src, hd) {
     var brut = String(src || "").replace(location.href.split("#")[0].replace(/[^/]*$/, ""), "");
-    if (hd[brut]) return hd[brut].url;
+    if (hd[brut]) { hd[brut].servi = true; return hd[brut].url; }
     return window.DISQUE && !/^(data|blob|https?):/.test(brut) ? DISQUE.src(brut) : src;
   }
 
@@ -512,7 +513,7 @@ window.EXPORT_PPTX = (function () {
       });
     }).then(function (r) {
       if (f) f.remove();
-      var sources = Object.keys(hd).map(function (k) { return hd[k]; });
+      var sources = Object.keys(hd).map(function (k) { return hd[k]; }).filter(function (x) { return x.servi; });
       r.originaux = sources.some(function (x) { return x.original; });
       r.hd = sources.some(function (x) { return x.hd; });
       return r;
