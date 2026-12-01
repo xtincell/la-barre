@@ -238,10 +238,13 @@ window.COMPARER = (function () {
     return panneau;
   }
 
-  /* Le bouton qui ouvre la comparaison, quand il y a de quoi comparer. */
+  /* Le bouton qui ouvre la comparaison, quand il y a de quoi comparer : deux
+   * versions qui ont chacune un visuel, et pas le même (une version soumise
+   * sans nouveau fichier montre celui d'avant : rien à comparer). */
   function bouton(p, l, avant, apres, libelle, classe) {
     var nums = VERSIONS.comparables(l);
     if (nums.indexOf(Number(avant)) === -1 || nums.indexOf(Number(apres)) === -1 || Number(avant) === Number(apres)) return null;
+    if (IMAGE.source(VERSIONS.visuelDe(l, avant)) === IMAGE.source(VERSIONS.visuelDe(l, apres))) return null;
     return el("button." + (classe || "b"), { type: "button", "data-geste": "comparer",
       onclick: function () { ouvrir(p, l, avant, apres); } }, libelle || "Comparer la V" + avant + " et la V" + apres);
   }

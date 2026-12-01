@@ -432,3 +432,16 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.equal(faits.pop(), '2 fichiers sont au dossier. 1 pièce passe à la version suivante. '
     + '1 fichier est joint à une version validée, sans en changer le visuel.');
 });
+
+test('« Comparer » ne s’offre pas entre deux versions qui montrent le même visuel', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
+    { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  V.soumettre(p, l);
+  assert.deepEqual(copie(V.comparables(l)), [1, 2]);
+  assert.equal(s.ctx.COMPARER.bouton(p, l, 1, 2), null, 'la V2 soumise sans nouveau fichier montre l’image de la V1');
+  l.versions[1].verdict = 'retour';
+  l.versions[1].motif = 'Le logo plus grand';
+  l.versions[1].juge_le = '2026-11-05T08:00:00.000Z';
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v3.jpg' });
+  assert.ok(s.ctx.COMPARER.bouton(p, l, 2, 3));
+});

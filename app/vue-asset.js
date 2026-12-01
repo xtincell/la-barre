@@ -39,7 +39,8 @@ window.VUE_ASSET = (function () {
     var mode = ONGLETS.some(function (x) { return x.cle === modeInitial; }) ? modeInitial : "poser";
     var zone = el("div.asset-page");
     /* Ouverte sur la version en cours, la page la suit : un fichier déposé
-     * comme V2 depuis la V1 mène à la V2, pas à l'historique de la V1. Un
+     * comme V2 depuis la V1 mène à la V2, pas à l'historique de la V1 ; une
+     * V2 ouverte par « Nouvelle version », pas encore soumise, aussi. Un
      * lien vers une version passée, lui, reste sur elle. */
     var suivre = null;
     function lien(cle, version) {
@@ -53,12 +54,14 @@ window.VUE_ASSET = (function () {
       O.vider(zone);
       if (!livrable) { zone.appendChild(vide("Ce livrable n’est plus au dossier.")); return; }
       var courante = REMISE.versionCourante(livrable);
-      if (suivre === null) suivre = !!numero && !!courante && String(courante.numero) === String(numero);
-      if (suivre && courante && String(courante.numero) !== String(numero) && APP.remplacerVue) {
-        APP.remplacerVue(lien(mode, courante.numero));
+      var actuelle = VERSIONS.numero(livrable);
+      if (suivre === null) suivre = !!numero && String(actuelle) === String(numero);
+      if (suivre && String(actuelle) !== String(numero) && APP.remplacerVue) {
+        APP.remplacerVue(lien(mode, actuelle));
         return;
       }
-      var historique = numero && (!courante || String(courante.numero) !== String(numero));
+      var historique = numero && String(actuelle) !== String(numero)
+        && (!courante || String(courante.numero) !== String(numero));
       function rafraichir() {
         var reprendreFocus = zone.contains(document.activeElement);
         dessiner();
