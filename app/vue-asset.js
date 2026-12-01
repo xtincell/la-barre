@@ -282,6 +282,7 @@ window.VUE_ASSET = (function () {
     var attend = propre && propre.attend ? propre : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
+    var envoi = envoyerAuClient(p, l, apres, numero);
     var documents = fichiersRevue(l, numero);
     var annotation = !lecture && IMAGE.source(l) ? el("button.b.nu", { type: "button",
       onclick: function () { ANNOT.ouvrir(p, l, apres, numero); } }, "Annoter le visuel") : null;
@@ -307,6 +308,7 @@ window.VUE_ASSET = (function () {
         horsEcart(p, l, apres, lecture),
         !lecture && !verdict ? el("details", {}, el("summary", {}, "Critères et contrôles"), VUE_LIVRABLE.controles(p, l)) : null,
         retours ? el("details", { open: ouvrirRetours }, el("summary", {}, "Retours et annotations"), retours) : null,
+        envoi,
         documents ? el("details", {}, el("summary", {}, titreFichiers(numero)), documents) : null,
         historique.length ? el("details", {}, el("summary", {}, "Versions précédentes"),
           el("ul.rvp-docs", {}, historique.map(function (n) {
@@ -356,6 +358,7 @@ window.VUE_ASSET = (function () {
         courant === "poser" ? el("div", {}, cases(p, l, apres), packsMontres(p, l, apres), MOCKUP.bloc(p, l, apres))
           : courant === "juger" ? el("div", {}, VUE_LIVRABLE.criteres(p, l, apres, true),
               retours ? el("details", { open: ouvrirRetours }, el("summary", {}, "Retours client"), retours) : null,
+              envoyerAuClient(p, l, apres),
               REMISE.etatPiece(l).cle !== "validation" ? (lien
                 ? el("a.b.or", { href: lien("remise"), onclick: naviguer("remise") }, "Suivre le BAT et la remise")
                 : el("button.b.or", { type: "button", onclick: function () { choisir("remise"); } }, "Suivre le BAT et la remise")) : null)
@@ -727,16 +730,62 @@ window.VUE_ASSET = (function () {
 
   /* ————————————————————— Ce que le client en a dit ————————————————————— */
 
+  /* « Envoyer au client » : le lien de revue de la version en cours
+   * (lien-revue.js). Une pièce close ne s'envoie plus ; une version passée
+   * non plus, le client répondrait sur une autre que celle qu'il voit. */
+  function envoyerAuClient(p, l, apres, numero) {
+    if (!window.LIEN_REVUE || l.annule || p.fusionne || (window.CLOTURE && CLOTURE.est(p))) return null;
+    if (numero && Number(numero) !== Number(VERSIONS.numero(l))) return null;
+    return el("details", {}, el("summary", {}, "Envoyer au client"), LIEN_REVUE.bloc(p, l, apres));
+  }
+
+  /* Ce que le client a répondu par son lien, tel qu'il l'a dit, avec son nom
+   * et sa date (servir.mjs l'écrit à la réception, dans l.reponsesClient). */
+  function reponsesParLien(l, numero) {
+    return (Array.isArray(l.reponsesClient) ? l.reponsesClient : []).filter(function (r) {
+      return r && typeof r === "object" && (!numero || Number(r.version || 1) === Number(numero));
+    }).sort(function (a, b) { return String(b.recu_le || "").localeCompare(String(a.recu_le || "")); });
+  }
+
+  function carteReponse(r, f, apres, lecture) {
+    var valide = r.decision === "valide";
+    var iss = f && FEEDBACK.ISSUES[f.issue];
+    var n = Array.isArray(r.annotations) ? r.annotations.length : 0;
+    return el("div.as-lien", {},
+      el("div.as-lien-t", {}, UI.eti(valide ? "Le client valide" : "Le client demande une modification", valide ? "vert" : "attente"),
+        el("b", {}, " " + (r.auteurLibre || "Le client"))),
+      r.texte ? el("p", {}, "« " + r.texte + " »") : null,
+      el("div.as-lien-m", {},
+        el("span", {}, "Reçue le " + O.joli(r.recu_le, true)),
+        el("span", {}, "sur la V" + (r.version || 1)),
+        n ? el("span", {}, O.pluriel(n, "point posé", "points posés") + " sur le visuel") : null),
+      r.versionDepassee ? el("p", {}, "Le client a répondu sur la V" + (r.version || 1)
+        + ", alors qu'une version plus récente était déjà en cours.") : null,
+      f && f.issue === "ouvert" && !lecture
+        ? el("button.b.nu", { type: "button", onclick: function () { FEEDBACK.trancher(f, apres); } }, "Décider")
+        : iss && f.issue !== "accord" && f.issue !== "ouvert" ? UI.eti(iss.nom, iss.ton) : null);
+  }
+
   function retoursClient(p, l, apres, lecture, numero) {
-    var fbs = FEEDBACK.duProjet(p.id).filter(function (f) {
+    var touches = FEEDBACK.duProjet(p.id).filter(function (f) {
       return FEEDBACK.impact(f).pieces.some(function (x) { return x.id === l.id; });
     });
+    /* Le retour écrit pour une réponse par le lien se lit avec elle. */
+    var fbs = touches.filter(function (f) { return f.canal !== "lien"; });
+    var parLien = reponsesParLien(l, numero);
     var annots = ANNOT.liste(l, numero);
-    if (!fbs.length && !annots.length) return null;
+    if (!fbs.length && !annots.length && !parLien.length) return null;
 
     return el("div.as-bloc", {},
       el("div.asb-t", {}, "Ce que le client en a dit",
-        el("span", {}, O.pluriel(fbs.length + annots.length, "retour"))),
+        el("span", {}, O.pluriel(fbs.length + annots.length + parLien.length, "retour"))),
+
+      parLien.length ? el("div.as-liens", { "aria-label": "Réponse du client par le lien" },
+        el("div.asb-st", {}, "Réponse du client par le lien"),
+        parLien.map(function (r) {
+          var f = touches.filter(function (x) { return x.canal === "lien" && (x.reponseId === r.reponseId || x.id === r.feedback); })[0];
+          return carteReponse(r, f, apres, lecture);
+        })) : null,
 
       fbs.map(function (f) {
         var i = FEEDBACK.impact(f);
