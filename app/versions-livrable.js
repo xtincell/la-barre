@@ -399,10 +399,18 @@ window.VERSIONS = (function () {
     });
   }
 
-  /* La version en cours, tant qu'elle n'est pas jugée, suit son visuel. */
+  /* La version en cours, tant qu'elle n'est pas jugée, suit son visuel.
+   * Jugée, elle ne change plus d'image ; une version validée qui n'en avait
+   * aucune reçoit pourtant celui qui arrive (VERSIONS.choix répond alors
+   * « poser ») : il est le sien, même posé après sa décision. Une soumission
+   * écrite avant ce module, qui reçoit ainsi un visuel, le date (garde_le) :
+   * ce n'est pas le jour où La Barre a commencé à garder chaque visuel. */
   function suivre(l) {
-    var c = courante(l);
-    if (c && !c.objet.verdict) c.objet.visuel = aGarder(l);
+    var c = courante(l), e = c && c.objet;
+    if (!e || (e.verdict && (visuelEntree(e, l) || nonGarde(e)))) return;
+    var v = aGarder(l);
+    var date = (e.visuel && e.visuel.garde_le) || (aDit(e) ? null : new Date().toISOString());
+    e.visuel = v && date ? Object.assign({}, v, { garde_le: date }) : v;
   }
 
   /* Soumettre une version. `o` : {visuel, par, origine, motif, quand, trace}.

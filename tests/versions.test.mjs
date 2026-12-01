@@ -245,6 +245,26 @@ test('un visuel posé après la décision de la version en cours n’est pas éc
   assert.equal(nav.faits.pop(), '« kv-v2.jpg » devient la V2 de Livrable L.');
 });
 
+test('une version validée sans visuel reçoit celui qui arrive, et le garde quand la pièce est rouverte', async () => {
+  const { p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
+    { version: 1 });
+  assert.equal(V.choix(l).action, 'poser', 'le fichier arrive');
+  V.poserVisuel(l, { vignette: 'assets/review/livrables/final.jpg' });
+  l.fichiers = [{ id: 'F', type: 'asset', nom: 'final.jpg', emplacement: 'assets/review/livrables/final.jpg', version: 1, quand: '2026-11-10T09:00:00.000Z' }];
+  assert.equal(l.versions[0].visuel.vignette, 'assets/review/livrables/final.jpg', 'posé sur la V1 validée, il est le sien');
+  assert.match(l.versions[0].visuel.garde_le, /^2026-11-10T/, 'reçu après coup sur une soumission d’avant ce module : daté');
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  assert.deepEqual([1, 2].map(n => V.visuelDe(l, n).vignette), ['assets/review/livrables/final.jpg', 'assets/review/livrables/v2.jpg']);
+  /* Une soumission d'avant ce module, en attente, dont on remplace le visuel :
+   * elle le suit, et sa date de soumission ne passe pas pour le jour où La
+   * Barre a commencé à garder chaque visuel. */
+  const attente = await installation([{ n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: null }],
+    { version: 1, vignette: 'assets/review/livrables/a.jpg' });
+  attente.V.poserVisuel(attente.l, { vignette: 'assets/review/livrables/b.jpg' });
+  assert.equal(attente.l.versions[0].visuel.vignette, 'assets/review/livrables/b.jpg');
+  assert.match(attente.l.versions[0].visuel.garde_le, /^2026-11-10T/);
+});
+
 test('une version dont le visuel était resté en base64 dit qu’il n’a pas été conservé, pas qu’elle n’en avait aucun', async () => {
   const { p, l, V } = await installation([], { version: 1, vignette: 'data:image/jpeg;base64,AAAA' });
   const e = V.soumettre(p, l);
