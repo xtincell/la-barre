@@ -944,13 +944,28 @@ try {
     const croix = await surMobile.locator('.panneau-fermer').boundingBox();
     assert.ok(croix.x >= 0 && croix.x + croix.width <= 390 && croix.width >= 44, 'La croix reste à l’écran et se touche au doigt');
     await doigt.close();
+    // « Nouvelle version » depuis la page de la version en cours : la V6
+    // s'ouvre, et la page la suit, au lieu de rester sur l'historique de la V5.
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/5');
+    await principal.getByRole('button', { name: 'Nouvelle version', exact: true }).click();
+    const ouvrirV6 = principal.getByRole('dialog', { name: /^Nouvelle version/ });
+    await ouvrirV6.locator('textarea').fill('Le client change le prix');
+    await ouvrirV6.getByRole('button', { name: 'Ouvrir la version', exact: true }).click();
+    await principal.waitForURL('**/L-demo/poser/6');
+    await principal.locator('.asset-page').getByText('Version 5 · historique').waitFor({ state: 'detached' });
+    for (let i = 0; i < 80; i++) {
+      const l = JSON.parse(await readFile(join(racine, 'depots', 'parcours.json'), 'utf8')).projets.find(p => p.id === 'PRJ-demo').livrables[0];
+      if (l.version === 6) break;
+      assert.ok(i < 79, 'La V6 est ouverte dans le fichier servi');
+      await new Promise(r => setTimeout(r, 100));
+    }
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));
