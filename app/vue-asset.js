@@ -167,11 +167,30 @@ window.VUE_ASSET = (function () {
     return el("span", {}, nom);
   }
 
+  /* Les fichiers posés pendant une version, d'après le numéro reçu au
+   * dépôt. Avant que La Barre garde chaque visuel, le fichier corrigé de la
+   * V2 se posait pendant la V1 : il porte le numéro 1, mais c'est la V2 qui
+   * le montre. La liste le dit, au lieu de contredire le visuel affiché. */
   function fichiersRevue(l, numero) {
     var docs = (l.fichiers || []).filter(function (f) { return Number(f.version || 1) === Number(numero); });
     if (!docs.length) return null;
-    return el("ul.rvp-docs", {}, docs.map(function (f) { return el("li", {}, dossier(f)); }));
+    var montre = {};
+    VERSIONS.numeros(l).forEach(function (n) {
+      var v = VERSIONS.visuelDe(l, n);
+      if (!v.absent) [v.vignette, v.review].forEach(function (c) {
+        if (!c) return;
+        if (!Object.prototype.hasOwnProperty.call(montre, c)) montre[c] = [];
+        montre[c].push(n);
+      });
+    });
+    return el("ul.rvp-docs", {}, docs.map(function (f) {
+      var vs = f.type === "asset" && Object.prototype.hasOwnProperty.call(montre, f.emplacement) ? montre[f.emplacement] : [];
+      var ailleurs = vs.length && vs.indexOf(Number(numero)) === -1 ? vs[0] : null;
+      return el("li", {}, dossier(f), ailleurs ? " · visuel de la\u00a0V" + ailleurs : null);
+    }));
   }
+
+  function titreFichiers(numero) { return "Fichiers déposés pendant la\u00a0V" + numero; }
 
   /* Le visuel d'une version, ou ce qu'on en sait : une version écrite avant
    * que La Barre garde chaque visuel le dit, avec la date. */
@@ -189,6 +208,7 @@ window.VUE_ASSET = (function () {
     var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la\u00a0V" + suite.numero, "b.rvp-comparer") : null;
     if (!ancienne) return el("section.rvp-archive", {}, el("h2", {}, "Version introuvable"), ouverture);
     var motive = versions.find(function (v) { return v.close_le && v.motif; });
+    var documents = fichiersRevue(l, numero);
     var preuves = (p.preuvesRemise || []).filter(function (r) {
       return r && r.preuve && (r.pieces || []).some(function (x) { return x.id === l.id && String(x.version) === String(numero); });
     });
@@ -200,7 +220,7 @@ window.VUE_ASSET = (function () {
           ancienne.juge_le ? el("p.rvp-meta", {}, O.joli(ancienne.juge_le, true)) : null,
           ancienne.motif ? el("p", {}, ancienne.motif) : null,
           comparer, ouverture)),
-      fichiersRevue(l, numero),
+      documents ? el("details", { open: true }, el("summary", {}, titreFichiers(numero)), documents) : null,
       preuves.length ? el("details", {}, el("summary", {}, "Justificatifs de remise de la V" + numero),
         el("ul.rvp-docs", {}, preuves.map(function (r) {
           return el("li", {}, dossier({ nom: r.preuve.nom, preuve: r.preuve }), " · ", r.id, " · ", O.joli(r.remis_le));
@@ -259,7 +279,7 @@ window.VUE_ASSET = (function () {
         horsEcart(p, l, apres, lecture),
         !lecture && !verdict ? el("details", {}, el("summary", {}, "Critères et contrôles"), VUE_LIVRABLE.controles(p, l)) : null,
         retours ? el("details", { open: ouvrirRetours }, el("summary", {}, "Retours et annotations"), retours) : null,
-        documents ? el("details", {}, el("summary", {}, "Documents de la V" + numero), documents) : null,
+        documents ? el("details", {}, el("summary", {}, titreFichiers(numero)), documents) : null,
         historique.length ? el("details", {}, el("summary", {}, "Versions précédentes"),
           el("ul.rvp-docs", {}, historique.map(function (n) {
             var d = VERSIONS.decisionDe(l, n);

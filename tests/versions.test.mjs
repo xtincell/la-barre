@@ -785,6 +785,30 @@ test('la pile dit « Sans décision » et « comptée » ; le fil dit « Soumise
   assert.match(fil, /V2Retour clientcomptéeLe client veut un autre fond10\u00a0nov\./);
 });
 
+/* Les fichiers d'une version se listent d'après le numéro reçu au dépôt :
+ * celui qui est le visuel d'une autre version le dit, au lieu de contredire
+ * l'image affichée au-dessus. */
+test('l’historique d’une version titre ses fichiers et dit lequel est le visuel d’une autre version', async () => {
+  const { s, p, l } = await installation([
+    { n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', motif: 'Logo plus grand', juge_le: '2026-10-02T08:00:00.000Z' },
+    { n: 2, soumis_le: '2026-10-05T08:00:00.000Z', verdict: null },
+  ], { version: 2, vignette: 'assets/review/livrables/L-f-v2.jpg', fichiers: [
+    { id: 'F1', type: 'asset', nom: 'social-gh-v1.jpg', emplacement: 'assets/review/livrables/L-f-v1.jpg', version: 1, quand: '2026-09-30T08:00:00.000Z' },
+    { id: 'F2', type: 'asset', nom: 'social-gh-v2.jpg', emplacement: 'assets/review/livrables/L-f-v2.jpg', version: 1, quand: '2026-10-03T08:00:00.000Z' },
+  ] });
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
+  await s.charger('vue-asset', ['archive']);
+  const el = s.ctx.O.el;
+  s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
+  s.ctx.REMISE.preuveValide = () => null;
+  s.ctx.REMISE.fichierServi = c => c;
+  const archive = s.interne['vue-asset'].archive(p, l, 1, (c, n) => '#' + c + (n || ''));
+  const bloc = parcourir(archive, n => n.tagName === 'DETAILS')[0];
+  assert.equal(bloc.getAttribute('open'), '', 'la liste reste ouverte');
+  assert.equal(texte(parcourir(bloc, n => n.tagName === 'SUMMARY')[0]), 'Fichiers déposés pendant la\u00a0V1');
+  assert.deepEqual(parcourir(bloc, n => n.tagName === 'LI').map(texte), ['social-gh-v1.jpg', 'social-gh-v2.jpg · visuel de la\u00a0V2']);
+});
+
 test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la version d’avant', async () => {
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
     motif: 'Le logo plus grand', juge_le: '2026-11-05T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
