@@ -90,7 +90,9 @@
 /* Un fichier déposé sur une version jugée : la question, une fois. */
 .vsd { display: grid; gap: 10px; }
 .vsd p { margin: 0; line-height: 1.5; }
-.vsd-demande { padding: 8px 12px; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
+/* « Même visuel que la V1 » se lit comme un avertissement, juste au-dessus
+ * de « Valider la V2 », comme ce qui avait été demandé dans la question. */
+.vsd-demande, .rvp-meme { padding: 8px 12px; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
 .vsd .form-actions { flex-wrap: wrap; }
 .vsd .b { min-height: 44px; white-space: normal; text-align: start; }
 .vsd-apercu { display: grid; gap: 4px; justify-items: start; margin: 0; font-size: 13px; color: var(--clair-terne); overflow-wrap: anywhere; }
