@@ -130,10 +130,16 @@ window.VERSIONS = (function () {
    * foi ; sinon celui de l'état archivé par une fermeture (VERSION.ouvrir
    * garde maintenant ses chemins, et l'archive complète les a toujours eus).
    * Cet état n'est qu'une photo de la pièce au moment de la fermeture : il
-   * ne compte pas quand les dates le contredisent (posteApres). */
+   * ne compte pas quand les dates le contredisent (posteApres). Un visuel
+   * gardé sans preuve de date le dit (`deduit`) : il se montre, mais rien ne
+   * s'affirme d'après lui (« Même visuel que la V1 »). */
   function visuelEntree(e, l) {
     if (!e) return null;
-    if (aDit(e)) return normaliser(e.visuel);
+    if (aDit(e)) {
+      var dit = normaliser(e.visuel);
+      if (dit && e.visuel.deduit) dit.deduit = true;
+      return dit;
+    }
     var v = normaliser(e.etat);
     return v && l && posteApres(l, nombre(e), v) ? null : v;
   }
@@ -221,6 +227,35 @@ window.VERSIONS = (function () {
     var d = decisionDe(l, n), b = d ? temps(d.juge_le) : null;
     var f = b === null ? null : fichierDu(l, v), t = f ? temps(f.quand) : null;
     return t !== null && t > b;
+  }
+
+  /* Un visuel dont le dossier dit la date : posé par un dépôt, pas par
+   * l'ancien bouton du visuel, qui l'écrivait dans vignettes/ sans
+   * l'inscrire au dossier. */
+  function date(l, v) {
+    var f = fichierDu(l, v);
+    return f ? temps(f.quand) : null;
+  }
+
+  /* Ce que la version en cours garde au moment où elle se fige. Pas encore
+   * jugée, le visuel affiché est le sien. Jugée, il ne l'est que s'il a été
+   * posé avant sa décision : un fichier daté d'après est celui de la
+   * suivante, et elle garde alors le fichier posé pendant qu'elle courait,
+   * ou rien. Un visuel sans date ne prouve rien : le fichier daté posé
+   * pendant qu'elle courait passe devant lui. Sans ce fichier, la version le
+   * garde en le disant déduit (`deduit`) quand il va quitter la pièce (un
+   * nouveau visuel arrive, ou elle se ferme : c'est presque toujours le
+   * sien), et ne garde rien quand il reste à la pièce pour la version
+   * suivante (`passe` : soumise sans nouveau fichier, la suivante le
+   * montrera ; c'est l'ancien flux, où le fichier corrigé se posait avant
+   * « Soumettre une version »). */
+  function propreA(l, n, g, passe) {
+    if (g.nonGarde || !decisionDe(l, n)) return g;
+    if (posteApres(l, n, g)) return fichierDe(l, n);
+    if (date(l, g) !== null) return g;
+    var f = fichierDe(l, n);
+    if (f) return f;
+    return passe ? null : Object.assign({}, g, { deduit: true });
   }
 
   /* La version qui a apporté le visuel que la pièce montre, quand on la
@@ -350,18 +385,19 @@ window.VERSIONS = (function () {
 
   /* Avant que le visuel de la pièce change, ou que sa version se ferme, la
    * version en cours le garde, si rien ne l'avait encore gardé, et s'il est
-   * bien le sien : un visuel posé après sa décision est celui de la suivante
-   * (posteApres) ; elle garde alors le fichier posé pendant qu'elle courait,
-   * ou rien. Les versions d'avant ne gardent quelque chose que si les dates
-   * le prouvent : à partir de celle qui a apporté le visuel (la date de son
-   * fichier, ou ce qu'une version a gardé), chacune garde le fichier posé
-   * pendant qu'elle courait, ou, sans fichier à elle, celui qu'elle a reçu
-   * (une V4 soumise sur l'image de la V3 montrait l'image de la V3). Rien ne
-   * s'écrit d'après un numéro seul : dans le doute, la version dira que son
-   * visuel n'a pas été conservé. Gardé après coup, le visuel porte sa date,
-   * qui ne compte pas comme le jour où La Barre a commencé à garder chaque
-   * visuel (debut). */
-  function figer(l) {
+   * bien le sien (propreA) : un visuel posé après sa décision est celui de
+   * la suivante ; un visuel sans date, déposé avant ce module, se garde
+   * marqué déduit, ou pas du tout quand il reste à la pièce (`passe`). Les
+   * versions d'avant ne gardent quelque chose que si les dates le prouvent :
+   * à partir de celle qui a apporté le visuel (la date de son fichier, ou ce
+   * qu'une version a gardé), chacune garde le fichier posé pendant qu'elle
+   * courait, ou, sans fichier à elle, celui qu'elle a reçu (une V4 soumise
+   * sur l'image de la V3 montrait l'image de la V3). Rien ne s'écrit d'après
+   * un numéro seul : dans le doute, la version dira que son visuel n'a pas
+   * été conservé. Gardé après coup, le visuel porte sa date, qui ne compte
+   * pas comme le jour où La Barre a commencé à garder chaque visuel
+   * (debut). */
+  function figer(l, passe) {
     var g = aGarder(l);
     if (!g) return [];
     var cur = numero(l), o = proprietaire(l), quand = null, faits = [];
@@ -369,7 +405,7 @@ window.VERSIONS = (function () {
       if (n > cur) return;
       var es = de(l, n);
       if (!es.length || es.some(function (e) { return visuelEntree(e, l); }) || es.some(nonGarde)) return;
-      var v = n === cur ? (posteApres(l, n, g) ? fichierDe(l, n) : g)
+      var v = n === cur ? propreA(l, n, g, !!passe)
         : es.some(aDit) || o === null || o > n ? null
         : fichierDe(l, n) || g;
       if (!v) return;
@@ -422,13 +458,14 @@ window.VERSIONS = (function () {
    * monde reçoit celui du titulaire tant que « Mon travail » n'est pas là. */
   function soumettre(p, l, o) {
     o = o || {};
-    figer(l);
+    /* Sans nouveau visuel, celui de la pièce passe à la version soumise. */
+    var nouveau = normaliser(o.visuel);
+    figer(l, !nouveau);
     var n = prochain(l);
     var e = { n: n, soumis_le: o.quand || new Date().toISOString(), verdict: null };
     if (o.par) e.par = o.par;
     if (o.origine) e.origine = o.origine;
     if (o.motif) e.motif = o.motif;
-    var nouveau = normaliser(o.visuel);
     if (nouveau) appliquer(l, nouveau);
     e.visuel = aGarder(l);
     if (!Array.isArray(l.versions)) l.versions = [];

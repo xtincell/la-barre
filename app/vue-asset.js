@@ -249,9 +249,12 @@ window.VUE_ASSET = (function () {
     var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la\u00a0V" + avant.numero, "b.rvp-comparer") : null;
     /* Soumise sans nouveau fichier, la version montre le visuel de celle
      * d'avant : rien à comparer, et le dire, pour ne pas valider une V2
-     * identique à la V1 sans s'en apercevoir. */
+     * identique à la V1 sans s'en apercevoir. Pas quand le visuel de l'une
+     * des deux a été déduit d'une image déposée sans date (avant que La
+     * Barre garde chaque visuel) : il peut être déjà celui de la V2. */
     var ici = avant && !comparer ? VERSIONS.visuelDe(l, numero) : null;
-    var meme = ici && !ici.absent && !avant.visuel.absent && IMAGE.source(ici) === IMAGE.source(avant.visuel)
+    var meme = ici && !ici.absent && !avant.visuel.absent && !ici.deduit && !avant.visuel.deduit
+      && IMAGE.source(ici) === IMAGE.source(avant.visuel)
       ? el("p.rvp-meme", {}, "Même visuel que la\u00a0V" + avant.numero + "\u00a0: aucun nouveau fichier déposé.") : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
