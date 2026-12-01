@@ -548,7 +548,7 @@ window.VERSIONS = (function () {
         el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")),
       c.valide ? el("p.vsd-suite", {}, "Rouvrir la pièce en V" + k + " : la V" + n + " validée reste visible ; la V" + k
         + " devra être validée, le BAT et la remise attendront.")
-        : attente ? el("p.vsd-suite", {}, "Déposer comme V" + k + " : la V" + n + " reste visible, toujours en attente de décision.")
+        : attente ? el("p.vsd-suite", {}, "Déposer comme V" + k + " : la V" + n + " reste visible dans l'historique, sans décision.")
         : null);
     (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
     (c.valide ? joindre : attente ? remplacer : deposer).focus();

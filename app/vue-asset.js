@@ -733,7 +733,10 @@ window.VUE_ASSET = (function () {
   }
 
   /* Une fermeture d'origine client ou périmètre compte dans les
-   * allers-retours vendus : la carte le dit, comme le faisait le fil. */
+   * allers-retours vendus : la carte le dit, comme le faisait le fil. Une
+   * version soumise puis laissée derrière la suivante (« Déposer comme V2 »
+   * avant toute décision) ne sera plus présentée : « Sans décision », pour
+   * que personne ne l'attende. */
   function carteVersion(l, x, lien) {
     var d = x.decision, f = x.fermeture, s = x.soumission;
     var o = f && f.origine ? VERSION.ORIGINES[f.origine] || { nom: f.origine } : null;
@@ -745,7 +748,8 @@ window.VUE_ASSET = (function () {
       el("div.vsp-c", {},
         el("div.vsp-t", {}, el("b", {}, "V" + x.numero),
           x.courante ? UI.eti("actuelle", "terne") : null,
-          d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente") : null,
+          d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente")
+            : !x.courante && s && !f ? UI.eti("Sans décision", "terne") : null,
           o && o.cout ? UI.eti("comptée", "alerte") : null),
         s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le, true)
           + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le, true) : "")) : null,

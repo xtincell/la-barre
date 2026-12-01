@@ -674,7 +674,7 @@ test('la question dit la vérité : une version en attente n’a pas encore de d
   const t = texte(question);
   assert.match(t, /La V1 a déjà un visuel, en attente de décision\./);
   assert.match(t, /« kv-v2\.png » peut remplacer le visuel de la V1 avant sa décision, ou devenir la V2\./);
-  assert.match(t, /Déposer comme V2 : la V1 reste visible, toujours en attente de décision\./);
+  assert.match(t, /Déposer comme V2 : la V1 reste visible dans l'historique, sans décision\./);
   assert.doesNotMatch(t, /avec sa décision/);
   /* Une coquille se corrige avant que le DC regarde : Entrée remplace, elle
    * ne crée pas une V2 qui laisserait la V1 sans décision. C'est aussi ce que
@@ -737,6 +737,34 @@ test('une version soumise sans nouveau fichier le dit avant la décision : « M�
   /* Un nouveau fichier posé sur la V2 : la comparaison remplace la phrase. */
   V.poserVisuel(l, { vignette: 'assets/review/livrables/v2.jpg' });
   assert.equal(avant(), 'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Remonter le prix de deux lignes\u00a0»Comparer avec la\u00a0V1');
+});
+
+/* La pile des versions et le fil : ce qui reste à décider, ce qui compte
+ * dans les allers-retours vendus, et ce qui a été soumis, sans « undefined ». */
+test('la pile dit « Sans décision » et « comptée » ; le fil dit « Soumise » et sa date', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
+    { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
+  await s.charger('vue-asset', ['precedente']);
+  const el = s.ctx.O.el;
+  s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span.eti', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
+  const etiquettes = () => Object.fromEntries(parcourir(s.interne['vue-asset'].precedente(p, l, (c, n) => '#' + c + n),
+    n => n.getAttribute && n.getAttribute('data-version')).map(c => [c.getAttribute('data-version'),
+    parcourir(c, n => /\beti\b/.test(n.className || '')).map(texte)]));
+  /* « Déposer comme V2 » avant toute décision : la V1 ne sera plus présentée. */
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  assert.deepEqual(etiquettes(), { 2: ['actuelle'], 1: ['Sans décision'] });
+  /* Un retour client ferme la V2 : il compte, et la carte le dit. */
+  l.versions[1].verdict = 'retour';
+  l.versions[1].juge_le = '2026-11-11T08:00:00.000Z';
+  s.ctx.VERSION.ouvrir(l, 'client', 'Le client veut un autre fond', null);
+  assert.deepEqual(etiquettes(), { 3: ['actuelle'], 2: ['Modifs demandées', 'comptée'], 1: ['Sans décision'] });
+  /* Le fil des versions : une soumission sans origine dit « Soumise » et sa
+   * date ; une fermeture dit son origine. */
+  const fil = texte(s.ctx.VERSION.fil(l));
+  assert.doesNotMatch(fil, /undefined|NaN/);
+  assert.match(fil, /V1Soumise3\u00a0nov\./);
+  assert.match(fil, /V2Retour clientcomptéeLe client veut un autre fond10\u00a0nov\./);
 });
 
 test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la version d’avant', async () => {
