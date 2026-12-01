@@ -35,9 +35,8 @@ window.VERSION = (function () {
     var n = num(o);
     /* Une pièce : la version qui se ferme garde d'abord le visuel qui est
      * vraiment le sien, d'après les dates (VERSIONS.figer). L'état archivé
-     * ci-dessous n'est qu'une photo de la pièce : une image posée après la
-     * décision, pour la version suivante, y figure aussi, et VERSIONS ne la
-     * lui attribue pas. */
+     * ci-dessous n'est qu'une photo de la pièce, qui laisse de côté une image
+     * posée après la décision, pour la version suivante (instantane). */
     if (window.VERSIONS && VERSIONS.projetDe(o)) VERSIONS.figer(o);
     o.versions.push({
       n: n, close_le: new Date().toISOString(),
@@ -61,13 +60,20 @@ window.VERSION = (function () {
    * Le visuel en fait partie : ses chemins, pas ses octets. Ne garder qu'une
    * case cochée (« avaitVisuel ») laissait la V1 sans image dès la V2. Une
    * image restée en base64 dans la base n'est pas recopiée : elle pèserait
-   * deux fois. */
+   * deux fois. Un visuel posé après la décision de la version qui se ferme
+   * est celui de la suivante (VERSIONS.posteApres) : la photo ne le garde
+   * pas, pour qu'aucune lecture de l'archive, même d'une version de La Barre
+   * qui ne connaît pas les dates, ne le donne à cette version. */
+  var VISUEL = { vignette: 1, review: 1, hd: 1, original: 1, pages: 1 };
   function instantane(o) {
     var g = {};
+    var suivant = !!(window.VERSIONS && VERSIONS.posteApres && VERSIONS.projetDe(o)
+      && VERSIONS.posteApres(o, num(o), { vignette: o.vignette, review: o.review }));
     ["idee", "campagne", "signature", "titre", "concept", "accroches", "sacrifice",
      "argument", "positionnement", "promesse", "idee_directrice", "probleme",
      "territoire", "insight", "vignette", "review", "hd", "original", "pages"].forEach(function (c) {
       if (o[c] === undefined || o[c] === null || o[c] === "") return;
+      if (suivant && VISUEL[c]) return;
       if (typeof o[c] === "string" && o[c].slice(0, 5) === "data:") return;
       g[c] = o[c];
     });

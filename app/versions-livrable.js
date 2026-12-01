@@ -609,5 +609,6 @@ window.VERSIONS = (function () {
     comparables: comparables, pile: pile, proprietaire: proprietaire, prochain: prochain,
     normaliser: normaliser, soumettre: soumettre, deposer: deposer, poserVisuel: poserVisuel,
     figer: figer, choix: choix, projetDe: projetDe, proposer: proposer,
+    posteApres: posteApres,
   };
 })();

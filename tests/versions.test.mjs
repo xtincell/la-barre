@@ -241,7 +241,11 @@ test('un visuel posé après la décision de la version en cours n’est pas éc
    * montre F2, mais la V1 reste F1, et la V2 ouverte montre F2. */
   const b = await piece();
   b.s.ctx.VERSION.ouvrir(b.l, 'client', 'Le logo plus grand', null);
-  assert.equal(b.l.versions[1].etat.vignette, F2.emplacement, 'la fermeture photographie la pièce telle qu’elle est');
+  /* La photo de la fermeture laisse de côté l'image posée après la décision :
+   * même lue par une version de La Barre qui ne connaît pas les dates (un
+   * retour arrière), elle ne la donne pas à la V1. */
+  assert.deepEqual([b.l.versions[1].etat.vignette, b.l.versions[1].etat.avaitVisuel], [undefined, true],
+    'la fermeture ne photographie pas l’image de la version suivante');
   assert.deepEqual(vignettes(b.V, b.l, [1, 2]), [F1.emplacement, F2.emplacement]);
   assert.ok(b.s.ctx.COMPARER.bouton(b.p, b.l, 1, 2));
 
