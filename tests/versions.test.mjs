@@ -927,6 +927,24 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.equal(faits.pop(), fr('« n-v1c.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.'));
 });
 
+/* L'étage du visuel, une fois franchi, garde un bouton pour un autre
+ * fichier : sur une version jugée, il ne promet plus de remplacer ce qui a
+ * été regardé, comme le bouton du visuel. */
+test('l’étage du visuel d’une version jugée propose « + Nouveau fichier », pas « + Remplacer »', async () => {
+  const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
+    { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
+  await s.charger('vue-asset', ['franchi']);
+  const etage = cle => ({ cle, def: { nom: cle }, n: 1, exige: true, fichiers: [] });
+  const libelle = cle => parcourir(s.interne['vue-asset'].franchi(null, l, etage(cle), () => {}), n => n.tagName === 'BUTTON').pop().textContent;
+  assert.equal(libelle('asset'), '+ Remplacer', 'en attente de décision, le visuel se remplace encore');
+  l.versions[0].verdict = 'retour';
+  assert.equal(libelle('asset'), '+ Nouveau fichier');
+  assert.equal(libelle('bat'), '+ Remplacer', 'les autres étages ne changent pas');
+  l.versions[0].verdict = 'approuve';
+  assert.equal(libelle('asset'), '+ Nouveau fichier');
+});
+
 test('« Comparer » ne s’offre pas entre deux versions qui montrent le même visuel', async () => {
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }],
     { version: 1, vignette: 'assets/review/livrables/v1.jpg',

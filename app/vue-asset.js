@@ -577,9 +577,16 @@ window.VUE_ASSET = (function () {
         : null,
       /* Décrire un fichier qu'on ne dépose pas (un master sur le Drive) reste
        * un geste du bloc « Que manque-t-il pour produire ? », une seule fois
-       * à l'écran, pas sous chaque étage. */
+       * à l'écran, pas sous chaque étage. Sur l'étage du visuel d'une version
+       * jugée, rien ne se remplace : le fichier propose la version suivante,
+       * ou d'être joint (VERSIONS.choix), comme le bouton du visuel. */
       el("button.b.nu", { type: "button",
-        onclick: function () { IMAGE.importer(l, apres, e.cle); } }, "+ Remplacer"));
+        onclick: function () { IMAGE.importer(l, apres, e.cle); } }, juge(l, e) ? "+ Nouveau fichier" : "+ Remplacer"));
+  }
+
+  function juge(l, e) {
+    var c = e.cle === "asset" && window.VERSIONS && VERSIONS.courante ? VERSIONS.courante(l) : null;
+    return !!(c && c.objet.verdict);
   }
 
   /* L'étage où l'on est. C'est le seul qui prend de la place, et il porte tout
