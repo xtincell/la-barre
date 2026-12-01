@@ -227,6 +227,12 @@ window.VUE_ASSET = (function () {
           "«\u00a0" + avant.decision.motif + "\u00a0»")
       : null;
     var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la\u00a0V" + avant.numero, "b.rvp-comparer") : null;
+    /* Soumise sans nouveau fichier, la version montre le visuel de celle
+     * d'avant : rien à comparer, et le dire, pour ne pas valider une V2
+     * identique à la V1 sans s'en apercevoir. */
+    var ici = avant && !comparer ? VERSIONS.visuelDe(l, numero) : null;
+    var meme = ici && !ici.absent && !avant.visuel.absent && IMAGE.source(ici) === IMAGE.source(avant.visuel)
+      ? el("p.rvp-meme", {}, "Même visuel que la\u00a0V" + avant.numero + " : aucun nouveau fichier déposé.") : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
     var documents = fichiersRevue(l, numero);
@@ -244,7 +250,7 @@ window.VUE_ASSET = (function () {
               : UI.eti(v ? "Consultation" : "Version à soumettre", "terne"))),
           /* Ce qui avait été demandé, et de quoi le vérifier, avant de
            * décider : au-dessus des boutons, pas sous le pli. */
-          demande || comparer ? el("div.rvp-avant", {}, demande, comparer) : null,
+          demande || comparer || meme ? el("div.rvp-avant", {}, demande, comparer, meme) : null,
           !verdict && critere ? el("p.rvp-critere", {}, critere) : null,
           action,
           verdict && v.motif ? el("p.rvp-motif", {}, v.motif) : null,

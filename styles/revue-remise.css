@@ -85,7 +85,7 @@
 /* Ce qui a été demandé sur la version d'avant, et de quoi la comparer :
  * au-dessus des boutons de décision. */
 .rvp-avant { display: grid; gap: 8px; justify-items: start; width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--trait); }
-.rvp-demande { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.rvp-demande, .rvp-meme { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 
 /* Un fichier déposé sur une version jugée : la question, une fois. */
 .vsd { display: grid; gap: 10px; }

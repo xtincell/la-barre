@@ -528,6 +528,26 @@ test('« Comparer » ne s’offre pas entre deux versions qui montrent le même 
   assert.ok(s.ctx.COMPARER.bouton(p, l, 2, 3));
 });
 
+/* Une V2 soumise sans nouveau fichier après « Modifs demandées » : rien à
+ * comparer, et l'écran de décision le dit, au-dessus de « Valider la V2 ». */
+test('une version soumise sans nouveau fichier le dit avant la décision : « Même visuel que la V1 »', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
+    motif: 'Remonter le prix de deux lignes', juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
+  await s.charger('vue-asset', ['revue']);
+  const el = s.ctx.O.el;
+  s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
+  s.ctx.VUE_LIVRABLE = { validationEnCours: () => null, valideeAilleurs: () => false, decider: () => el('div'), controles: () => el('div') };
+  const revue = () => s.interne['vue-asset'].revue(p, l, s.ctx.REMISE.versionCourante(l), (c, n) => '#' + c + (n || ''), () => {});
+  const avant = () => texte(parcourir(revue(), n => /rvp-avant/.test(n.className || ''))[0]);
+  V.soumettre(p, l);
+  assert.equal(avant(), 'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Remonter le prix de deux lignes\u00a0»'
+    + 'Même visuel que la\u00a0V1 : aucun nouveau fichier déposé.');
+  /* Un nouveau fichier posé sur la V2 : la comparaison remplace la phrase. */
+  V.poserVisuel(l, { vignette: 'assets/review/livrables/v2.jpg' });
+  assert.equal(avant(), 'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Remonter le prix de deux lignes\u00a0»Comparer avec la\u00a0V1');
+});
+
 test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la version d’avant', async () => {
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
     motif: 'Le logo plus grand', juge_le: '2026-11-05T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
