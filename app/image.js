@@ -49,6 +49,7 @@ window.IMAGE = (function () {
   function reduire(source, apres, largeur) {
     var img = new Image();
     img.onload = function () {
+      if (!img.width || !img.height) { apres(null, 0); return; }
       var ratio = Math.min(1, (largeur || LARGEUR) / img.width);
       var c = document.createElement("canvas");
       c.width = Math.round(img.width * ratio);
@@ -192,9 +193,11 @@ window.IMAGE = (function () {
   }
 
   /* Le bouton qui pose ou remplace une vignette. Sur une pièce, le visuel
-   * entre comme un fichier déposé (accueillir). Une version jugée ne change
-   * pas d'image : le nouveau visuel propose la version suivante, ou de le
-   * joindre, et le bouton ne promet plus de « remplacer » ce qui a été regardé. */
+   * entre comme un fichier déposé (accueillir), et toute image que le
+   * navigateur sait lire devient une vignette réduite, comme avant : un PNG
+   * de quarante mégaoctets, un GIF, un AVIF. Une version jugée ne change pas
+   * d'image : le nouveau visuel propose la version suivante, ou de le joindre,
+   * et le bouton ne promet plus de « remplacer » ce qui a été regardé. */
   function bouton(objet, apres) {
     var piece = !!(window.VERSIONS && VERSIONS.projetDe(objet));
     var montre = !!(objet && (objet.vignette || (piece && source(objet))));
@@ -203,7 +206,10 @@ window.IMAGE = (function () {
     return O.el("button.b", {
       type: "button",
       onclick: function () {
-        if (piece) { importer(objet, apres, "asset", "image/*,video/mp4,video/webm"); return; }
+        if (piece) {
+          importer(objet, function (fait) { if (fait && apres) apres(); }, "asset", "image/*,video/mp4,video/webm", true);
+          return;
+        }
         poser(function (chemin) {
           objet.vignette = chemin;
           DEPOT.enregistrer();
@@ -235,6 +241,11 @@ window.IMAGE = (function () {
 
   var REGARDABLES = { jpg: 1, jpeg: 1, png: 1, webp: 1, mp4: 1, webm: 1 };
   var PLAFOND_MO = 16;
+
+  /* Une image que le navigateur sait peut-être lire : on essaie de la
+   * réduire, et on le dit si elle ne se lit pas (un HEIC hors de Safari). */
+  var IMAGES = { jpg: 1, jpeg: 1, png: 1, webp: 1, gif: 1, avif: 1, bmp: 1, svg: 1, heic: 1, heif: 1, tif: 1, tiff: 1 };
+  function imageLisible(f, ext) { return /^image\//.test(String((f && f.type) || "")) || !!IMAGES[ext]; }
 
   /* L'étage où ranger, déduit de l'extension. Ce n'est qu'une proposition :
    * elle est modifiable au dossier, et se tromper ne coûte rien. */
@@ -282,11 +293,22 @@ window.IMAGE = (function () {
    * V2 ») : jamais le visuel d'une version jugée n'est écrasé. Un lot déposé
    * sans question (`muet`) prend la réponse la plus sûre : la version
    * suivante après des modifs demandées ou un refus, la pièce jointe sur une
-   * version validée, le remplacement sur une version pas encore jugée. */
-  function accueillir(l, f, apres, muet, type) {
+   * version validée, le remplacement sur une version pas encore jugée.
+   *
+   * `image` (le bouton du visuel) : toute image lisible par le navigateur
+   * devient le visuel, réduite avant de partir, quel que soit son poids ou
+   * son format ; ce qui n'est ni une image ni un film est refusé. */
+  function accueillir(l, f, apres, muet, type, image) {
     if (!f) { if (apres) apres(false); return; }
     var ext = extension(f.name);
     var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
+    var aReduire = !!image && etage === "asset" && imageLisible(f, ext);
+    if (image && !aReduire && !(etage === "asset" && (ext === "mp4" || ext === "webm"))) {
+      AVIS.refus("« " + f.name + " » n'est ni une image ni un film MP4 ou WebM : il ne peut pas devenir le visuel "
+        + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers ».");
+      if (apres) apres(false);
+      return;
+    }
     var annonce = (l.releve || {}).fichier || null;
     var ecart = annonce && !proche(f.name, annonce)
       ? "  Le tableau annonçait « " + annonce + " » : les deux noms ne se ressemblent pas — "
@@ -331,7 +353,7 @@ window.IMAGE = (function () {
      * la question d'abord, avant que le fichier ne parte. Là où rien ne peut
      * partir (la démonstration, une page ouverte sans serveur), le refus
      * vient seul, sans question avant. */
-    var visuelPossible = etage === "asset" && !!REGARDABLES[ext] && f.size <= PLAFOND_MO * 1024 * 1024
+    var visuelPossible = etage === "asset" && (aReduire || (!!REGARDABLES[ext] && f.size <= PLAFOND_MO * 1024 * 1024))
       && !demonstration() && location.protocol !== "file:" && !!window.fetch;
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
     if (choix && choix.action === "demander") {
@@ -363,9 +385,9 @@ window.IMAGE = (function () {
       }
 
       /* Ce qui ne se regarde pas n'a rien à faire sur ce disque. */
-      if (!REGARDABLES[ext]) { inscrire("", false); return; }
+      if (!REGARDABLES[ext] && !aReduire) { inscrire("", false); return; }
 
-      if (f.size > PLAFOND_MO * 1024 * 1024) {
+      if (f.size > PLAFOND_MO * 1024 * 1024 && !aReduire) {
         AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
           + "Au-delà de " + PLAFOND_MO + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
           + "de revue plus léger, le master reste sur le Drive.");
@@ -377,14 +399,20 @@ window.IMAGE = (function () {
       lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
       lecteur.onload = function () {
         var donnee = String(lecteur.result);
-        var chemin = "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + ext;
+        var chemin = "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + (aReduire ? "jpg" : ext);
 
         /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
          * de la poser, comme une vignette. Un film part tel quel — le réduire
          * serait juger le montage sur autre chose que ce qui a été monté. */
         if (ext === "mp4" || ext === "webm") { monter(chemin, donnee, inscrire, apres); return; }
         reduire(donnee, function (reduite) {
-          if (!reduite) { AVIS.refus("Image illisible."); if (apres) apres(false); return; }
+          if (!reduite) {
+            AVIS.refus(aReduire && !REGARDABLES[ext]
+              ? "« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau."
+              : "Image illisible.");
+            if (apres) apres(false);
+            return;
+          }
           monter(chemin.replace(/\.[a-z0-9]+$/, ".jpg"), reduite, inscrire, apres);
         });
       };
@@ -460,13 +488,14 @@ window.IMAGE = (function () {
   }
 
   /* Le sélecteur de fichier, pour un livrable. `type` : l'étage, quand
-   * l'écran le connaît ; `accepte`, les fichiers que le sélecteur propose. */
-  function importer(l, apres, type, accepte) {
+   * l'écran le connaît ; `accepte`, les fichiers que le sélecteur propose ;
+   * `image`, le bouton du visuel (voir accueillir). */
+  function importer(l, apres, type, accepte, image) {
     var entree = document.createElement("input");
     entree.type = "file";
     if (accepte) entree.accept = accepte;
     entree.addEventListener("change", function () {
-      accueillir(l, entree.files[0], apres, false, type);
+      accueillir(l, entree.files[0], apres, false, type, image);
     });
     entree.click();
   }

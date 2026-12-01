@@ -319,6 +319,54 @@ function navigateur(s, o = {}) {
   return { envois, faits, entrees, choisir };
 }
 
+test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent une vignette réduite, comme avant', async () => {
+  const { s, p, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], { version: 1 });
+  const nav = navigateur(s);
+  let rafraichi = 0;
+  const b = s.ctx.IMAGE.bouton(l, () => { rafraichi++; });
+  assert.equal(b.textContent, 'Poser un visuel');
+  cliquer(b);
+  const entree = nav.entrees[nav.entrees.length - 1];
+  assert.equal(entree.accept, 'image/*,video/mp4,video/webm', 'le sélecteur propose ce qui est accepté');
+  nav.choisir({ name: 'kv-print.png', type: 'image/png', size: 30 * 1048576 });
+  await attendre();
+  assert.equal(s.refus.length, 0, 'un PNG de 30 Mo n’est pas refusé : il est réduit avant de partir');
+  assert.equal(nav.envois.length, 1);
+  assert.match(nav.envois[0][0], /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
+  assert.equal(nav.envois[0][2], 'data:image/jpeg;base64,UkVEVUlU', 'ce qui part est la vignette réduite, pas le PNG');
+  assert.equal(l.vignette, nav.envois[0][0]);
+  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.type, f.emplacement, f.version])), [['kv-print.png', 'asset', l.vignette, 1]]);
+  assert.equal(rafraichi, 1);
+  assert.match(nav.faits.pop(), /« kv-print\.png » est au dossier de Livrable L\.\s+Il se regarde depuis la carte\./);
+  /* Un GIF, sur une version qui attend des modifs : la question, puis la V2. */
+  l.versions[0].verdict = 'retour';
+  l.versions[0].motif = 'Le logo plus grand';
+  const juge = s.ctx.IMAGE.bouton(l, () => { rafraichi++; });
+  assert.equal(juge.textContent, 'Déposer un nouveau visuel', 'une version jugée ne promet plus de « remplacer » son visuel');
+  cliquer(juge);
+  nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 2 * 1048576 });
+  const question = s.dernier();
+  assert.match(texte(question), /Demandé : « Le logo plus grand »/);
+  assert.equal(s.focus && s.focus.textContent, 'Déposer comme V2', 'le focus est sur le geste attendu, pas sur la croix');
+  assert.equal(nav.envois.length, 1, 'rien ne part avant la réponse');
+  cliquer(bouton(question, 'Déposer comme V2'));
+  await attendre();
+  assert.equal(nav.envois.length, 2);
+  assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.vignette])),
+    [[1, 'retour', nav.envois[0][0]], [2, null, nav.envois[1][0]]], 'le GIF devient le visuel de la V2 ; la V1 garde le sien');
+  assert.equal(nav.faits.pop(), '« anim.gif » devient la V2 de Livrable L. La V1 garde son visuel.');
+  assert.equal(rafraichi, 2);
+  void p;
+  /* Une version qui n'avait pas de visuel ne « garde » rien : l'avis se tait. */
+  const sans = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }], { version: 1 });
+  const nav2 = navigateur(sans.s);
+  cliquer(sans.s.ctx.IMAGE.bouton(sans.l, () => {}));
+  nav2.choisir({ name: 'kv-v2.png', type: 'image/png', size: 2048 });
+  cliquer(bouton(sans.s.dernier(), 'Déposer comme V2'));
+  await attendre();
+  assert.equal(nav2.faits.pop(), '« kv-v2.png » devient la V2 de Livrable L.');
+});
+
 test('« Déposer un nouveau visuel » sur une version validée : joindre d’abord, rouvrir la pièce en second', async () => {
   const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
     { version: 1, vignette: 'assets/review/livrables/L-v1.jpg' });
@@ -339,6 +387,21 @@ test('« Déposer un nouveau visuel » sur une version validée : joindre d’ab
   assert.deepEqual([l.versions.length, l.version, l.vignette], [1, 1, 'assets/review/livrables/L-v1.jpg'], 'la pièce reste validée, avec son visuel');
   assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.version, f.emplacement])), [['mise-en-situation.png', 1, nav.envois[0][0]]]);
   assert.match(nav.faits.pop(), /Il est joint à la V1, sans changer son visuel\./);
+});
+
+test('ce que le bouton du visuel ne peut pas poser est dit, sans rien envoyer : une image illisible, un PDF', async () => {
+  const { s, l } = await installation([], { version: 1 });
+  const nav = navigateur(s, { casse: true });
+  cliquer(s.ctx.IMAGE.bouton(l, () => {}));
+  nav.choisir({ name: 'photo.heic', type: 'image/heic', size: 4 * 1048576 });
+  await attendre();
+  assert.equal(nav.envois.length, 0);
+  assert.match(s.refus.pop(), /« photo\.heic » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG/);
+  /* Ce qui n'est ni une image ni un film ne devient pas le visuel. */
+  cliquer(s.ctx.IMAGE.bouton(l, () => {}));
+  nav.choisir({ name: 'brief.pdf', type: 'application/pdf', size: 2048 });
+  assert.match(s.refus.pop(), /« brief\.pdf » n'est ni une image ni un film MP4 ou WebM/);
+  assert.deepEqual([nav.envois.length, (l.fichiers || []).length], [0, 0]);
 });
 
 test('la question dit la vérité : une version en attente n’a pas encore de décision', async () => {
