@@ -38,6 +38,10 @@ window.IMAGE = (function () {
   var REFUSE = "Réessayez dans un instant ; si cela persiste, prévenez " + "la personne qui gère La Barre" + ".";
   function demonstration() { return !!(window.DEPOT && DEPOT.estDemonstration && DEPOT.estDemonstration()); }
 
+  /* « X », avec les espaces insécables de la typographie française : un
+   * retour à la ligne ne sépare jamais un guillemet du nom qu'il cite. */
+  function cite(x) { return "« " + x + " »"; }
+
   /* Ouvre le sélecteur, redimensionne, rend une donnée compacte. Cette donnée
    * sert à l'aperçu immédiat ; c'est « ranger » qui la pose sur le disque. */
   function choisir(apres) {
@@ -261,21 +265,29 @@ window.IMAGE = (function () {
 
   /* L'avis qui suit un envoi : le nom, la taille, la part envoyée. Il reste
    * jusqu'à la réception (AVIS.suivi), si longue soit-elle, et fermer
-   * l'onglet pendant l'envoi demande confirmation : ce serait le couper. */
+   * l'onglet pendant l'envoi demande confirmation : ce serait le couper.
+   *
+   * L'avis est une région annoncée (role="status") : son texte ne change que
+   * par quarts, pour qu'un lecteur d'écran ne lise pas chaque pour-cent. La
+   * barre, elle, avance à chaque événement. */
   function progression(nom, octets) {
     if (!window.AVIS || !AVIS.retirer || !(AVIS.suivi || AVIS.poser)) return null;
-    var dire = "Envoi de « " + nom + " » (" + mo(octets) + ")";
+    var dire = "Envoi de " + cite(nom) + " (" + mo(octets) + ")";
     var n = AVIS.suivi ? AVIS.suivi(dire + "…") : AVIS.poser(dire + "…", "neutre", 0);
     var t = n && n.querySelector ? n.querySelector(".avis-t") : null;
     var barre = O.el("progress.avis-p", { max: "100", value: "0", "aria-label": dire });
     if (t) t.appendChild(barre);
+    var palier = 0;
     function retenir(e) { e.preventDefault(); e.returnValue = ""; return ""; }
     if (window.addEventListener) window.addEventListener("beforeunload", retenir);
     return {
       avance: function (fait, total) {
         var pc = total ? Math.min(100, Math.floor(fait * 100 / total)) : 0;
         barre.value = pc;
-        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + " : " + pc + " %";
+        var p = Math.floor(pc / 25) * 25;
+        if (p === palier) return;
+        palier = p;
+        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + " : " + p + " %";
       },
       fin: function () {
         if (window.removeEventListener) window.removeEventListener("beforeunload", retenir);
