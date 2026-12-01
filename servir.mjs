@@ -503,10 +503,10 @@ function estOriginal(chemin) {
 // Un film de revue de 150 Mo ne se charge pas en mémoire, et ne voyage pas en
 // base64 (un tiers de plus). Le corps coule vers un fichier provisoire, à côté
 // de sa cible, compté octet par octet : au-delà du plafond, la réception
-// s'arrête (413), le reste du corps est lu sans être gardé, pour que la
-// réponse arrive, et le provisoire s'efface. Reçu en entier, le fichier prend
-// la place de la cible d'un seul renommage : une lecture voit l'ancien fichier
-// ou le nouveau, jamais un fichier à moitié écrit.
+// s'arrête (413), le provisoire s'efface une fois son flux fermé, et la
+// connexion se ferme peu après la réponse (fermerApresRefus). Reçu en entier,
+// le fichier prend la place de la cible d'un seul renommage : une lecture voit
+// l'ancien fichier ou le nouveau, jamais un fichier à moitié écrit.
 //
 // La voie d'avant reste ouverte : un corps « data:…;base64,… » (24 Mo au plus)
 // se décode et s'écrit en binaire, comme toujours. Le corps se reconnaît à ses
@@ -522,12 +522,15 @@ function recevoirEnFlux(requete, provisoire, plafond) {
     const sortie = createWriteStream(provisoire, { flags: "wx" });
     const empreinte = createHash("sha256");
     let octets = 0, tete = Buffer.alloc(0), fini = false;
+    // Le provisoire ne s'efface qu'une fois son flux fermé : détruit avant
+    // d'avoir ouvert son fichier, le flux le créerait après l'effacement.
     const echouer = (e) => {
       if (fini) return;
       fini = true;
-      sortie.destroy();
       requete.resume();
-      rejeter(e);
+      if (sortie.closed) { rejeter(e); return; }
+      sortie.once("close", () => rejeter(e));
+      sortie.destroy();
     };
     requete.on("data", (bout) => {
       if (fini) return;
@@ -554,14 +557,35 @@ function recevoirEnFlux(requete, provisoire, plafond) {
   });
 }
 
+// Après un refus pour taille, le reste du corps n'est pas lu jusqu'au bout
+// (un envoi d'un gigaoctet par morceaux le serait) : la connexion se ferme
+// peu après la réponse. Pas sur-le-champ (« Connection: close ») : mesuré, la
+// requête de Node — celle du relais de La Fusée — échoue alors en EPIPE au
+// lieu de lire le 413, et le poste dirait « réessayez » au lieu de dire le
+// plafond. Le court délai laisse au relais et au navigateur le temps de lire
+// la réponse et de cesser d'envoyer ; Chrome la lit même après la fermeture.
+const ATTENTE_APRES_REFUS = 3000;
+function fermerApresRefus(requete, reponse) {
+  requete.resume();
+  reponse.once("finish", () => {
+    if (requete.complete) return;
+    const delai = setTimeout(() => { if (!requete.complete) requete.destroy(); }, ATTENTE_APRES_REFUS);
+    delai.unref();
+    requete.once("end", () => clearTimeout(delai));
+  });
+}
+
 async function recevoirMedia(requete, reponse, chemin, cible) {
   const plafond = estOriginal(chemin) ? PLAFOND_ORIGINAL : PLAFOND;
-  const tropLourd = (limite) => json(reponse, 413, { ok: false, code: "TROP_LOURD",
-    plafond_mo: Math.round(limite / 1048576 * 10) / 10,
-    quoi: "Le fichier dépasse " + Math.round(limite / 1048576) + " Mo : rien n'a été écrit." });
+  const tropLourd = (limite) => {
+    fermerApresRefus(requete, reponse);
+    json(reponse, 413, { ok: false, code: "TROP_LOURD",
+      plafond_mo: Math.round(limite / 1048576 * 10) / 10,
+      quoi: "Le fichier dépasse " + Math.round(limite / 1048576) + " Mo : rien n'a été écrit." });
+  };
   // Un corps annoncé trop gros n'est pas reçu.
   const annonce = Number(requete.headers["content-length"]);
-  if (Number.isFinite(annonce) && annonce > plafond) { requete.resume(); tropLourd(plafond); return; }
+  if (Number.isFinite(annonce) && annonce > plafond) { tropLourd(plafond); return; }
 
   await mkdir(dirname(cible), { recursive: true });
   const provisoire = join(dirname(cible), "." + basename(cible) + ".reception-" + randomUUID());

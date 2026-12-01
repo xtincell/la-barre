@@ -104,6 +104,33 @@ test('au-delà du plafond : 413, le plafond est dit, rien n’est écrit', async
   assert.equal((await put('/assets/review/originaux/apres.gif', Buffer.from('GIF89a-recette'))).status, 200);
 });
 
+test('après un 413, le reste d’un envoi sans fin n’est pas lu : la connexion se ferme peu après la réponse', async () => {
+  /* Un envoi par morceaux qui dépasse le plafond, puis continue au goutte-à-
+   * goutte : la réponse arrive, et la connexion se ferme quelques secondes
+   * plus tard, sans attendre la fin d'un corps qui pourrait faire un
+   * gigaoctet. */
+  const debut = Date.now();
+  const issue = await new Promise(ok => {
+    let statut = 0, finiLe = 0, envoye = 0;
+    const r = request({ host: '127.0.0.1', port, method: 'PUT', path: '/assets/review/originaux/sans-fin.mov',
+      headers: { 'Content-Type': 'application/octet-stream' } }, res => { statut = res.statusCode; res.resume(); });
+    const clore = () => { if (!finiLe) { finiLe = Date.now(); clearInterval(goutte); ok({ statut, duree: finiLe - debut, envoye }); } };
+    r.on('error', clore); r.on('close', clore);
+    const goutte = setInterval(() => {
+      if (r.destroyed) return clore();
+      envoye += 65536; r.write(octets(65536));
+      if (Date.now() - debut > 12000) { r.end(); }
+    }, 50);
+    for (let i = 0; i < PLAFOND_MO + 2; i++) { r.write(octets(Mo, i)); envoye += Mo; }
+  });
+  assert.equal(issue.statut, 413, 'la réponse arrive avant la fermeture');
+  assert.ok(issue.duree < 9000, 'la connexion se ferme sans attendre la fin du corps (' + issue.duree + ' ms)');
+  await assert.rejects(stat(join(root, 'assets', 'review', 'originaux', 'sans-fin.mov')), { code: 'ENOENT' });
+  for (let i = 0; i < 40 && (await provisoires()).length; i++) await new Promise(r => setTimeout(r, 25));
+  assert.deepEqual(await provisoires(), []);
+  assert.equal((await fetch(origin + '/assets/review/originaux/L-1-f-spot.mov', { method: 'HEAD' })).status, 200, 'le serveur répond toujours');
+});
+
 test('un chemin qui remonte, ou hors des médias, est refusé (403) sans rien écrire', async () => {
   for (const chemin of ['/assets/review/originaux/../../../servir.mjs', '/assets/review/originaux/..%2F..%2Fpiege.gif',
     '/assets/review/%2e%2e/%2e%2e/piege.mov', '/assets/review/originaux/piege.exe', '/assets/production/x.gif', '/piege.gif',
