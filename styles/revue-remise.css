@@ -99,8 +99,10 @@
 
 /* Comparer deux versions : côte à côte, superposées, ou sous un rideau. La
  * scène prend les proportions de l'image ; on la tire au doigt (un glissement
- * vertical reste au défilement) ou on règle le curseur au clavier. */
-.panneau.cmp-panneau { width: 100vw; max-width: 100vw; }
+ * vertical reste au défilement) ou on règle le curseur au clavier. Le
+ * panneau prend la largeur de la fenêtre sans sa barre de défilement (100 %,
+ * pas 100vw) : son bord gauche reste à l'écran. */
+.panneau.cmp-panneau { width: 100%; max-width: 100%; }
 .cmp-zone, .cmp, .cmp-bloc { display: grid; gap: 12px; min-width: 0; }
 .cmp-demande { margin: 0; padding: 8px 12px; line-height: 1.45; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
 .cmp-versions, .cmp-modes { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
