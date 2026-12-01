@@ -112,7 +112,12 @@ window.IMAGE = (function () {
   /* Le geste complet : choisir, réduire, ranger, rendre le chemin — et celui
    * du rendu haute définition, quand l'image est plus large que la vignette.
    * Les refus sont dits ici, une fois, pour que chaque écran n'ait pas à les
-   * redire. `apres(chemin, hd)`. */
+   * redire. `apres(chemin, hd)`.
+   *
+   * Hors d'une pièce (une piste, une marque, le vault), un GIF se réduit
+   * encore en image fixe : ces objets n'ont qu'une vignette et un rendu HD,
+   * que toutes leurs listes et leurs exports lisent comme des images. Le
+   * garder animé attend les aperçus côté serveur (S5b). */
   function poser(apres) {
     var entree = document.createElement("input");
     entree.type = "file";
@@ -232,9 +237,13 @@ window.IMAGE = (function () {
       : type || corps.type || "application/octet-stream" };
     if (binaire) entetes["X-La-Barre-Taille"] = String(corps.size);
     var suivi = binaire && corps.size >= SUIVI_OCTETS ? progression(nom, corps.size) : null;
+    /* La durée de l'envoi : un relais qui coupe au bout d'une minute se
+     * reconnaît à elle (voir repli, dans accueillir). */
+    var debut = Date.now();
     function termine(statut, j) {
       if (suivi) suivi.fin();
-      fin(statut >= 200 && statut < 300 && j && j.ok ? null : { statut: statut, plafondMo: (j && j.plafond_mo) || null });
+      fin(statut >= 200 && statut < 300 && j && j.ok ? null
+        : { statut: statut, plafondMo: (j && j.plafond_mo) || null, duree: Date.now() - debut });
     }
     if (typeof XMLHttpRequest !== "undefined") {
       var x = new XMLHttpRequest();
@@ -723,22 +732,33 @@ window.IMAGE = (function () {
       if (!discret) statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
     }
 
-    /* Ce qu'on dit d'un fichier qui n'entre que par son nom, faute d'avoir
-     * pu partir : pourquoi, et ce qu'on peut faire. Le reposer tel quel ne
-     * sert que si c'est le réseau qui a manqué. */
+    /* Ce qu'on dit d'un fichier noté sans avoir pu partir : pourquoi, et ce
+     * qu'on peut faire. Le reposer tel quel ne sert que si c'est le réseau
+     * qui a manqué ; un envoi coupé par le relais au bout d'une minute
+     * échouerait de même. Une réponse donnée à la question de la version
+     * (« Déposer comme V2 », « Remplacer le visuel ») n'a pas eu d'effet :
+     * l'avis le dit. */
+    var PLUS_LEGER = " Déposez une version plus légère pour la revue ; le master reste sur le Drive.";
     function parNom(d) {
       var e = d.erreur || {};
-      var nom = "seul son nom entre à la base";
+      var dit;
       if (d.trop || e.statut === 413) {
-        return "  Il " + (d.trop ? "pèse " + Math.round(f.size / 1048576) + " Mo, au-delà des " + plafondMo() + " Mo acceptés ici"
-          : "dépasse " + (e.plafondMo ? String(e.plafondMo).replace(".", ",") + " Mo, " : "") + "la taille que La Barre accepte ici")
-          + " : " + nom + ". Déposez une version plus légère pour la revue ; le master reste sur le Drive.";
+        dit = (d.trop ? "il pèse " + Math.round(f.size / 1048576) + " Mo, au-delà des " + plafondMo() + " Mo acceptés ici"
+          : "il dépasse " + (e.plafondMo ? String(e.plafondMo).replace(".", ",") + " Mo, " : "") + "la taille que La Barre accepte ici")
+          + "." + PLUS_LEGER;
       }
-      if (e.statut === 403) {
-        return "  " + (original && ext !== "pdf" ? "Ce format ne se dépose pas encore ici" : "La Barre ne l'a pas reçu ici")
-          + " : " + nom + ", et le fichier reste où il est.";
+      else if (e.relais) dit = "son envoi a duré plus d'une minute, le plus long que La Barre en ligne accepte pour l'instant." + PLUS_LEGER;
+      else if (e.statut === 403) {
+        dit = (original && ext !== "pdf" ? "ce format ne se dépose pas encore ici" : "La Barre ne l'a pas reçu ici")
+          + ". Le fichier reste où il est.";
       }
-      return "  Il n'a pas pu être déposé ici : " + nom + ". Posez-le de nouveau pour qu'il s'ouvre depuis la pièce.";
+      else dit = "il n'a pas pu partir. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce.";
+      var numero = (choix && choix.numero) || l.version || 1;
+      if (geste === "nouvelle") {
+        dit += "  La\u00a0V" + ((choix && choix.suivant) || numero + 1) + " n'est pas ouverte ; le visuel de la\u00a0V" + numero + " ne change pas.";
+      }
+      else if (geste === "remplacer") dit += "  Le visuel de la\u00a0V" + numero + " ne change pas.";
+      return dit;
     }
 
     /* `d` : { emplacement, visuel, horsHd, fixe, nonDepose, trop, erreur }.
@@ -782,31 +802,37 @@ window.IMAGE = (function () {
         var regarder = ext === "mov" || ext === "m4v"
           ? "  Il s'ouvre depuis la carte ; si votre navigateur ne le lit pas, il se télécharge."
           : "  Il se regarde depuis la carte.";
-        var fixe = d.fixe ? "  Les GIF ne se déposent pas encore tels quels ici : sa première image est posée, sans l'animation." : "";
+        /* Un GIF revenu en image fixe le dit, qu'il devienne le visuel, une
+         * version, ou qu'il soit joint : l'animation est perdue partout. */
+        var fixe = d.fixe ? "  Les GIF ne se déposent pas encore tels quels ici : seule sa première image est gardée, sans l'animation." : "";
+        /* Noté sans le fichier : ce n'est pas une réussite, et l'avis ne se
+         * dit pas en vert. */
+        if (d.nonDepose) AVIS.poser(O.typo(cite(f.name) + " est noté au dossier " + titre + ", sans le fichier : " + parNom(d) + ecart), "neutre", 9000);
         /* Un visuel remplacé sur une version qui attend sa décision : l'avis
          * le dit, et pas seulement que le fichier est au dossier. Les
          * guillemets et les deux-points tiennent à ce qui les précède. */
-        AVIS.fait(O.typo(nouvelle
-          ? "« " + f.name + " » devient la\u00a0V" + nouvelle.n + " " + titre + "."
+        else AVIS.fait(O.typo(nouvelle
+          ? cite(f.name) + " devient la\u00a0V" + nouvelle.n + " " + titre + "."
             + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + fixe + (d.horsHd ? HORS_HD : "") + ecart
           : visuel && geste === "remplacer"
-          ? "« " + f.name + " » remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision."
+          ? cite(f.name) + " remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision."
             + fixe + (d.horsHd ? HORS_HD : "") + ecart
           : enAttente
-          ? "« " + f.name + " » devient le visuel de la\u00a0V" + enAttente + " " + titre + ", toujours en attente de décision."
+          ? cite(f.name) + " devient le visuel de la\u00a0V" + enAttente + " " + titre + ", toujours en attente de décision."
             + fixe + (d.horsHd ? HORS_HD : "") + ecart
-          : "« " + f.name + " » est au dossier " + titre + "."
+          : cite(f.name) + " est au dossier " + titre + "."
           + (visuel ? regarder + fixe + (d.horsHd ? HORS_HD : "")
-            : geste === "joindre" && regardable ? "  Il est joint à la\u00a0V" + numero + ", sans changer son visuel."
-            : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
-            : d.nonDepose ? parNom(d)
+            : geste === "joindre" && regardable ? "  Il est joint à la\u00a0V" + numero + ", sans changer son visuel." + fixe
+            : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel." + fixe
             : "  Le fichier reste où il est : seul son nom entre à la base.")
           + ecart));
       }
+      var e = d.erreur || {};
       apres(fich || true, { geste: enAttente ? "remplacer" : visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
         version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose,
-        pourquoi: !d.nonDepose ? null : d.trop || (d.erreur || {}).statut === 413 ? "trop lourd pour être déposé ici"
-          : (d.erreur || {}).statut === 403 ? (original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
+        pourquoi: !d.nonDepose ? null : d.trop || e.statut === 413 ? "trop lourd pour être déposé ici"
+          : e.relais ? "trop long à envoyer ici"
+          : e.statut === 403 ? (original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
           : "l'envoi n'a pas abouti" });
     }
 
@@ -953,10 +979,19 @@ window.IMAGE = (function () {
      * film inscrit par son nom. Trop lourd pour le serveur (413) : son nom
      * entre, avec la taille acceptée. Un PDF refusé entre par son nom, comme
      * avant. Un film que le réseau a coupé ne se juge pas sur son nom : le
-     * refus est dit, rien n'entre, et on peut le reposer. */
+     * refus est dit, rien n'entre, et on peut le reposer.
+     *
+     * Sauf quand c'est le relais qui coupe : La Fusée, tant qu'elle n'accorde
+     * pas plus aux originaux, arrête toute requête au bout d'une minute, et
+     * répond 503 (ou le navigateur perd la connexion) vers la soixantième
+     * seconde ; un proxy d'entrée réglé sur une minute répond 502 ou 504, ou
+     * coupe. Réessayer échouerait de même : le film entre par son nom, avec
+     * un avis qui ne propose pas de réessayer, et le GIF revient en image
+     * fixe, comme pour un format refusé. */
     function repli(e) {
-      if (e.statut === 403 && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
-      if (ext === "pdf" || e.statut === 403 || e.statut === 413) { inscrire({ emplacement: "", nonDepose: true, erreur: e }); return; }
+      e.relais = [0, 502, 503, 504].indexOf(e.statut) !== -1 && e.duree >= 55000 && e.duree < 75000;
+      if ((e.statut === 403 || e.relais) && ext === "gif") { recevoirPhoto(null, { fixe: true }); return; }
+      if (ext === "pdf" || e.statut === 403 || e.statut === 413 || e.relais) { inscrire({ emplacement: "", nonDepose: true, erreur: e }); return; }
       refuser(e);
     }
 
@@ -1180,32 +1215,49 @@ window.IMAGE = (function () {
    * faux serait pire que pas de compte-rendu. */
   function poserLot(couples, apres) {
     var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = 0;
-    var raisons = [], parNom = [], visuels = {}, pieces = [];
+    var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [];
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
+
+    /* En démonstration, rien n'est enregistré : le bilan nomme ce qui est
+     * noté et ce qui n'est pas déposé, sans dire « au dossier » d'un côté et
+     * « rien n'est enregistré » de l'autre. */
+    function bilanDemo() {
+      function liste(noms) { return noms.map(cite).join(", "); }
+      return (entres.length ? liste(entres) + (entres.length > 1 ? " sont notés" : " est noté")
+          + " (démonstration : rien n'est enregistré)" : "La démonstration n'enregistre aucun fichier")
+        + (ecartes.length ? (entres.length ? " ; " : " : ") + liste(ecartes)
+          + (ecartes.length > 1 ? " ne sont pas déposés" : " n'est pas déposé") : "") + ".";
+    }
 
     /* Le bilan dit aussi ce que le lot a fait des pièces déjà soumises :
      * lesquelles passent à la version suivante, quels fichiers ne sont que
      * joints à une version validée, sans changer son visuel, et quels
      * visuels ont été remplacés sur une version qui attend sa décision.
      * L'avis final remplace les refus dits en chemin : il en garde donc la
-     * raison, nomme ce qui n'est entré que par son nom, et, quand deux
+     * raison, nomme ce qui n'est noté que par son nom, et, quand deux
      * fichiers sont allés sur la même pièce, celui qui en est devenu le
      * visuel. */
     function suivant() {
       if (!reste.length) {
         DEPOT.enregistrer();
+        if (demonstration()) {
+          AVIS.fait(bilanDemo());
+          if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces,
+            nonDeposes: parNom.length });
+          return;
+        }
         AVIS.fait(faits + (faits > 1 ? " fichiers sont" : " fichier est") + " au dossier"
           + (refuses > 1 ? ", " + refuses + " ont été refusés — ils restent à poser"
             : refuses ? ", 1 a été refusé — il reste à poser" : "") + "."
           + (raisons.length ? " " + raisons.join(" ") : "")
-          + (parNom.length ? " " + parNom.join(", ") + (parNom.length > 1 ? " n'entrent que par leur nom." : " n'entre que par son nom.") : "")
+          + (parNom.length ? " " + parNom.join(", ") + (parNom.length > 1 ? " sont notés sans le fichier." : " est noté sans le fichier.") : "")
           + (nouvelles ? " " + (nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante." : "")
           + (joints ? " " + (joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint")
             + " à une version validée, sans en changer le visuel." : "")
           + (remplaces ? " " + (remplaces > 1 ? remplaces + " visuels sont remplacés sur des versions"
             : "1 visuel est remplacé sur une version") + " en attente de décision." : "")
           + pieces.filter(function (id) { return visuels[id].noms.length > 1; }).map(function (id) {
-            var v = visuels[id], noms = v.noms.map(function (n) { return "« " + n + " »"; }), dernier = noms.pop();
+            var v = visuels[id], noms = v.noms.map(cite), dernier = noms.pop();
             return " " + dernier + " devient le visuel " + dePiece(window.KV && KV.titre ? KV.titre(v.l) : v.l.nom) + " ; "
               + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.";
           }).join(""));
@@ -1216,8 +1268,9 @@ window.IMAGE = (function () {
       var c = reste.shift();
       accueillir(c.l, c.f, function (ok, issue) {
         if (ok) faits++; else refuses++;
+        (ok ? entres : ecartes).push(c.f.name);
         if (!ok && issue && issue.raison && raisons.indexOf(issue.raison) === -1) raisons.push(issue.raison);
-        if (ok && issue && issue.nonDepose) parNom.push("« " + c.f.name + " »" + (issue.pourquoi ? " (" + issue.pourquoi + ")" : ""));
+        if (ok && issue && issue.nonDepose) parNom.push(cite(c.f.name) + (issue.pourquoi ? " (" + issue.pourquoi + ")" : ""));
         if (ok && issue && issue.visuel) {
           if (!visuels[c.l.id]) { visuels[c.l.id] = { l: c.l, noms: [] }; pieces.push(c.l.id); }
           visuels[c.l.id].noms.push(c.f.name);
@@ -1270,5 +1323,5 @@ window.IMAGE = (function () {
     importer: importer, accueillir: accueillir, accepterDepot: accepterDepot, deposerPreuve: deposerPreuve,
     boutonImport: boutonImport, proche: proche, extension: extension,
     apparier: apparier, poserLot: poserLot, lot: lot, refuserLot: refuserLot, peutEtreVisuel: peutEtreVisuel,
-    mots: mots, plafondMo: plafondMo };
+    mots: mots, plafondMo: plafondMo, cite: cite };
 })();

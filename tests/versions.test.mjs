@@ -701,6 +701,7 @@ function navigateur(s, o = {}) {
     return Promise.resolve(r || { ok: true, json: () => Promise.resolve({ ok: true }) });
   };
   s.ctx.AVIS.fait = m => faits.push(m);
+  s.ctx.AVIS.poser = m => faits.push(m);
   /* Choisir un ou plusieurs fichiers dans le sélecteur que le bouton vient d'ouvrir. */
   const choisir = (...fs) => { const e = entrees.pop(); e.files = fs; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
   return { envois, faits, entrees, choisir };
@@ -965,7 +966,7 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   assert.deepEqual([l.review, l.original], [nav.envois[2][0], nav.envois[2][0]]);
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'spot-master.mov', type: 'video/quicktime', size: 250 * 1048576 });
-  assert.match(plat(nav.faits.pop()), /« spot-master\.mov » est au dossier d’Affiche 4×3\.\s+Il pèse 250 Mo, au-delà des 200 Mo acceptés ici : seul son nom entre à la base\. Déposez une version plus légère pour la revue ; le master reste sur le Drive\.$/);
+  assert.match(plat(nav.faits.pop()), /« spot-master\.mov » est noté au dossier d’Affiche 4×3, sans le fichier : il pèse 250 Mo, au-delà des 200 Mo acceptés ici\. Déposez une version plus légère pour la revue ; le master reste sur le Drive\.$/);
   assert.equal(nav.envois.length, 3, 'rien ne part');
   assert.deepEqual([l.review, l.fichiers.at(-1).nom, l.fichiers.at(-1).emplacement], [nav.envois[2][0], 'spot-master.mov', ''], 'le visuel reste le film déposé');
   /* La version suivante nomme la pièce de la même façon. L'affiche posée

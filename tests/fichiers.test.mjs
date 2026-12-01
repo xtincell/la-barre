@@ -46,9 +46,12 @@ function navigateur(s, o = {}) {
     const r = o.reponse ? o.reponse(chemin) : null;
     return Promise.resolve(r || { ok: true, json: () => Promise.resolve({ ok: true }) });
   };
-  s.ctx.AVIS.fait = m => faits.push(m);
+  /* Ce qui est dit, et sur quel ton : « fait » (vert) ou neutre. */
+  const tons = [];
+  s.ctx.AVIS.fait = m => { faits.push(m); tons.push('fait'); };
+  s.ctx.AVIS.poser = (m, ton) => { faits.push(m); tons.push(ton || 'neutre'); };
   const choisir = (...fs) => { const e = entrees.pop(); e.files = fs; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
-  return { envois, faits, entrees, choisir };
+  return { envois, faits, tons, entrees, choisir };
 }
 const lire = corps => typeof corps === 'string' ? corps : corps.text();
 
@@ -113,14 +116,14 @@ test('un film .mov devient le visuel tel quel ; un PDF s’ouvre depuis la pièc
     'le film devient le visuel ; l’image d’avant reste son affiche');
   assert.equal(IMAGE.media(l, 'toile').video.getAttribute('src'), l.review);
   /* Un .mov peut être un ProRes que le navigateur ne lit pas : l'avis ne promet pas qu'il se regarde. */
-  assert.match(plat(nav.faits.pop()), /« animatique-v1\.mov » est au dossier d’Affiche lancement\.\s+Il s'ouvre depuis la carte ; si votre navigateur ne le lit pas, il se télécharge\.$/);
+  assert.match(plat(nav.faits.pop()), /^« animatique-v1\.mov » est au dossier d’Affiche lancement\.\s+Il s'ouvre depuis la carte ; si votre navigateur ne le lit pas, il se télécharge\.$/);
   /* Le PDF posé à l'étage du visuel monte aussi, et se range à côté. */
   const pdf = { name: 'maquette.pdf', type: 'application/pdf', size: 40 * Mo };
   const fiche = await new Promise(r => IMAGE.accueillir(l, pdf, r, false, 'asset'));
   assert.match(fiche.emplacement, /^assets\/review\/originaux\/L-f-[a-z0-9]+\.pdf$/);
   assert.equal(nav.envois.at(-1).corps, pdf);
   assert.equal(l.review, nav.envois[0].chemin, 'le PDF ne remplace pas le visuel');
-  assert.match(nav.faits.pop(), /«\u00a0maquette\.pdf\u00a0» est au dossier d’Affiche lancement\.\s+Il se range à côté de la pièce/);
+  assert.match(nav.faits.pop(), /«\smaquette\.pdf\s» est au dossier d’Affiche lancement\.\s+Il se range à côté de la pièce/);
   assert.ok(s.ctx.REMISE.fichierServi(fiche.emplacement), 'il s’ouvre depuis la pièce');
   assert.ok(s.ctx.REMISE.fichierServi('assets/review/originaux/L-f-anim.gif'), 'un GIF déposé s’ouvre aussi');
 });
@@ -134,9 +137,11 @@ test('le plafond : 200 Mo par défaut, ou celui de la maison ; au-delà de celui
   nav.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 80 * Mo });
   await attendre();
   assert.equal(nav.envois.length, 1, 'le dépôt a été tenté');
-  /* Le film n'est pas le visuel : seul son nom entre, comme un .ai, et l'avis
-   * dit la taille que le serveur accepte. */
-  assert.match(nav.faits.pop(), /«\u00a0spot\.mov\u00a0» est au dossier d’Affiche lancement\.\s+Il dépasse 50 Mo, la taille que La Barre accepte ici\u00a0: seul son nom entre à la base\. Déposez une version plus légère pour la revue\u00a0; le master reste sur le Drive\.$/);
+  /* Le film n'est pas le visuel : il est noté sans le fichier, comme un .ai,
+   * et l'avis dit la taille que le serveur accepte, sur un ton neutre : ce
+   * n'est pas une réussite. */
+  assert.match(plat(nav.faits.pop()), /^« spot\.mov » est noté au dossier d’Affiche lancement, sans le fichier : il dépasse 50 Mo, la taille que La Barre accepte ici\. Déposez une version plus légère pour la revue ; le master reste sur le Drive\.$/);
+  assert.equal(nav.tons.pop(), 'neutre');
   assert.deepEqual([l.review, copie(l.fichiers.map(f => [f.nom, f.type, f.emplacement]))], [undefined, [['spot.mov', 'asset', '']]]);
   assert.deepEqual(s.refus, [], 'aucun refus effacé aussitôt par l’avis final');
   /* La maison suit le serveur : au-delà de son plafond, rien ne part, et le nom entre. */
@@ -144,13 +149,14 @@ test('le plafond : 200 Mo par défaut, ou celui de la maison ; au-delà de celui
   assert.equal(IMAGE.plafondMo(), 50);
   IMAGE.importer(l, () => {});
   nav.choisir({ name: 'master-prores.mov', type: 'video/quicktime', size: 500 * Mo });
-  assert.match(nav.faits.pop(), /«\u00a0master-prores\.mov\u00a0» est au dossier d’Affiche lancement\.\s+Il pèse 500 Mo, au-delà des 50 Mo acceptés ici\u00a0: seul son nom entre à la base\. Déposez une version plus légère pour la revue\u00a0; le master reste sur le Drive\.$/);
+  assert.match(plat(nav.faits.pop()), /^« master-prores\.mov » est noté au dossier d’Affiche lancement, sans le fichier : il pèse 500 Mo, au-delà des 50 Mo acceptés ici\. Déposez une version plus légère pour la revue ; le master reste sur le Drive\.$/);
+  assert.equal(nav.tons.pop(), 'neutre');
   assert.equal(nav.envois.length, 1, 'rien ne part');
   assert.deepEqual(copie(l.fichiers.at(-1)).emplacement, '');
   /* Un GIF trop lourd aussi ; un PDF trop lourd entre par son nom, comme avant. */
   IMAGE.importer(l, () => {});
   nav.choisir({ name: 'anim-lourd.gif', type: 'image/gif', size: 60 * Mo });
-  assert.match(plat(nav.faits.pop()), /« anim-lourd\.gif » est au dossier .*au-delà des 50 Mo acceptés ici : seul son nom entre/);
+  assert.match(plat(nav.faits.pop()), /« anim-lourd\.gif » est noté au dossier .*, sans le fichier : il pèse 60 Mo, au-delà des 50 Mo acceptés ici\./);
   const fiche = await new Promise(r => IMAGE.accueillir(l, { name: 'bat-lourd.pdf', size: 60 * Mo }, r, false, 'bat'));
   assert.deepEqual([fiche.nom, fiche.emplacement, nav.envois.length], ['bat-lourd.pdf', '', 1]);
 });
@@ -409,7 +415,7 @@ test('l’avis d’un gros envoi reste jusqu’à la réception, si longue soit-
   assert.match(pile().at(-1).textContent, /«\sspot\.mov\s» est au dossier/);
 });
 
-test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF devient une image fixe, le film entre par son nom', async () => {
+test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF devient une image fixe, le film est noté sans le fichier', async () => {
   const refuse = chemin => /originaux\/.*\.(gif|mov)$/.test(chemin) ? { ok: false, status: 403, json: () => Promise.reject(new Error('texte')) } : null;
   const { s, l, IMAGE } = await installation();
   const nav = navigateur(s, { reponse: refuse });
@@ -420,15 +426,87 @@ test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF dev
     ['assets/review/originaux/L-f-x.gif', 'assets/review/livrables/L-f-x.jpg', 'assets/review/livrables/L-f-x-hd.jpg'],
     'refusé tel quel, il repart réduit, comme avant');
   assert.deepEqual([l.vignette, l.hd, l.review], [nav.envois[1].chemin, nav.envois[2].chemin, undefined]);
-  assert.match(plat(nav.faits.pop()), /« anim\.gif » est au dossier d’Affiche lancement\.\s+Il se regarde depuis la carte\.\s+Les GIF ne se déposent pas encore tels quels ici : sa première image est posée, sans l'animation\.$/);
+  assert.match(plat(nav.faits.pop()), /« anim\.gif » est au dossier d’Affiche lancement\.\s+Il se regarde depuis la carte\.\s+Les GIF ne se déposent pas encore tels quels ici : seule sa première image est gardée, sans l'animation\.$/);
   const film = await installation();
   const nav2 = navigateur(film.s, { reponse: refuse });
   film.IMAGE.importer(film.l, () => {});
   nav2.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 30 * Mo });
   await attendre();
   assert.deepEqual([nav2.envois.length, film.l.review, copie(film.l.fichiers.map(f => [f.nom, f.emplacement]))], [1, undefined, [['spot.mov', '']]]);
-  assert.match(plat(nav2.faits.pop()), /« spot\.mov » est au dossier .*Ce format ne se dépose pas encore ici : seul son nom entre à la base, et le fichier reste où il est\.$/);
+  assert.match(plat(nav2.faits.pop()), /^« spot\.mov » est noté au dossier d’Affiche lancement, sans le fichier : ce format ne se dépose pas encore ici\. Le fichier reste où il est\.$/);
+  assert.equal(nav2.tons.pop(), 'neutre', 'noté sans le fichier : l’avis ne se dit pas en vert');
   assert.deepEqual(film.s.refus, []);
+});
+
+test('un GIF refusé par le relais et joint à une version validée dit aussi qu’il perd son animation', async () => {
+  const refuse = chemin => /originaux\/.*\.gif$/.test(chemin) ? { ok: false, status: 403, json: () => Promise.reject(new Error('texte')) } : null;
+  const { s, l, IMAGE } = await installation([livrable('L', { nom: 'Affiche 4×3 — Côte d’Ivoire', version: 1,
+    versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
+    vignette: 'assets/review/livrables/L-v1.jpg' })]);
+  const nav = navigateur(s, { reponse: refuse });
+  IMAGE.importer(l, () => {}, 'asset', undefined, true);
+  nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
+  cliquer(bouton(s.dernier(), 'Joindre à la\u00a0V1 sans changer son visuel'));
+  for (let i = 0; i < 10 && !nav.faits.length; i++) await attendre();
+  assert.equal(l.vignette, 'assets/review/livrables/L-v1.jpg', 'le visuel validé ne change pas');
+  assert.match(plat(nav.faits.pop()), /Il est joint à la V1, sans changer son visuel\.\s+Les GIF ne se déposent pas encore tels quels ici : seule sa première image est gardée, sans l'animation\.$/);
+});
+
+test('une réponse à la question de la version, suivie d’un refus du relais, dit qu’elle n’a pas eu d’effet', async () => {
+  const refuse = chemin => /originaux\/.*\.mov$/.test(chemin) ? { ok: false, status: 403, json: () => Promise.reject(new Error('texte')) } : null;
+  /* Des modifs demandées : « Déposer comme V2 ». */
+  const retour = await installation([livrable('L', { nom: 'KV GH', version: 1,
+    versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }],
+    vignette: 'assets/review/livrables/L-v1.jpg' })]);
+  const nav = navigateur(retour.s, { reponse: refuse });
+  retour.IMAGE.importer(retour.l, () => {}, 'asset', undefined, true);
+  nav.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 30 * Mo });
+  cliquer(bouton(retour.s.dernier(), 'Déposer comme\u00a0V2'));
+  for (let i = 0; i < 10 && !nav.faits.length; i++) await attendre();
+  assert.deepEqual([retour.l.version, retour.l.versions.length], [1, 1], 'aucune V2 n’est ouverte');
+  assert.match(plat(nav.faits.pop()), /ce format ne se dépose pas encore ici\. Le fichier reste où il est\.\s+La V2 n'est pas ouverte ; le visuel de la V1 ne change pas\.$/);
+  /* Un visuel en attente de décision : « Remplacer le visuel de la V1 ». */
+  const attente = await installation([livrable('L', { nom: 'KV GH', version: 1,
+    versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z' }], vignette: 'assets/review/livrables/L-v1.jpg' })]);
+  const nav2 = navigateur(attente.s, { reponse: refuse });
+  attente.IMAGE.importer(attente.l, () => {}, 'asset', undefined, true);
+  nav2.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 30 * Mo });
+  cliquer(bouton(attente.s.dernier(), 'Remplacer le visuel de la\u00a0V1'));
+  for (let i = 0; i < 10 && !nav2.faits.length; i++) await attendre();
+  assert.equal(attente.l.vignette, 'assets/review/livrables/L-v1.jpg');
+  assert.match(plat(nav2.faits.pop()), /Le fichier reste où il est\.\s+Le visuel de la V1 ne change pas\.$/);
+});
+
+test('un envoi coupé par le relais au bout d’une minute ne propose pas de réessayer ; une coupure du réseau, si', async () => {
+  /* Une horloge qu'on avance : le relais répond 503 à la soixantième seconde. */
+  const avec = async (nom, apres, statut) => {
+    const x = await installation();
+    let t = Date.parse('2026-11-10T09:00:00.000Z');
+    x.s.ctx.Date = class extends Date { static now() { return t; } };
+    /* Statut 0 : la connexion perdue, que fetch dit en rejetant. */
+    const nav = navigateur(x.s, { reponse: chemin => !/originaux/.test(chemin) ? null
+      : (t += apres, statut ? { ok: false, status: statut, json: () => Promise.reject(new Error('html')) }
+        : Promise.reject(new TypeError('Failed to fetch'))) });
+    x.IMAGE.importer(x.l, () => {});
+    nav.choisir({ name: nom, type: /\.gif$/.test(nom) ? 'image/gif' : 'video/mp4', size: 40 * Mo });
+    for (let i = 0; i < 10 && !nav.faits.length && !x.s.refus.length; i++) await attendre();
+    return { ...x, nav };
+  };
+  const coupe = await avec('spot-30s.mp4', 61000, 503);
+  assert.deepEqual([coupe.l.review, copie(coupe.l.fichiers.map(f => [f.nom, f.emplacement]))], [undefined, [['spot-30s.mp4', '']]]);
+  assert.equal(plat(coupe.nav.faits.pop()), '« spot-30s.mp4 » est noté au dossier d’Affiche lancement, sans le fichier : son envoi a duré plus '
+    + 'd\'une minute, le plus long que La Barre en ligne accepte pour l\'instant. Déposez une version plus légère pour la revue ; le master reste sur le Drive.');
+  assert.deepEqual(coupe.s.refus, [], 'rien ne propose de réessayer');
+  /* La connexion perdue vers la même seconde, et un GIF, qui revient en image fixe. */
+  const perdue = await avec('spot-30s.mp4', 58000, 0);
+  assert.match(plat(perdue.nav.faits.pop()), /sans le fichier : son envoi a duré plus d'une minute/);
+  const gif = await avec('anim.gif', 60500, 503);
+  assert.match(gif.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
+  assert.match(gif.nav.faits.pop(), /seule sa première image est gardée, sans l'animation\.$/);
+  /* Coupé au bout de cinq secondes, c'est le réseau : on peut réessayer. */
+  const reseau = await avec('spot-30s.mp4', 5000, 0);
+  assert.deepEqual([reseau.nav.faits.length, (reseau.l.fichiers || []).length], [0, 0], 'rien n’entre');
+  assert.match(reseau.s.refus.pop(), /^Ce fichier n'a pas été enregistré\. Réessayez dans un instant/);
 });
 
 test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
@@ -458,8 +536,9 @@ test('là où rien ne part, un lot de fichiers à déposer est refusé d’embl�
   IMAGE.importer(l, x => { fini = x; });
   nav.choisir({ name: 'kv.png', type: 'image/png', size: Mo }, { name: 'maquette.pdf', type: 'application/pdf', size: Mo });
   for (let i = 0; i < 20 && fini === null; i++) await attendre();
-  assert.equal(nav.faits.pop(), '1 fichier est au dossier, 1 a été refusé — il reste à poser. '
-    + 'La démonstration n\'enregistre aucun fichier : ses visuels sont fictifs et rien ne part au serveur.');
+  /* Le bilan nomme ce qui est noté et ce qui n'est pas déposé, sans se contredire. */
+  assert.equal(nav.faits.pop(), '«\u00a0maquette.pdf\u00a0» est noté (démonstration : rien n\'est enregistré) ; '
+    + '«\u00a0kv.png\u00a0» n\'est pas déposé.');
   assert.equal(nav.envois.length, 0);
 });
 
@@ -493,8 +572,8 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   cliquer(bouton(panneau, 'Poser ce qui est apparié'));
   for (let i = 0; i < 20 && !nav.faits.length; i++) await attendre();
   assert.deepEqual(traces.at(-1), ['fichier', 'livraison', 'P', '3 fichiers posés depuis la pièce «\u00a0Key visual master · Orvelle\u00a0»']);
-  assert.equal(nav.faits.pop(), '3 fichiers sont au dossier. « kv-gh-variante-B.jpg » devient le visuel de KV GH Orvelle ; '
-    + '« kv-gh-variante-A.jpg » reste parmi ses fichiers.');
+  assert.equal(nav.faits.pop(), '3 fichiers sont au dossier. «\u00a0kv-gh-variante-B.jpg\u00a0» devient le visuel de KV GH Orvelle ; '
+    + '«\u00a0kv-gh-variante-A.jpg\u00a0» reste parmi ses fichiers.');
   assert.deepEqual(copie(g.fichiers.map(f => f.nom)), ['kv-gh-variante-A.jpg', 'kv-gh-variante-B.jpg'], 'rien n’est perdu');
   /* Sur une version validée, aucun des deux ne devient le visuel : le panneau ne l'annonce pas. */
   const validee = await installation([
