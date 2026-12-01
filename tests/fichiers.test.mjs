@@ -53,7 +53,7 @@ function navigateur(s, o = {}) {
 const lire = corps => typeof corps === 'string' ? corps : corps.text();
 
 test('le rendu HD passe devant la vignette, seulement s’il est le sien', async () => {
-  const { IMAGE } = await installation();
+  const { s, IMAGE } = await installation();
   assert.equal(IMAGE.source({ vignette: 'assets/review/livrables/a.jpg', hd: 'assets/review/livrables/a-hd.jpg' }), 'assets/review/livrables/a-hd.jpg');
   assert.equal(IMAGE.source({ vignette: 'assets/review/livrables/b.jpg', hd: 'assets/review/livrables/a-hd.jpg' }), 'assets/review/livrables/b.jpg',
     'une vignette changée sans son rendu HD se montre elle-même');
@@ -68,9 +68,33 @@ test('le rendu HD passe devant la vignette, seulement s’il est le sien', async
   const film = IMAGE.media({ review: 'assets/review/originaux/L-f-x.mov', original: 'assets/review/originaux/L-f-x.mov' }, 'toile');
   assert.equal(film.video.tagName, 'VIDEO');
   assert.equal(film.video.getAttribute('src'), 'assets/review/originaux/L-f-x.mov');
-  /* Un .mov que ce navigateur ne lit pas le dit, et se télécharge. */
+  /* Un .mov que ce navigateur ne lit pas (code 4, et le fichier est bien là)
+   * le dit, et se télécharge. */
+  const plages = [];
+  let present = true;
+  s.ctx.fetch = (chemin, o) => { plages.push([chemin, o.headers.Range]); return Promise.resolve({ ok: present, status: present ? 206 : 404 }); };
+  film.video.error = { code: 4 };
   for (const f of film.video.ecouteurs.error) f();
+  await attendre();
+  assert.deepEqual(plages, [['assets/review/originaux/L-f-x.mov', 'bytes=0-0']], 'le premier octet départage');
   assert.match(film.textContent, /Ce film ne se lit pas dans ce navigateur\. Télécharger le fichier/);
+  /* Un film que le réseau ou un relais a coupé n'est pas « illisible » : il
+   * n'a pas pu être chargé, et se recharge. */
+  const coupe = IMAGE.media({ review: 'assets/review/originaux/L-f-y.mp4' }, 'toile');
+  coupe.video.error = { code: 2 };
+  for (const f of coupe.video.ecouteurs.error) f();
+  assert.match(coupe.textContent, /^Ce film n'a pas pu être chargé : la connexion a manqué, ou il n'est plus à cette adresse\. Réessayer$/);
+  assert.equal(coupe.video.parentNode, null);
+  cliquer(bouton(coupe, 'Réessayer'));
+  assert.equal(coupe.video.parentNode, coupe, 'le lecteur revient');
+  assert.doesNotMatch(coupe.textContent, /pas pu être chargé/);
+  /* Chrome dit « format » (4) d'un fichier absent : le premier octet ne vient pas. */
+  present = false;
+  const absent = IMAGE.media({ review: 'assets/review/originaux/L-f-z.mp4' }, 'toile');
+  absent.video.error = { code: 4 };
+  for (const f of absent.video.ecouteurs.error) f();
+  await attendre();
+  assert.match(absent.textContent, /^Ce film n'a pas pu être chargé/);
 });
 
 test('un film .mov devient le visuel tel quel ; un PDF s’ouvre depuis la pièce sans en être le visuel', async () => {

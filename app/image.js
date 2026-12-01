@@ -355,9 +355,15 @@ window.IMAGE = (function () {
   }
 
   /* Le médium d'un livrable, rendu comme il doit l'être. Rend aussi le nœud
-   * vidéo, pour que celui qui annote puisse lire son instant. Un film que ce
-   * navigateur ne sait pas lire (un .mov en ProRes) le dit, et s'ouvre à
-   * part : rien ne reste noir sans explication. */
+   * vidéo, pour que celui qui annote puisse lire son instant. Un film qui ne
+   * se montre pas le dit, et dit pourquoi : rien ne reste noir sans
+   * explication.
+   *
+   * Deux causes, deux messages. Un format que ce navigateur ne lit pas (un
+   * .mov en ProRes) se télécharge. Un film qui n'a pas pu être chargé (le
+   * réseau a manqué, un relais a coupé, le fichier n'est plus là) se
+   * recharge. Chrome dit « format non pris en charge » (code 4) aussi d'un
+   * fichier absent : le premier octet, demandé à part, départage. */
   function media(objet, taille) {
     var classe = "vignette v-" + (taille || "ligne");
     var src = source(objet);
@@ -367,11 +373,34 @@ window.IMAGE = (function () {
       if (objet.vignette && !estVideo(objet.vignette)) v.poster = window.DISQUE ? DISQUE.src(objet.vignette) : objet.vignette;
       var boite = O.el("div." + classe.replace(/ /g, ".") + ".v-film", {}, v);
       boite.video = v;
-      v.addEventListener("error", function () {
+      var dire = function (noeud) {
         if (v.parentNode !== boite) return;
         boite.removeChild(v);
-        boite.appendChild(O.el("p.v-illisible", {}, "Ce film ne se lit pas dans ce navigateur. ",
+        boite.appendChild(noeud);
+      };
+      var illisible = function () {
+        dire(O.el("p.v-illisible", {}, "Ce film ne se lit pas dans ce navigateur. ",
           O.el("a", { href: src, target: "_blank", rel: "noopener", download: true }, "Télécharger le fichier")));
+      };
+      var injoignable = function () {
+        var p = O.el("p.v-illisible", {}, "Ce film n'a pas pu être chargé : la connexion a manqué, "
+          + "ou il n'est plus à cette adresse. ",
+          O.el("button.b.nu", { type: "button", onclick: function () {
+            if (p.parentNode !== boite) return;
+            boite.removeChild(p);
+            boite.appendChild(v);
+            if (v.load) v.load();
+          } }, "Réessayer"));
+        dire(p);
+      };
+      v.addEventListener("error", function () {
+        if (v.parentNode !== boite) return;
+        var code = v.error ? v.error.code : 0;
+        if (code === 3) { illisible(); return; }
+        if (code !== 4) { injoignable(); return; }
+        if (!window.fetch) { illisible(); return; }
+        fetch(src, { headers: { Range: "bytes=0-0" }, cache: "no-store" })
+          .then(function (r) { if (r && r.ok) illisible(); else injoignable(); }, injoignable);
       });
       return boite;
     }
