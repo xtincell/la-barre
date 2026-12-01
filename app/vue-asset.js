@@ -773,7 +773,7 @@ window.VUE_ASSET = (function () {
       t.depasse
         ? UI.banniere("rouge", t.faits + " allers-retours consommés pour " + t.vendus + " vendus : " + t.depasse + " au-delà du périmètre.")
         : t.vendus ? el("p.vsp-tours", {}, t.faits + " / " + t.vendus + " allers-retours consommés") : null,
-      COMPARER.bouton(p, l, pile[1].numero, pile[0].numero, "Comparer la V" + pile[1].numero + " et la V" + pile[0].numero),
+      COMPARER.bouton(p, l, pile[1].numero, pile[0].numero, "Comparer la\u00a0V" + pile[1].numero + " et la\u00a0V" + pile[0].numero),
       el("ol.vsp-liste", {}, pile.map(function (x) { return carteVersion(l, x, lien); })));
   }
 
@@ -804,7 +804,7 @@ window.VUE_ASSET = (function () {
           f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le, true)) : null] : null,
         accroche ? el("div.aspc-d", {}, "Accroche d'alors\u00a0: «\u00a0" + O.typo(accroche) + "\u00a0»") : null,
         x.visuel.attend && !x.visuel.absent ? el("div.vsp-q", {}, attenteDe(x.visuel)) : null,
-        !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la V" + x.numero) : null));
+        !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la\u00a0V" + x.numero) : null));
   }
 
   function gestes(p, l, apres) {
