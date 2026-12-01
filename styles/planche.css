@@ -1252,8 +1252,10 @@
 .v-film { display: block; background: var(--n900); }
 .v-film video { display: block; width: 100%; height: auto; max-height: 62vh; }
 .v-toile.v-film video, .an-toile.film video { max-height: 58vh; }
-/* Un film que ce navigateur ne lit pas (un .mov en ProRes) le dit. */
-.v-illisible { margin: 0; padding: 1rem; color: var(--n100); font-size: var(--t-meta); line-height: 1.45; }
+/* Un film que ce navigateur ne lit pas (un .mov en ProRes) le dit. Sur son
+ * propre fond : la boîte qui le porte est sombre dans une liste, claire dans
+ * la revue, et le message doit se lire dans les deux. */
+.v-illisible { margin: 0; padding: 1rem; background: var(--surface-1); color: var(--clair); border-radius: 4px; font-size: var(--t-meta); line-height: 1.45; }
 .v-illisible a { color: inherit; }
 
 .dt-media { margin-bottom: .7rem; }
