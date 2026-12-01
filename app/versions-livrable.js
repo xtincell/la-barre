@@ -229,6 +229,14 @@ window.VERSIONS = (function () {
     return t !== null && t > b;
   }
 
+  /* La version n a reçu ce visuel : une de ses entrées l'a écrit comme le
+   * sien. C'est le cas d'une version validée sans visuel qui reçoit le
+   * fichier qui arrive, même posé après sa décision (suivre). */
+  function recu(l, n, v) {
+    var c = cle(normaliser(v));
+    return !!c && de(l, n).some(function (e) { var x = aDit(e) && normaliser(e.visuel); return !!x && cle(x) === c; });
+  }
+
   /* Un visuel dont le dossier dit la date : posé par un dépôt, pas par
    * l'ancien bouton du visuel, qui l'écrivait dans vignettes/ sans
    * l'inscrire au dossier. */
@@ -309,8 +317,7 @@ window.VERSIONS = (function () {
     var recente = es.some(aDit), perdu = es.some(nonGarde);
     if (n === cur) {
       var v = vivant(l);
-      var recu = v && es.some(function (e) { var x = aDit(e) && normaliser(e.visuel); return !!x && cle(x) === cle(v); });
-      if (v && (recu || !posteApres(l, n, v))) return v;
+      if (v && (recu(l, n, v) || !posteApres(l, n, v))) return v;
       if (v) return Object.assign(fichierDe(l, n) || { absent: true, numero: n, conserve: false, nonGarde: false, avant: null },
         { attend: prochain(l) });
     } else {
@@ -631,6 +638,6 @@ window.VERSIONS = (function () {
     comparables: comparables, pile: pile, laissee: laissee, proprietaire: proprietaire, prochain: prochain,
     normaliser: normaliser, soumettre: soumettre, deposer: deposer, poserVisuel: poserVisuel,
     figer: figer, choix: choix, projetDe: projetDe, proposer: proposer,
-    posteApres: posteApres,
+    posteApres: posteApres, recu: recu,
   };
 })();

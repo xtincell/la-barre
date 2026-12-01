@@ -964,6 +964,28 @@ test('une V2 soumise sur l’image de la V1 reçoit le fichier qui arrive, et l�
   assert.ok(bouton(sans.s.dernier(), 'Remplacer le visuel de la V2'));
 });
 
+/* Une version validée sans visuel reçoit le fichier qui arrive après sa
+ * décision : il est le sien. Sa fermeture le garde donc dans la photo
+ * (`etat`), la seule que lit main après un retour arrière. */
+test('une version validée sans visuel reçoit le fichier qui arrive, et sa fermeture le garde dans l’archive', async () => {
+  const { s, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
+    { version: 1 });
+  assert.equal(V.choix(l).action, 'poser');
+  const nav = navigateur(s);
+  s.ctx.IMAGE.accueillir(l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  await attendre();
+  const chemin = nav.envois[0][0];
+  assert.equal(V.posteApres(l, 1, { vignette: chemin }), true, 'le fichier est posé après la décision');
+  assert.equal(V.recu(l, 1, { vignette: chemin }), true, 'la V1 l’a reçu');
+  assert.equal(V.visuelDe(l, 1).vignette, chemin);
+  s.ctx.VERSION.ouvrir(l, 'client', 'Une déclinaison de plus', null);
+  const fermeture = l.versions.filter(v => v.close_le).pop();
+  assert.equal(fermeture.etat.vignette, chemin, 'la photo de la fermeture garde l’image de la V1');
+  assert.equal(l.versions.map(v => v.etat).find(e => e && s.ctx.IMAGE.source(e)).vignette, chemin,
+    'l’archive de main, qui lit la première photo avec une image, la retrouve');
+  assert.equal(V.visuelDe(l, 1).vignette, chemin);
+});
+
 /* L'étage du visuel, une fois franchi, garde un bouton pour un autre
  * fichier : sur une version jugée, il ne promet plus de remplacer ce qui a
  * été regardé, comme le bouton du visuel. */

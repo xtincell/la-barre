@@ -63,12 +63,15 @@ window.VERSION = (function () {
    * deux fois. Un visuel posé après la décision de la version qui se ferme
    * est celui de la suivante (VERSIONS.posteApres) : la photo ne le garde
    * pas, pour qu'aucune lecture de l'archive, même d'une version de La Barre
-   * qui ne connaît pas les dates, ne le donne à cette version. */
+   * qui ne connaît pas les dates, ne le donne à cette version. Sauf quand
+   * elle l'a reçu (VERSIONS.recu) : une version validée sans visuel reçoit
+   * le fichier qui arrive après sa décision, et il est bien le sien. */
   var VISUEL = { vignette: 1, review: 1, hd: 1, original: 1, pages: 1 };
   function instantane(o) {
     var g = {};
+    var visuel = { vignette: o.vignette, review: o.review };
     var suivant = !!(window.VERSIONS && VERSIONS.posteApres && VERSIONS.projetDe(o)
-      && VERSIONS.posteApres(o, num(o), { vignette: o.vignette, review: o.review }));
+      && VERSIONS.posteApres(o, num(o), visuel) && !(VERSIONS.recu && VERSIONS.recu(o, num(o), visuel)));
     ["idee", "campagne", "signature", "titre", "concept", "accroches", "sacrifice",
      "argument", "positionnement", "promesse", "idee_directrice", "probleme",
      "territoire", "insight", "vignette", "review", "hd", "original", "pages"].forEach(function (c) {
