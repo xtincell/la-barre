@@ -1026,11 +1026,17 @@ try {
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x + r.width * (de + (vers - de) * i / 4), y }] });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     };
+    // Le doigt ne glisse qu'une fois la façon de comparer changée : un
+    // toucher suivi trop vite d'un autre contact ne devient pas un clic
+    // (Chrome attend de savoir si c'est un double toucher), et la pile du
+    // mode d'avant, encore là, recevrait le geste.
     await surMobile.getByRole('button', { name: 'Rideau', exact: true }).tap();
+    await surMobile.locator('.cmp[data-mode="rideau"]').waitFor();
     await glisser(0.5, 0.2);
     const tire = Number(await surMobile.getByLabel('Position du rideau').inputValue());
     assert.ok(tire >= 18 && tire <= 22, 'Le rideau se tire au doigt : ' + tire);
     await surMobile.getByRole('button', { name: 'Superposition', exact: true }).tap();
+    await surMobile.locator('.cmp[data-mode="superposition"]').waitFor();
     await glisser(0.5, 0.8);
     const opacite = Number(await surMobile.locator('.cmp-dessus').evaluate(n => n.style.opacity));
     assert.ok(opacite >= 0.78 && opacite <= 0.82, 'La superposition se règle au doigt : ' + opacite);
