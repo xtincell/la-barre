@@ -267,11 +267,13 @@ window.VERSIONS = (function () {
       avant: recente || n === cur ? null : debut() };
   }
 
+  /* L'année se dit toujours : « avant le 24 oct. » à côté d'une version de
+   * l'an passé se lirait comme une date de cette année-là. */
   function texteAbsent(x) {
     if (!x || !x.absent) return "";
     if (x.nonGarde) return "Visuel non conservé : il n'était pas enregistré comme fichier.";
     if (x.conserve) return "Aucun visuel déposé sur la V" + x.numero + ".";
-    return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant, true) + ")" : "")
+    return "Visuel non conservé" + (x.avant ? " (avant le " + O.joli(x.avant, "toujours") + ")" : "")
       + " : La Barre ne gardait alors que le dernier visuel d'une pièce.";
   }
 

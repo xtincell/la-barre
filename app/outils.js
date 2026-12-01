@@ -110,7 +110,7 @@ window.O = (function () {
 
   /* « 1er déc. », « 24 oct. ». `annee` : l'année s'ajoute quand elle n'est
    * pas celle d'aujourd'hui (« 24 oct. 2025 ») — pour l'historique d'une
-   * pièce, qui peut remonter loin.
+   * pièce, qui peut remonter loin ; « toujours », même quand elle l'est.
    * Le jour, le mois et l'année ne se séparent pas en fin de ligne. */
   function joli(d, annee) {
     if (!d) return "—";
@@ -118,7 +118,7 @@ window.O = (function () {
     if (isNaN(x)) return String(d);
     var j = x.getDate();
     return (j === 1 ? "1er" : j) + "\u00a0" + MOIS[x.getMonth()]
-      + (annee && x.getFullYear() !== auj().getFullYear() ? "\u00a0" + x.getFullYear() : "");
+      + (annee === "toujours" || (annee && x.getFullYear() !== auj().getFullYear()) ? "\u00a0" + x.getFullYear() : "");
   }
 
   function jolieHeure(d) {

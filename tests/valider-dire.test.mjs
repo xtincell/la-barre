@@ -35,6 +35,7 @@ test('O.joli écrit « 1er », garde le jour et le mois ensemble, et l’année 
   assert.equal(O.joli('2025-10-24T10:00:00'), '24\u00a0oct.', 'sans la demander, pas d’année');
   assert.equal(O.joli('2025-10-24T10:00:00', true), '24\u00a0oct.\u00a02025');
   assert.equal(O.joli(new Date(), true).split('\u00a0').length, 2, 'l’année en cours ne s’écrit pas');
+  assert.equal(O.joli('2026-10-24T10:00:00', 'toujours'), '24\u00a0oct.\u00a02026');
   assert.equal(O.joli(null), '—');
 });
 

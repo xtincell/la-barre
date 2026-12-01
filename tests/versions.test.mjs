@@ -112,9 +112,11 @@ test('une version écrite avant ce module retrouve son visuel, ou dit qu’il n�
   const absent = V.visuelDe(l, 1);
   assert.equal(absent.absent, true);
   assert.equal(V.texteAbsent(absent), "Visuel non conservé : La Barre ne gardait alors que le dernier visuel d'une pièce.");
-  /* La date dite est celle où la base a commencé à garder chaque visuel. */
+  /* La date dite est celle où la base a commencé à garder chaque visuel, avec
+   * son année, même quand c'est celle d'aujourd'hui : à côté d'une version
+   * de l'an passé, « avant le 27 nov. » se lirait comme une date de l'an passé. */
   V.deposer(p, l, { vignette: 'assets/review/livrables/L-v3.jpg' }, { quand: '2026-11-27T09:00:00.000Z' });
-  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le 27\u00a0nov.) : La Barre ne gardait alors que le dernier visuel d'une pièce.");
+  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le 27\u00a0nov.\u00a02026) : La Barre ne gardait alors que le dernier visuel d'une pièce.");
   assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/vignettes/v2.jpg', 'la V2 a gardé le sien au dépôt de la V3');
   /* Une version qui n'avait pas de visuel le dit, sans parler de conservation. */
   const sans = await installation([], { version: 1 });
