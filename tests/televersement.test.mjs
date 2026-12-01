@@ -4,7 +4,7 @@
 // La donnée base64 d'avant reste reçue.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, copyFile, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, readFile, readdir, rm, stat, writeFile, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -15,11 +15,20 @@ import { createHash } from 'node:crypto';
 
 const PLAFOND_MO = 21;
 let root, child, origin, port;
+/* Les restes d'un serveur arrêté en pleine réception, posés avant le démarrage. */
+const RESTES = 'assets/review/livrables';
+const VIEUX = '.L-1-f-vieux.mov.reception-0b6c2f1e-3d4a-4f5b-8c6d-7e8f9a0b1c2d';
+const RECENT = '.L-1-f-recent.mov.reception-1c7d3f2e-4e5b-4a6c-9d7e-8f9a0b1c2d3e';
+const AUTRE = '.cache-de-quelqu-un';
 
 before(async () => {
   root = await mkdtemp(join(tmpdir(), 'la-barre-televersement-'));
   await mkdir(join(root, 'assets', 'review'), { recursive: true });
   await copyFile(new URL('../servir.mjs', import.meta.url), join(root, 'servir.mjs'));
+  await mkdir(join(root, RESTES), { recursive: true });
+  for (const nom of [VIEUX, RECENT, AUTRE]) await writeFile(join(root, RESTES, nom), 'à moitié reçu');
+  const ilYaDeuxHeures = new Date(Date.now() - 2 * 3600 * 1000);
+  for (const nom of [VIEUX, AUTRE]) await utimes(join(root, RESTES, nom), ilYaDeuxHeures, ilYaDeuxHeures);
   const reservation = createServer();
   reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
   port = reservation.address().port;
@@ -60,6 +69,13 @@ async function provisoires() {
   const dossier = join(root, 'assets', 'review', 'originaux');
   try { return (await readdir(dossier)).filter(n => n.includes('.reception-')); } catch { return []; }
 }
+
+test('au démarrage, le reste d’une réception plus vieux que le délai de réception est retiré, et rien d’autre', async () => {
+  const restes = async () => (await readdir(join(root, RESTES))).sort();
+  for (let i = 0; i < 40 && (await restes()).includes(VIEUX); i++) await new Promise(r => setTimeout(r, 25));
+  assert.deepEqual(await restes(), [AUTRE, RECENT].sort(), 'une réception récente peut encore se compléter ; un autre fichier n’est pas touché');
+  for (const nom of [RECENT, AUTRE]) await rm(join(root, RESTES, nom));
+});
 
 test('un original de 20 Mo monte en binaire, tel quel, et se relit par plages', async () => {
   const film = octets(20 * Mo);

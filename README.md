@@ -685,6 +685,16 @@ fichier » prend plusieurs fichiers à la fois : ils passent par l'appariement
 du dossier de rendus. Les anciennes vignettes, y compris celles restées en
 base64, se lisent comme avant.
 
+**Rétention des médias.** Rien n'est retiré automatiquement de
+`assets/review/`. Un visuel remplacé reste : une version plus ancienne le
+montre encore, et le retirer ferait perdre ce qui a été regardé et jugé. Un
+fichier qui n'est plus nommé par aucune pièce (le visuel remplacé d'une
+version pas encore jugée, le rendu HD d'un dépôt abandonné) reste aussi. Seuls
+les fichiers provisoires d'une réception interrompue par un arrêt du serveur
+(`.<nom>.reception-<uuid>`) sont retirés, au démarrage, une fois passé le délai
+de réception d'une heure. Avec des originaux de 200 Mo, le volume grossit :
+sa taille se surveille, et une purge se fait à la main, après sauvegarde.
+
 **Export et import.** Le bouton de sauvegarde, en bas de la barre latérale, et
 « Exporter la base » (Ressources → Paramètres) téléchargent la base en JSON
 (`la-barre_<date>_<heure>.json`). Ils fonctionnent dans tous les modes.

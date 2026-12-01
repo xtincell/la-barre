@@ -636,6 +636,28 @@ async function recevoirMedia(requete, reponse, chemin, cible) {
   }
 }
 
+// Un arrêt du serveur en pleine réception laisse le fichier provisoire
+// (« .<nom>.reception-<uuid> ») à côté de sa cible. Au démarrage, ceux qui
+// sont plus vieux que le délai de réception (DELAI_RECEPTION) sont retirés :
+// aucune réception ne peut plus les compléter. Rien d'autre n'est retiré :
+// un original remplacé ou orphelin reste où il est (README, « Les médias »).
+const PROVISOIRE = /^\..+\.reception-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+async function balayerReceptions(dossier, avant) {
+  let entrees;
+  try { entrees = await readdir(dossier, { withFileTypes: true }); }
+  catch { return 0; }
+  let retires = 0;
+  for (const e of entrees) {
+    const chemin = join(dossier, e.name);
+    if (e.isDirectory()) { retires += await balayerReceptions(chemin, avant); continue; }
+    if (!e.isFile() || !PROVISOIRE.test(e.name)) continue;
+    try {
+      if ((await stat(chemin)).mtimeMs < avant) { await unlink(chemin); retires++; }
+    } catch { /* déjà retiré */ }
+  }
+  return retires;
+}
+
 function lireCorps(requete) {
   return new Promise((resoudre, rejeter) => {
     const bouts = [];
@@ -944,4 +966,5 @@ const serveur = createServer({ requestTimeout: DELAI_RECEPTION }, async (requete
  * images Docker font pour être jointes à travers leur port publié. */
 serveur.listen(PORT, process.env.HOST || "127.0.0.1", () => {
   console.log(`Processus Matanga — http://localhost:${PORT}`);
+  balayerReceptions(join(RACINE, "assets", "review"), Date.now() - DELAI_RECEPTION).catch(() => {});
 });
