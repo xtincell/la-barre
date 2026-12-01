@@ -175,3 +175,23 @@ test('aucun effet au chargement', async () => {
   assert.deepEqual(appels, []);
   assert.equal(sandbox.LIEN_REVUE.DUREE_JOURS, 30);
 });
+
+test('le retour reçu par le lien : son canal, l’accord du client, et son auteur sans fiche', async () => {
+  const { s } = await installation();
+  await s.charger('feedback');
+  const F = s.ctx.FEEDBACK;
+  assert.deepEqual([F.CANAUX.lien.nom, F.CANAUX.lien.releve], ['Par le lien client', true], 'il se relève, il ne se saisit pas');
+  assert.equal(F.ISSUES.accord.nom, 'Accord du client');
+  const commun = { projet: 'P', niveau: 'declinaison', portee: 'declinaison', cibles: ['L'], marches: [], pistes: [], canal: 'lien', quand: '2026-11-26' };
+  s.ctx.DEPOT.tout().feedbacks = [
+    { ...commun, id: 'FB-1', issue: 'accord', auteur: null, auteurLibre: 'Awa Ndiaye', texte: 'Le client valide la V1.' },
+    { ...commun, id: 'FB-2', issue: 'ouvert', auteur: null, auteurLibre: ' Awa Ndiaye ', texte: 'Le logo plus grand' },
+    { ...commun, id: 'FB-3', issue: 'ouvert', auteur: null, texte: 'Sans nom' },
+  ];
+  assert.deepEqual(['FB-1', 'FB-2', 'FB-3'].map(id => F.cleAuteur(s.ctx.DEPOT.trouve('feedbacks', id))),
+    ['libre:Awa Ndiaye', 'libre:Awa Ndiaye', 'inconnu']);
+  assert.equal(F.nomAuteur('libre:Awa Ndiaye'), 'Awa Ndiaye');
+  const auteurs = copie(F.parAuteur().map(a => [a.nom, a.n, a.ouverts]));
+  assert.deepEqual(auteurs.sort(), [['Awa Ndiaye', 1, 1], ['auteur non nommé', 1, 1]], 'un accord ne se compte pas parmi les retours qui bousculent');
+  assert.deepEqual(copie(F.ouverts('P').map(f => f.id)), ['FB-2', 'FB-3']);
+});

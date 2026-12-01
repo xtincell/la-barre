@@ -371,14 +371,15 @@ const CHAMPS_DECISION = ["id", "projet", "objet", "type", "verdict", "motif", "q
 const CHAMPS_DECISION_SI_PRESENTS = ["campagne", "marque", "version", "portee", "remplace", "ecart", "empreinte",
   "revisionSource", "cree_le"];
 
-function jetonRadarValide(entete) {
+function bearerValide(entete, jeton) {
   const m = /^Bearer (\S+)$/.exec(String(entete || ""));
   if (!m) return false;
   // Deux empreintes de même longueur : la comparaison ne dit rien de la taille.
   const recu = createHash("sha256").update(m[1]).digest();
-  const attendu = createHash("sha256").update(JETON_RADAR).digest();
+  const attendu = createHash("sha256").update(jeton).digest();
   return timingSafeEqual(recu, attendu);
 }
+const jetonRadarValide = (entete) => bearerValide(entete, JETON_RADAR);
 
 function canonique(v) {
   if (Array.isArray(v)) return "[" + v.map(canonique).join(",") + "]";
@@ -465,6 +466,239 @@ async function servirDecisionsRadar(requete, reponse) {
     .end(tete ? undefined : corps);
 }
 
+// ————— La réponse du client, par son lien de revue —————
+//
+// Le client regarde une pièce sur la page publique que La Fusée sert pour le
+// lien (app/revue-client.js), et répond « Je valide » ou « Je demande une
+// modification », avec ses points posés sur l'image. La Fusée relaie la
+// réponse ici, en Bearer BARRE_REVUE_TOKEN comparé en temps constant. Comme
+// la route de Radar, elle reste fermée (503) sans jeton d'au moins 32
+// caractères : elle n'est jamais ouverte par défaut.
+//
+// Le lien est un droit (app/lien-revue.js, l.liensRevue) : il doit exister
+// une fois et une seule dans la base, n'être ni révoqué (410) ni expiré
+// (410). Sous exclusivement(), comme un PUT, la réponse s'écrit dans la base
+// de référence, sans nouvelle collection à la racine :
+//
+//   feedbacks       un retour daté, canal « lien », signé du nom du client ;
+//                   « Je valide » est un accord (issue « accord »), sans
+//                   décision lue par Radar ; une demande est un retour ouvert
+//   l.annotations   un point par remarque posée (source « lien »)
+//   l.reponsesClient  la réponse elle-même, sur la version vue par le client
+//   attentes        celles du lien se ferment
+//   journal         une ligne
+//
+// `enregistre_le` change : un poste qui écrit ensuite avec une version lue
+// avant reçoit 409, et rapproche (app/reconciliation.js). Les réponses vivent
+// sur la pièce, pas dans l.versions : ces entrées n'ont pas d'identifiant, et
+// une réponse écrite dans une version tomberait en conflit avec une décision
+// prise au même moment sur le poste. Un `reponseId` déjà reçu est rendu tel
+// quel (dejaRecu) : un relais qui rejoue n'écrit pas deux fois.
+const JETON_REVUE = process.env.BARRE_REVUE_TOKEN || "";
+const JETON_REVUE_MIN = 32;
+const CORPS_REVUE_MAX = 64 * 1024;
+const DECISIONS_CLIENT = { valide: "valide la pièce", modifs: "demande une modification" };
+
+const nombreEntre = (v, min, max) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+const auDixieme = (v) => Math.round(v * 10) / 10;
+
+function lireReponseClient(v) {
+  const faute = (quoi) => ({ faute: quoi });
+  if (!v || typeof v !== "object" || Array.isArray(v)) return faute("un objet est attendu");
+  if (typeof v.jeton !== "string" || !/^[a-f0-9]{24}$/.test(v.jeton)) return faute("le jeton du lien est illisible");
+  if (typeof v.reponseId !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(v.reponseId)) return faute("l'identifiant de la réponse est illisible");
+  if (!Object.prototype.hasOwnProperty.call(DECISIONS_CLIENT, v.decision)) return faute("la décision est « valide » ou « modifs »");
+  const nom = typeof v.nom === "string" ? v.nom.trim() : "";
+  if (!nom || nom.length > 80) return faute("le nom du client tient en 1 à 80 caractères");
+  const texte = v.texte === undefined || v.texte === null ? "" : v.texte;
+  if (typeof texte !== "string" || texte.length > 2000) return faute("le message tient en 2000 caractères au plus");
+  const brut = v.points === undefined || v.points === null ? [] : v.points;
+  if (!Array.isArray(brut) || brut.length > 30) return faute("30 points au plus");
+  const points = [];
+  for (const p of brut) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) return faute("un point est illisible");
+    const t = typeof p.texte === "string" ? p.texte.trim() : "";
+    if (!t || t.length > 2000) return faute("chaque point dit ce qui ne va pas, en 2000 caractères au plus");
+    const situe = (p.x !== undefined && p.x !== null) || (p.y !== undefined && p.y !== null);
+    const instant = p.instant === undefined || p.instant === null ? null : p.instant;
+    if (situe && !(nombreEntre(p.x, 0, 100) && nombreEntre(p.y, 0, 100))) return faute("un point est hors du visuel");
+    if (instant !== null && !nombreEntre(instant, 0, 86400)) return faute("l'instant d'un point est illisible");
+    if (!situe && instant === null) return faute("un point a une position ou un instant");
+    const page = p.page === undefined || p.page === null ? 1 : p.page;
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1000) return faute("la page d'un point est illisible");
+    points.push({ x: situe ? auDixieme(p.x) : null, y: situe ? auDixieme(p.y) : null,
+      instant: instant === null ? null : auDixieme(instant), page, texte: t });
+  }
+  if (v.decision === "modifs" && !texte.trim() && !points.length) return faute("une demande de modification dit ce qui ne va pas");
+  const version = v.version === undefined || v.version === null ? null : v.version;
+  if (version !== null && (!Number.isSafeInteger(version) || version < 1)) return faute("la version est illisible");
+  return { jeton: v.jeton, reponseId: v.reponseId, decision: v.decision, nom, texte: texte.trim(), points, version };
+}
+
+// Où vit le lien : une pièce d'un projet. Rend chaque occurrence du jeton.
+function droitsRevue(base, jeton) {
+  const out = [];
+  for (const p of listeDe(base, "projets")) {
+    if (!objetLisible(p)) continue;
+    for (const l of listeDe(p, "livrables")) {
+      if (!objetLisible(l)) continue;
+      for (const x of listeDe(l, "liensRevue")) if (x && typeof x === "object" && x.jeton === jeton) out.push({ p, l, x });
+    }
+  }
+  return out;
+}
+
+// La version en cours d'une pièce, comme VERSIONS.numero (versions-livrable.js).
+function versionPiece(l) {
+  let n = Number(l.version) || 1;
+  for (const v of listeDe(l, "versions")) {
+    const k = Number(v && (v.n || v.numero));
+    if (Number.isSafeInteger(k) && k > 0 && v.close_le && k + 1 > n) n = k + 1;
+  }
+  return n;
+}
+
+function identifiantLibre(prefixe, pris) {
+  for (;;) {
+    const id = prefixe + "-" + randomUUID().replace(/-/g, "").slice(0, 10);
+    if (!pris.has(id)) { pris.add(id); return id; }
+  }
+}
+
+function lireCorpsLimite(requete, max) {
+  return new Promise((resoudre, rejeter) => {
+    const bouts = [];
+    let taille = 0, fini = false;
+    requete.on("data", (b) => {
+      if (fini) return;
+      taille += b.length;
+      if (taille > max) { fini = true; requete.resume(); rejeter(Object.assign(new Error("trop gros"), { code: "TROP_LOURD" })); return; }
+      bouts.push(b);
+    });
+    requete.on("end", () => { if (!fini) { fini = true; resoudre(Buffer.concat(bouts).toString("utf8")); } });
+    requete.on("error", (e) => { if (!fini) { fini = true; rejeter(e); } });
+  });
+}
+
+// Ce que la réponse ajoute à la base, déjà relue et vérifiée.
+function inscrireReponseClient(base, droit, r) {
+  const { p, l, x } = droit;
+  const recu_le = new Date().toISOString();
+  const versionLien = Number(x.version) || 1;
+  const versionDepassee = versionPiece(l) !== versionLien;
+  const titre = typeof l.nom === "string" && l.nom ? l.nom : l.id;
+  const reprise = listeDe(l, "versions").some((v) => v && v.verdict === "approuve" && v.juge_le
+    && Date.parse(v.juge_le) < Date.parse(recu_le));
+
+  const pris = new Set();
+  for (const a of listeDe(l, "annotations")) if (objetLisible(a)) pris.add(a.id);
+  for (const f of listeDe(base, "feedbacks")) if (objetLisible(f)) pris.add(f.id);
+  for (const y of listeDe(l, "reponsesClient")) if (objetLisible(y)) pris.add(y.id);
+
+  const annotations = r.points.map((pt) => {
+    const a = { id: identifiantLibre("AN", pris), x: pt.x, y: pt.y, texte: pt.texte, auteur: null,
+      instant: pt.instant, quand: recu_le, statut: "aTraiter", version: versionLien, reprise,
+      auteurLibre: r.nom, source: "lien", reponseId: r.reponseId };
+    if (pt.page > 1) a.page = pt.page;
+    return a;
+  });
+  const resume = r.decision === "valide" ? "Le client valide la V" + versionLien + "."
+    : annotations.map((a, i) => (i + 1) + ". " + a.texte).join("\n");
+  const retour = { projet: p.id, niveau: "declinaison", portee: "declinaison", cibles: [l.id], marches: [], pistes: [],
+    issue: r.decision === "valide" ? "accord" : "ouvert",
+    id: identifiantLibre("FB", pris), texte: r.texte || resume, auteur: null, auteurLibre: r.nom, canal: "lien",
+    quand: recu_le.slice(0, 10), enregistre_le: recu_le, cree_le: recu_le, par: "lien",
+    version: versionLien, lienRevue: x.jeton, decisionClient: r.decision, reponseId: r.reponseId };
+  const reponseClient = { id: identifiantLibre("RC", pris), reponseId: r.reponseId, lienRevue: x.jeton,
+    version: versionLien, decision: r.decision, texte: r.texte, auteurLibre: r.nom, recu_le,
+    feedback: retour.id, annotations: annotations.map((a) => a.id), versionDepassee };
+
+  if (!Array.isArray(l.annotations)) l.annotations = [];
+  l.annotations.push(...annotations);
+  if (!Array.isArray(l.reponsesClient)) l.reponsesClient = [];
+  l.reponsesClient.push(reponseClient);
+  if (!Array.isArray(base.feedbacks)) base.feedbacks = [];
+  base.feedbacks.push(retour);
+  let closes = 0;
+  for (const a of listeDe(base, "attentes")) {
+    if (a && typeof a === "object" && a.lienRevue === x.jeton && !a.resolu_le) { a.resolu_le = recu_le; a.resolu_par = "lien"; closes++; }
+  }
+  if (!Array.isArray(base.journal)) base.journal = [];
+  base.journal.push({ quand: recu_le, qui: "client", action: "réponse du client", type: "livrables", id: p.id,
+    detail: (titre + " V" + versionLien + " — " + r.nom + " " + DECISIONS_CLIENT[r.decision]).slice(0, 120) });
+  base.enregistre_le = recu_le;
+  return { recu_le, versionDepassee, closes };
+}
+
+async function recevoirReponseClient(requete, reponse) {
+  const refus = (statut, code, quoi, entetes = {}) => {
+    reponse.writeHead(statut, { "Content-Type": "application/json", "Cache-Control": "no-store", ...entetes })
+      .end(JSON.stringify({ ok: false, code, quoi }));
+  };
+  if (requete.method !== "POST") {
+    refus(405, "ECRITURE_SEULE", "Cette route reçoit une réponse ; elle ne se lit pas.", { Allow: "POST" }); return;
+  }
+  if (JETON_REVUE.length < JETON_REVUE_MIN) {
+    refus(503, "ROUTE_FERMEE", "Aucun jeton machine d'au moins " + JETON_REVUE_MIN + " caractères n'est configuré (BARRE_REVUE_TOKEN) : la route reste fermée.");
+    return;
+  }
+  if (!bearerValide(requete.headers.authorization, JETON_REVUE)) {
+    refus(401, "JETON_REFUSE", "Jeton machine absent ou refusé.", { "WWW-Authenticate": 'Bearer realm="la-barre-revue"' });
+    return;
+  }
+  let lu;
+  try { lu = lireReponseClient(JSON.parse(await lireCorpsLimite(requete, CORPS_REVUE_MAX))); }
+  catch (e) {
+    if (e && e.code === "TROP_LOURD") { refus(413, "TROP_LOURD", "La réponse dépasse " + CORPS_REVUE_MAX / 1024 + " Ko : rien n'a été écrit."); return; }
+    lu = { faute: "JSON illisible" };
+  }
+  if (lu.faute) { refus(400, "REPONSE_ILLISIBLE", "La réponse n'a pas été écrite : " + lu.faute + "."); return; }
+
+  let cible;
+  try {
+    const manifeste = JSON.parse(await readFile(join(RACINE, "depots", "manifeste.json"), "utf8"));
+    const reference = manifeste && manifeste.reference;
+    if (typeof reference !== "string" || reference.includes("..") || !/^[a-zA-Z0-9._-]+\.json$/.test(reference)) throw new Error("référence illisible");
+    cible = join(RACINE, "depots", reference);
+  } catch {
+    refus(503, "BASE_INDISPONIBLE", "La base de référence n'a pas pu être lue ; rien n'a été écrit."); return;
+  }
+
+  await exclusivement(cible, async () => {
+    let texte, base, avant;
+    try {
+      texte = await readFile(cible, "utf8");
+      base = JSON.parse(texte); avant = JSON.parse(texte);
+      if (!base || typeof base !== "object" || Array.isArray(base)) throw new Error("objet attendu");
+    } catch {
+      refus(503, "BASE_INDISPONIBLE", "La base de référence n'a pas pu être lue ; rien n'a été écrit."); return;
+    }
+    const droits = droitsRevue(base, lu.jeton);
+    if (!droits.length) { refus(404, "LIEN_INCONNU", "Ce lien de revue n'existe pas dans la base."); return; }
+    if (droits.length > 1) { refus(409, "LIEN_AMBIGU", "Ce lien de revue est écrit sur plusieurs pièces : rien n'a été écrit."); return; }
+    const { l, x } = droits[0];
+    if (x.revoque_le) { refus(410, "LIEN_REVOQUE", "Ce lien de revue a été révoqué par l'agence."); return; }
+    const fin = Date.parse(x.expire_le);
+    if (!Number.isFinite(fin) || fin <= Date.now()) { refus(410, "LIEN_EXPIRE", "Ce lien de revue a expiré."); return; }
+    const deja = listeDe(l, "reponsesClient").find((y) => y && y.reponseId === lu.reponseId);
+    if (deja) {
+      json(reponse, 200, { ok: true, dejaRecu: true, recu_le: deja.recu_le || null, versionDepassee: !!deja.versionDepassee });
+      return;
+    }
+    const ecrit = inscrireReponseClient(base, droits[0], lu);
+    // La garde des identifiants, comme pour un PUT : ce que la réponse
+    // ajoute ne doit faire porter aucun identifiant à deux objets.
+    const conflit = identifiantsEnConflit(avant, base);
+    if (conflit) {
+      refus(409, conflit.code, "La base n'a pas été remplacée : " + conflit.quoi + " (" + conflit.identifiants.join(", ") + ")."); return;
+    }
+    const contenu = Buffer.from(JSON.stringify(base, null, 1), "utf8");
+    await remplacer(cible, contenu);
+    json(reponse, 200, { ok: true, recu_le: ecrit.recu_le, versionDepassee: ecrit.versionDepassee,
+      attentesCloses: ecrit.closes, revision: revision(contenu) });
+  });
+}
+
 function depotAutorise(chemin) {
   // L'application peut être servie depuis un sous-dossier (/la-barre/…) :
   // on exige un segment « depots » quelque part, pas un préfixe.
@@ -473,8 +707,10 @@ function depotAutorise(chemin) {
   return !!m;
 }
 
+// Les éditions publiées par La Fusée : un document partagé, ou la page de
+// revue d'une pièce pour le client (lien-revue.js), une par jeton.
 function publicationAutorisee(chemin) {
-  return /^\/assets\/review\/partage\/[a-f0-9]{24}\.json$/.test(chemin);
+  return /^\/assets\/review\/(?:partage|revue)\/[a-f0-9]{24}\.json$/.test(chemin);
 }
 
 // Les vignettes vivent à côté des packshots, pas dans le dépôt.
@@ -797,6 +1033,8 @@ const serveur = createServer({ requestTimeout: DELAI_RECEPTION }, async (requete
 
     // Les décisions que lit Radar : avant toute autre route, écriture comprise.
     if (chemin === "/radar/decisions") { await servirDecisionsRadar(requete, reponse); return; }
+    // La réponse d'un client par son lien de revue : avant les écritures génériques.
+    if (chemin === "/revue-client/reponse") { await recevoirReponseClient(requete, reponse); return; }
 
     // Le disque de l'agence : lire un fichier, ou l'ouvrir dans son logiciel.
     // Le PDF de la présentation : Chrome, sur cette machine, imprime les

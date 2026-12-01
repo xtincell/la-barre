@@ -545,7 +545,7 @@ window.VUE_CONSTATER = (function () {
   }
 
   function retoursDe(cle) {
-    return FEEDBACK.tous().filter(function (f) { return (f.auteur || "inconnu") === cle; })
+    return FEEDBACK.tous().filter(function (f) { return f.issue !== "accord" && FEEDBACK.cleAuteur(f) === cle; })
       .sort(function (a, b) { return String(b.quand).localeCompare(String(a.quand)); });
   }
 

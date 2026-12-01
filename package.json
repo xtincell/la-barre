@@ -17,7 +17,7 @@
     "test:vitrine": "node --test tests/vitrine.test.mjs",
     "test:recette": "node --test tests/usage-reel.test.mjs tests/recette-captures.test.mjs tests/recette-mesure.test.mjs",
     "test:fichiers": "node --test tests/televersement.test.mjs tests/fichiers.test.mjs",
-    "test:revue": "node --test tests/epingle.test.mjs tests/lien-revue.test.mjs",
+    "test:revue": "node --test tests/epingle.test.mjs tests/lien-revue.test.mjs tests/revue-client.test.mjs",
     "vitrine:base": "node outils/vitrine-base.mjs",
     "vitrine:visuels": "node outils/visuels-demo.mjs",
     "usage:reel": "node outils/usage-reel.mjs",
