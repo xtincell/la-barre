@@ -126,12 +126,16 @@ window.VERSIONS = (function () {
 
   function cle(v) { return v ? source(v) : null; }
 
-  /* Le visuel qu'une entrée a gardé : le sien, ou celui de l'état archivé
-   * par une fermeture (VERSION.ouvrir garde maintenant ses chemins, et
-   * l'archive complète les a toujours eus). */
-  function visuelEntree(e) {
+  /* Le visuel qu'une entrée a gardé : celui que ce module y a écrit, qui fait
+   * foi ; sinon celui de l'état archivé par une fermeture (VERSION.ouvrir
+   * garde maintenant ses chemins, et l'archive complète les a toujours eus).
+   * Cet état n'est qu'une photo de la pièce au moment de la fermeture : il
+   * ne compte pas quand les dates le contredisent (posteApres). */
+  function visuelEntree(e, l) {
     if (!e) return null;
-    return normaliser(e.visuel) || normaliser(e.etat);
+    if (aDit(e)) return normaliser(e.visuel);
+    var v = normaliser(e.etat);
+    return v && l && posteApres(l, nombre(e), v) ? null : v;
   }
 
   /* ————————————————————— Quand une version a couru ————————————————————— */
@@ -198,6 +202,27 @@ window.VERSIONS = (function () {
     return normaliser(estVideo(f.emplacement) ? { review: f.emplacement } : { vignette: f.emplacement });
   }
 
+  /* Le fichier déposé qui porte ce visuel, s'il est au dossier. */
+  function fichierDu(l, v) {
+    if (!v) return null;
+    return ((l && l.fichiers) || []).filter(function (x) {
+      return x && x.emplacement && (x.emplacement === v.vignette || x.emplacement === v.review);
+    }).pop() || null;
+  }
+
+  /* Un visuel posé après la décision de la version n n'est pas le sien :
+   * dans l'ancien flux, le fichier corrigé de la V2 se posait pendant que la
+   * pièce était encore en V1, après « Modifs demandées » et avant
+   * « Soumettre une version ». Il ne s'écrit donc pas sur la V1, et l'état
+   * qu'une fermeture a photographié ensuite ne le lui donne pas. Sans date
+   * sûre (aucun fichier au dossier, aucune date de décision), rien ne le
+   * contredit. */
+  function posteApres(l, n, v) {
+    var d = decisionDe(l, n), b = d ? temps(d.juge_le) : null;
+    var f = b === null ? null : fichierDu(l, v), t = f ? temps(f.quand) : null;
+    return t !== null && t > b;
+  }
+
   /* La version qui a apporté le visuel que la pièce montre, quand on la
    * sait : celle que la date de son fichier désigne, ou la plus ancienne qui
    * l'a gardé. Sinon null : un numéro seul ne désigne rien. */
@@ -205,14 +230,12 @@ window.VERSIONS = (function () {
     var v = vivant(l);
     if (!v) return null;
     var c = cle(v);
-    var f = ((l && l.fichiers) || []).filter(function (x) {
-      return x && x.emplacement && (x.emplacement === l.vignette || x.emplacement === l.review);
-    }).pop();
+    var f = fichierDu(l, v);
     var k = f ? versionDuFichier(l, f) : null;
     if (k !== null) return k;
     var n = null;
     entrees(l).forEach(function (e) {
-      var m = nombre(e), g = visuelEntree(e);
+      var m = nombre(e), g = visuelEntree(e, l);
       if (m && g && cle(g) === c && (n === null || m < n)) n = m;
     });
     return n;
@@ -245,8 +268,11 @@ window.VERSIONS = (function () {
       var v = vivant(l);
       if (v) return v;
     } else {
-      for (var i = es.length - 1; i >= 0; i--) {
-        var g = visuelEntree(es[i]);
+      /* Ce que ce module a écrit passe avant la photo d'une fermeture ; de
+       * chaque sorte, la plus récente d'abord. */
+      var gardes = es.filter(aDit).reverse().concat(es.filter(function (e) { return !aDit(e); }).reverse());
+      for (var i = 0; i < gardes.length; i++) {
+        var g = visuelEntree(gardes[i], l);
         if (g) return g;
       }
       /* Une version écrite par ce module a dit ce qu'elle montrait : rien ne
@@ -322,15 +348,19 @@ window.VERSIONS = (function () {
     return Math.max.apply(null, numeros(l)) + 1;
   }
 
-  /* Avant que le visuel de la pièce change, la version en cours le garde, si
-   * rien ne l'avait encore gardé. Les versions d'avant ne gardent quelque
-   * chose que si les dates le prouvent : à partir de celle qui a apporté le
-   * visuel (la date de son fichier, ou ce qu'une version a gardé), chacune
-   * garde le fichier posé pendant qu'elle courait, ou, sans fichier à elle,
-   * celui qu'elle a reçu (une V4 soumise sur l'image de la V3 montrait
-   * l'image de la V3). Rien ne s'écrit d'après un numéro seul : dans le
-   * doute, la version dira que son visuel n'a pas été conservé. Gardé après coup, le visuel porte sa date, qui ne compte pas
-   * comme le jour où La Barre a commencé à garder chaque visuel (debut). */
+  /* Avant que le visuel de la pièce change, ou que sa version se ferme, la
+   * version en cours le garde, si rien ne l'avait encore gardé, et s'il est
+   * bien le sien : un visuel posé après sa décision est celui de la suivante
+   * (posteApres) ; elle garde alors le fichier posé pendant qu'elle courait,
+   * ou rien. Les versions d'avant ne gardent quelque chose que si les dates
+   * le prouvent : à partir de celle qui a apporté le visuel (la date de son
+   * fichier, ou ce qu'une version a gardé), chacune garde le fichier posé
+   * pendant qu'elle courait, ou, sans fichier à elle, celui qu'elle a reçu
+   * (une V4 soumise sur l'image de la V3 montrait l'image de la V3). Rien ne
+   * s'écrit d'après un numéro seul : dans le doute, la version dira que son
+   * visuel n'a pas été conservé. Gardé après coup, le visuel porte sa date,
+   * qui ne compte pas comme le jour où La Barre a commencé à garder chaque
+   * visuel (debut). */
   function figer(l) {
     var g = aGarder(l);
     if (!g) return [];
@@ -338,8 +368,8 @@ window.VERSIONS = (function () {
     numeros(l).forEach(function (n) {
       if (n > cur) return;
       var es = de(l, n);
-      if (!es.length || es.some(visuelEntree) || es.some(nonGarde)) return;
-      var v = n === cur ? g
+      if (!es.length || es.some(function (e) { return visuelEntree(e, l); }) || es.some(nonGarde)) return;
+      var v = n === cur ? (posteApres(l, n, g) ? fichierDe(l, n) : g)
         : es.some(aDit) || o === null || o > n ? null
         : fichierDe(l, n) || g;
       if (!v) return;

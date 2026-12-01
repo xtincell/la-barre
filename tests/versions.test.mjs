@@ -174,6 +174,77 @@ test('deux fichiers étiquetés V1 : la date dit lequel est celui de la V2, avan
   assert.equal(contredit.V.visuelDe(contredit.l, 1).absent, true);
 });
 
+/* L'ancien flux, pris au moment du déploiement : la V1 a reçu « Modifs
+ * demandées », le fichier corrigé est déjà posé (étiqueté V1, puisque la
+ * pièce est encore en V1), et la V2 n'est pas encore soumise. Le visuel que
+ * la pièce montre est donc celui de la V2 : aucun geste ne l'écrit sur la
+ * V1, qui garde son propre fichier, ou dit que le sien n'a pas été conservé. */
+test('un visuel posé après la décision de la version en cours n’est pas écrit sur elle : soumettre, déposer, « Nouvelle version »', async () => {
+  const versions = [{ n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', motif: 'Logo plus grand', juge_le: '2026-10-02T08:00:00.000Z' }];
+  const F1 = { id: 'F1', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/L-f-v1.jpg', version: 1, quand: '2026-09-30T08:00:00.000Z' };
+  const F2 = { id: 'F2', type: 'asset', nom: 'v2.jpg', emplacement: 'assets/review/livrables/L-f-v2.jpg', version: 1, quand: '2026-10-03T08:00:00.000Z' };
+  const F3 = 'assets/review/livrables/L-f-v3.jpg';
+  const piece = async (fichiers = [F1, F2]) =>
+    installation(copie(versions), { version: 1, vignette: F2.emplacement, fichiers: copie(fichiers) });
+  const vignettes = (V, l, ns) => ns.map(n => V.visuelDe(l, n).vignette || null);
+
+  /* Soumettre une version, puis déposer la V3 et ouvrir la V4 par
+   * « Nouvelle version » : la V1 garde F1 à chaque geste, la V2 garde F2. */
+  const a = await piece();
+  const v2 = a.V.soumettre(a.p, a.l);
+  assert.equal(v2.n, 2);
+  assert.equal(a.l.versions[0].visuel.vignette, F1.emplacement, 'la V1 garde son propre fichier, pas l’image corrigée');
+  assert.deepEqual(vignettes(a.V, a.l, [1, 2]), [F1.emplacement, F2.emplacement]);
+  assert.ok(a.s.ctx.COMPARER.bouton(a.p, a.l, 1, 2), '« Comparer » est offert entre la V1 et la V2');
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await a.s.charger(nom);
+  await a.s.charger('vue-asset', ['revue']);
+  const el = a.s.ctx.O.el;
+  a.s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
+  a.s.ctx.VUE_LIVRABLE = { validationEnCours: () => null, valideeAilleurs: () => false, decider: () => el('div'), controles: () => el('div') };
+  const revue = a.s.interne['vue-asset'].revue(a.p, a.l, a.s.ctx.REMISE.versionCourante(a.l), (c, n) => '#' + c + (n || ''), () => {});
+  const avant = texte(parcourir(revue, n => /rvp-avant/.test(n.className || ''))[0]);
+  assert.doesNotMatch(avant, /Même visuel/, 'un nouveau fichier a bien été déposé pour la V2');
+  assert.match(avant, /Comparer avec la V1/);
+  a.l.versions[1].verdict = 'retour';
+  a.l.versions[1].juge_le = '2026-10-06T08:00:00.000Z';
+  a.V.deposer(a.p, a.l, { vignette: F3 });
+  a.s.ctx.VERSION.ouvrir(a.l, 'client', 'Le prix change', null);
+  assert.equal(a.l.version, 4);
+  assert.deepEqual(vignettes(a.V, a.l, [1, 2, 3, 4]), [F1.emplacement, F2.emplacement, F3, F3]);
+
+  /* « Nouvelle version » depuis la V1 : la photo archivée par la fermeture
+   * montre F2, mais la V1 reste F1, et la V2 ouverte montre F2. */
+  const b = await piece();
+  b.s.ctx.VERSION.ouvrir(b.l, 'client', 'Le logo plus grand', null);
+  assert.equal(b.l.versions[1].etat.vignette, F2.emplacement, 'la fermeture photographie la pièce telle qu’elle est');
+  assert.deepEqual(vignettes(b.V, b.l, [1, 2]), [F1.emplacement, F2.emplacement]);
+  assert.ok(b.s.ctx.COMPARER.bouton(b.p, b.l, 1, 2));
+
+  /* « Déposer comme V2 » un troisième fichier : la V1 garde F1, la V2 montre F3. */
+  const c = await piece();
+  c.V.deposer(c.p, c.l, { vignette: F3 });
+  assert.deepEqual(vignettes(c.V, c.l, [1, 2]), [F1.emplacement, F3]);
+
+  /* Sans fichier à elle, la V1 ne reçoit rien : « Visuel non conservé »,
+   * plutôt que l'image corrigée ; par chacun des trois gestes. */
+  for (const geste of [x => x.V.soumettre(x.p, x.l), x => x.V.deposer(x.p, x.l, { vignette: F3 }),
+    x => x.s.ctx.VERSION.ouvrir(x.l, 'client', 'Motif', null)]) {
+    const d = await piece([F2]);
+    geste(d);
+    assert.equal(d.l.versions[0].visuel, undefined, 'rien n’est écrit sur la V1');
+    const v1 = d.V.visuelDe(d.l, 1);
+    assert.equal(v1.absent, true);
+    assert.match(d.V.texteAbsent(v1), /^Visuel non conservé/);
+  }
+  /* L'avis du dépôt ne dit pas alors que la V1 « garde son visuel ». */
+  const e = await piece([F2]);
+  const nav = navigateur(e.s);
+  e.s.ctx.IMAGE.accueillir(e.l, { name: 'kv-v2.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  cliquer(bouton(e.s.dernier(), 'Déposer comme V2'));
+  await attendre();
+  assert.equal(nav.faits.pop(), '« kv-v2.jpg » devient la V2 de Livrable L.');
+});
+
 test('une version dont le visuel était resté en base64 dit qu’il n’a pas été conservé, pas qu’elle n’en avait aucun', async () => {
   const { p, l, V } = await installation([], { version: 1, vignette: 'data:image/jpeg;base64,AAAA' });
   const e = V.soumettre(p, l);
@@ -498,7 +569,9 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 });
   assert.match(s.refus.pop(), /« spot\.mp4 » pèse 27 Mo/);
-  /* La version suivante nomme la pièce de la même façon. */
+  /* La version suivante nomme la pièce de la même façon. L'affiche posée
+   * plus haut l'a été avant la soumission de la V1 : c'est son visuel. */
+  l.fichiers[0].quand = '2026-11-02T08:00:00.000Z';
   l.versions = [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }];
   s.ctx.IMAGE.importer(l, () => {});
   nav.choisir({ name: 'affiche-v2.jpg', type: 'image/jpeg', size: 2048 });

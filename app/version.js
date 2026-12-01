@@ -33,6 +33,12 @@ window.VERSION = (function () {
   function ouvrir(o, origine, motif, par, options) {
     if (!o.versions) o.versions = [];
     var n = num(o);
+    /* Une pièce : la version qui se ferme garde d'abord le visuel qui est
+     * vraiment le sien, d'après les dates (VERSIONS.figer). L'état archivé
+     * ci-dessous n'est qu'une photo de la pièce : une image posée après la
+     * décision, pour la version suivante, y figure aussi, et VERSIONS ne la
+     * lui attribue pas. */
+    if (window.VERSIONS && VERSIONS.projetDe(o)) VERSIONS.figer(o);
     o.versions.push({
       n: n, close_le: new Date().toISOString(),
       origine: origine, motif: motif, par: par || MAISON.titulaire,

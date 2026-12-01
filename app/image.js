@@ -346,8 +346,10 @@ window.IMAGE = (function () {
       if (visuel) {
         var v = estVideo(chemin) ? { review: chemin } : { vignette: chemin };
         if (geste === "nouvelle" && projet) {
-          gardait = !VERSIONS.visuelDe(l, numero).absent;
+          /* Ce que la version d'avant garde se lit après le dépôt : une image
+           * posée après sa décision n'était pas la sienne. */
           nouvelle = VERSIONS.deposer(projet, l, v);
+          gardait = !VERSIONS.visuelDe(l, numero).absent;
         }
         else if (window.VERSIONS) VERSIONS.poserVisuel(l, v);
         else if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
