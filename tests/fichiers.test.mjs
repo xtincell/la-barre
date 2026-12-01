@@ -402,3 +402,47 @@ test('là où rien ne part, un lot de fichiers à déposer est refusé d’embl�
     + 'La démonstration n\'enregistre aucun fichier : ses visuels sont fictifs et rien ne part au serveur.');
   assert.equal(nav.envois.length, 0);
 });
+
+test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la carte, deux fichiers pour la même pièce, une trace juste', async () => {
+  const { s, p, l, IMAGE } = await installation([
+    livrable('L', { nom: 'KV master commun Orvelle', version: 1, versions: [] }),
+    livrable('G', { nom: 'KV GH Orvelle', version: 1, versions: [] })]);
+  const g = p.livrables[1];
+  const nav = navigateur(s);
+  s.ctx.KV = { ...s.ctx.KV, titre: x => x.id === 'L' ? 'Key visual master · Orvelle' : x.nom };
+  const bannieres = [], traces = [];
+  s.ctx.UI = { banniere: (ton, texte) => { bannieres.push({ ton, texte }); return s.ctx.document.createElement('div'); } };
+  s.ctx.DEPOT.tracer = (...a) => traces.push(a);
+  await s.charger('vue-livraison');
+  IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'kv-gh-variante-A.jpg', type: 'image/jpeg', size: Mo }, { name: 'kv-gh-variante-B.jpg', type: 'image/jpeg', size: Mo },
+    { name: 'note-de-prod.docx', size: 2048 });
+  const panneau = s.dernier();
+  const tous = (n, f, o = []) => { if (f(n)) o.push(n); for (const e of n.childNodes || []) tous(e, f, o); return o; };
+  const lignes = tous(panneau, n => /^arb-l /.test(n.className));
+  assert.deepEqual(lignes.map(n => n.className), ['arb-l sur', 'arb-l hesite', 'arb-l reste'], 'ce qui reste sur la pièce n’est pas une erreur');
+  assert.deepEqual(lignes.map(n => tous(n, e => e.className === 'arb-e')[0].textContent), [
+    'appariement sûr',
+    'même pièce que « kv-gh-variante-A.jpg » : le dernier de la liste en devient le visuel, l\'autre reste dans ses fichiers',
+    'ne ressemble à aucune autre pièce : reste sur « Key visual master · Orvelle »']);
+  assert.deepEqual(bannieres.at(-1), { ton: '', texte: '1 fichier trouve sa case, 1 va sur une pièce qu\'un autre fichier du lot vise aussi, '
+    + '1 ne ressemble à aucune autre pièce et reste sur « Key visual master · Orvelle ».  Rien n\'est posé tant que vous n\'avez pas validé : '
+    + 'un artwork rangé sous le mauvais SKU s\'imprime.' });
+  const options = tous(lignes[2], n => n.tagName === 'OPTION').map(n => n.textContent);
+  assert.ok(options.includes('Key visual master · Orvelle'), 'la liste nomme la pièce comme la carte et la bannière');
+  cliquer(bouton(panneau, 'Poser ce qui est apparié'));
+  for (let i = 0; i < 20 && !nav.faits.length; i++) await attendre();
+  assert.deepEqual(traces.at(-1), ['fichier', 'livraison', 'P', '3 fichiers posés depuis la pièce « Key visual master · Orvelle »']);
+  assert.equal(nav.faits.pop(), '3 fichiers sont au dossier. « kv-gh-variante-B.jpg » devient le visuel de KV GH Orvelle ; '
+    + '« kv-gh-variante-A.jpg » reste parmi ses fichiers.');
+  assert.deepEqual(copie(g.fichiers.map(f => f.nom)), ['kv-gh-variante-A.jpg', 'kv-gh-variante-B.jpg'], 'rien n’est perdu');
+  /* Depuis la planche, sans pièce d'origine : ce qui ne correspond à rien reste dehors, en rouge, et les accords suivent. */
+  const planche = await installation([livrable('M', { nom: 'Affiche GH' }), livrable('N', { nom: 'Affiche CI' })]);
+  const bannieres2 = [], traces2 = [];
+  planche.s.ctx.UI = { banniere: (ton, texte) => { bannieres2.push({ ton, texte }); return planche.s.ctx.document.createElement('div'); } };
+  planche.s.ctx.DEPOT.tracer = (...a) => traces2.push(a);
+  await planche.s.charger('vue-livraison');
+  planche.s.ctx.VUE_LIVRAISON.arbitrer(planche.p, planche.p.livrables, [{ name: 'affiche.jpg', size: 10 }, { name: 'zzz.ai', size: 10 }], () => {});
+  assert.deepEqual(bannieres2.at(-1).ton, 'rouge');
+  assert.match(bannieres2.at(-1).texte, /^0 fichier trouve sa case, 1 hésite entre deux — le nom ne suffit pas à trancher, 1 ne correspond à rien et restera dehors\./);
+});

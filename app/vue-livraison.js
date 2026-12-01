@@ -228,15 +228,29 @@ window.VUE_LIVRAISON = (function () {
    *
    * `ici` : la pièce où les fichiers ont été choisis ou lâchés (IMAGE.lot).
    * Ce qui ne ressemble à aucune pièce y reste, au lieu de rester dehors :
-   * c'est là qu'on l'a déposé. */
+   * c'est là qu'on l'a déposé, ce n'est pas une erreur, et rien ne se dit en
+   * rouge. Une pièce porte partout le nom que montre sa carte. */
   function arbitrer(p, ls, fichiers, rafraichir, ou, ici) {
+    /* Là où rien ne peut partir, le refus vient seul, sans apparier. */
+    if (IMAGE.refuserLot && IMAGE.refuserLot(fichiers)) return;
     var r = IMAGE.apparier(ls, fichiers);
     var choix = {};
     r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ici ? ici.id : ""; });
-    var nomIci = ici ? (window.KV && KV.titre ? KV.titre(ici) : ici.nom) : "";
+    function nomDe(l) { return window.KV && KV.titre ? KV.titre(l) : l.nom; }
+    var nomIci = ici ? nomDe(ici) : "";
+
+    /* Deux fichiers qui vont à la même pièce n'hésitent pas entre deux cases :
+     * ils se disputent la même. Le mieux placé la garde (apparier), l'autre
+     * le dit ; posés dans l'ordre de la liste, le dernier en devient le visuel. */
+    function premierSur(x, i) {
+      if (!x.l || x.etat !== "hesite") return null;
+      return r.filter(function (y, j) { return j !== i && y.l === x.l; })[0] || null;
+    }
+    var meme = r.map(premierSur);
 
     var surs = r.filter(function (x) { return x.etat === "sur"; }).length;
-    var hesite = r.filter(function (x) { return x.etat === "hesite"; }).length;
+    var doubles = meme.filter(Boolean).length;
+    var hesite = r.filter(function (x) { return x.etat === "hesite"; }).length - doubles;
     var aucun = r.filter(function (x) { return x.etat === "aucun"; }).length;
 
     function options(x) {
@@ -248,11 +262,11 @@ window.VUE_LIVRAISON = (function () {
       x.autres.forEach(function (a) {
         vus[a.l.id] = 1;
         sel.appendChild(el("option", { value: a.l.id },
-          a.l.nom + "  ·  " + Math.round(a.s * 100) + " %"));
+          nomDe(a.l) + "  ·  " + Math.round(a.s * 100) + " %"));
       });
       ls.forEach(function (l) {
         if (vus[l.id]) return;
-        sel.appendChild(el("option", { value: l.id }, l.nom));
+        sel.appendChild(el("option", { value: l.id }, nomDe(l)));
       });
       return sel;
     }
@@ -261,24 +275,30 @@ window.VUE_LIVRAISON = (function () {
       var sel = options(x);
       sel.value = choix[i];
       sel.addEventListener("change", function () { choix[i] = sel.value; });
-      return el("div.arb-l." + x.etat, {},
+      var autre = meme[i];
+      var reste = x.etat === "aucun" && ici;
+      return el("div.arb-l." + (reste ? "reste" : x.etat), {},
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
           el("span.arb-e", {}, x.etat === "sur" ? "appariement sûr"
+            : autre ? "même pièce que « " + autre.f.name + " »"
+              + (IMAGE.peutEtreVisuel && IMAGE.peutEtreVisuel(x.f) && IMAGE.peutEtreVisuel(autre.f)
+                ? " : le dernier de la liste en devient le visuel, l'autre reste dans ses fichiers" : "")
             : x.etat === "hesite" ? "deux cases se valent — tranchez"
-            : ici ? "ne ressemble à aucune autre pièce : reste sur « " + nomIci + " »"
+            : reste ? "ne ressemble à aucune autre pièce : reste sur « " + nomIci + " »"
             : "ne correspond à aucune case")),
         el("div.arb-c", {}, sel));
     });
 
     PANNEAU.sur("Déposer " + fichiers.length + (fichiers.length > 1 ? " fichiers" : " fichier"),
       (ou ? ou + " · " : "") + p.nom, el("div", {},
-      UI.banniere(aucun ? "rouge" : "",
+      UI.banniere(aucun && !ici ? "rouge" : "",
         surs + (surs > 1 ? " fichiers trouvent leur case" : " fichier trouve sa case")
-        + (hesite ? ", " + hesite + " hésitent entre deux — le nom ne suffit pas à trancher" : "")
+        + (hesite ? ", " + hesite + (hesite > 1 ? " hésitent" : " hésite") + " entre deux — le nom ne suffit pas à trancher" : "")
+        + (doubles ? ", " + doubles + (doubles > 1 ? " vont" : " va") + " sur une pièce qu'un autre fichier du lot vise aussi" : "")
         + (aucun ? (ici ? ", " + aucun + (aucun > 1 ? " ne ressemblent" : " ne ressemble") + " à aucune autre pièce et "
             + (aucun > 1 ? "restent" : "reste") + " sur « " + nomIci + " »"
-            : ", " + aucun + " ne correspondent à rien et resteront dehors") : "")
+            : ", " + aucun + (aucun > 1 ? " ne correspondent à rien et resteront dehors" : " ne correspond à rien et restera dehors")) : "")
         + ".  Rien n'est posé tant que vous n'avez pas validé : un artwork rangé sous le "
         + "mauvais SKU s'imprime."),
 
@@ -299,7 +319,8 @@ window.VUE_LIVRAISON = (function () {
           }
           PANNEAU.fermerSur();
           DEPOT.tracer("fichier", "livraison", p.id,
-            couples.length + " fichiers posés depuis la planche");
+            O.pluriel(couples.length, "fichier") + (couples.length > 1 ? " posés" : " posé")
+            + (ici ? " depuis la pièce « " + nomIci + " »" : " depuis la planche"));
           IMAGE.poserLot(couples, function () { rafraichir(); });
         } }, "Poser ce qui est apparié"),
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermerSur }, "Annuler"))
