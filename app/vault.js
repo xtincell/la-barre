@@ -164,7 +164,7 @@ window.VAULT = (function () {
    * y compris la personne connectée, qui verrouille l'acteur. */
   function empreinteContexte() {
     return JSON.stringify([contexte.brands, contexte.choices, contexte.issues, contexte.sharingMode,
-      contexte.actorAttestation, contexte.actor]);
+      contexte.actorAttestation, contexte.actor, contexte.clientReview]);
   }
   function initialiser(apres) {
     /* La démonstration ne demande rien à La Fusée : ni marques, ni personne. */
@@ -187,7 +187,10 @@ window.VAULT = (function () {
    * (POST bilan). Sans cette déclaration, rien n'est proposé ni envoyé.
    * `acteur` : l'hôte authentifie la personne connectée et atteste ses gestes
    * à l'enregistrement (`actorAttestation: "SESSION_V1"`). Sans cette
-   * déclaration, l'acteur reste celui choisi sur le poste. */
+   * déclaration, l'acteur reste celui choisi sur le poste.
+   * `revue` : l'hôte publie la page de revue d'une pièce pour le client et
+   * relaie sa réponse (`clientReview: "CLIENT_REVIEW_V1"`, POST revue). Sans
+   * cette déclaration, le lien client ne se crée pas (lien-revue.js). */
   function acteurContexte() {
     var a = contexte.actor;
     if (etatContexte !== "recu" || contexte.actorAttestation !== "SESSION_V1" || !a || typeof a.id !== "string" || !a.id) return null;
@@ -196,6 +199,7 @@ window.VAULT = (function () {
   function statutContexte() { return { etat: etatContexte, quand: contexte.generatedAt || null,
     partage: etatContexte === "recu" && contexte.sharingMode === "DOCUMENT_V2",
     bilan: etatContexte === "recu" && contexte.campaignReviewReception === "CAMPAIGN_REVIEW_V1",
+    revue: etatContexte === "recu" && contexte.clientReview === "CLIENT_REVIEW_V1",
     acteur: acteurContexte(),
     issues: contexte.issues || [] }; }
 

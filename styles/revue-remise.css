@@ -87,6 +87,14 @@
 .rvp-avant { display: grid; gap: 8px; justify-items: start; width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--trait); }
 .rvp-demande, .rvp-meme { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 
+/* Envoyer au client (lien-revue.js). */
+.lr-bloc { display: grid; gap: 10px; padding-bottom: 12px; }
+.lr-bloc p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.lr-q, .lr-hors { color: var(--clair-terne); }
+.lr-g { display: flex; flex-wrap: wrap; gap: 6px; }
+.lr-g .b { min-height: 44px; white-space: normal; }
+.lr-hist summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
+
 /* Un fichier déposé sur une version jugée : la question, une fois. */
 .vsd { display: grid; gap: 10px; }
 .vsd p { margin: 0; line-height: 1.5; }

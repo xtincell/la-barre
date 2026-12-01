@@ -138,6 +138,16 @@ test('la personne connectée n’est déclarée que si La Fusée atteste ses ges
   assert.equal(c.VAULT.statutContexte().acteur.nom, null);
 });
 
+test('le lien de revue client n’est proposé que si La Fusée déclare publier sa page', async () => {
+  const { c, context } = await ouvrir();
+  c.VAULT.connecter(context);
+  assert.equal(c.VAULT.statutContexte().revue, false);
+  c.VAULT.connecter({ ...context, clientReview: 'CLIENT_REVIEW_V2' });
+  assert.equal(c.VAULT.statutContexte().revue, false, 'une autre version du contrat ne vaut pas celle-ci');
+  c.VAULT.connecter({ ...context, clientReview: 'CLIENT_REVIEW_V1' });
+  assert.equal(c.VAULT.statutContexte().revue, true);
+});
+
 test('une relecture du contexte garde la personne connectée jusqu’à sa réponse', async () => {
   const { c, context } = await ouvrir();
   let repondre; c.fetch = () => new Promise(r => { repondre = r; });
