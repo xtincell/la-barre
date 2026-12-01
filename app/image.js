@@ -257,6 +257,9 @@ window.IMAGE = (function () {
        * même refus. En ligne, c'est le relais de La Fusée, qui ne laisse pas
        * passer un corps au-delà de sa limite. */
       var tronque = statut === 400 && j.code === "TAILLE_DIFFERENTE";
+      /* Un droit refusé que le relais dirait en JSON, comme ses autres
+       * routes (ROLE_REFUSED, ORIGIN_REFUSED) : sa phrase est dans `quoi`. */
+      if (statut === 403 && (j.code === "ROLE_REFUSED" || j.code === "ORIGIN_REFUSED")) texte = j.quoi;
       fin({ statut: statut, code: j.code || null, plafondMo: j.plafond_mo || null, tronque: tronque, texte: dire(texte),
         recus: tronque && j.octets_recus >= 0 ? j.octets_recus : null,
         annonces: tronque && j.octets_annonces > 0 ? j.octets_annonces : null,

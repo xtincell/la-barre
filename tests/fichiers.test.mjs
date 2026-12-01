@@ -492,6 +492,14 @@ test('un 403 du relais pour un droit qui manque se dit tel quel ; celui d’un f
   for (let i = 0; i < 10 && !nav3.faits.length; i++) await attendre();
   assert.match(ancien.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
   assert.match(plat(nav3.faits.pop()), /seule sa première image est gardée, sans l'animation\.$/);
+  /* Le même refus, dit en JSON comme les autres routes du relais. */
+  const json = await installation();
+  const nav5 = navigateur(json.s, { reponse: chemin => /originaux\//.test(chemin) ? { ok: false, status: 403,
+    json: () => Promise.resolve({ code: 'ROLE_REFUSED', quoi: role }) } : null });
+  json.IMAGE.importer(json.l, () => {});
+  nav5.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
+  for (let i = 0; i < 10 && !json.s.refus.length; i++) await attendre();
+  assert.deepEqual([nav5.envois.length, plat(json.s.refus.pop())], [1, '« anim.gif » n\'a pas été enregistré. ' + role]);
   /* Une page HTML n'est pas dite : seul un texte court l'est. */
   const page = await installation();
   const nav4 = navigateur(page.s, { reponse: refus('<!doctype html><title>403</title>') });
