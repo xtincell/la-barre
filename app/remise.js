@@ -120,10 +120,11 @@ window.REMISE = (function () {
   }
 
   /* Un fichier que La Barre sert elle-même : un chemin relatif sous
-   * assets/review/ (un BAT photographié et posé à son étage, par exemple). */
+   * assets/review/ (un BAT photographié et posé à son étage, le PDF d'un BAT
+   * ou un GIF déposés tels quels sous originaux/, par exemple). */
   function fichierServi(v) {
     var s = texte(v);
-    return /^assets\/review\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(jpe?g|png|webp|pdf)$/i.test(s) && s.indexOf("..") === -1 ? s : null;
+    return /^assets\/review\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(jpe?g|png|webp|gif|pdf)$/i.test(s) && s.indexOf("..") === -1 ? s : null;
   }
 
   /* Le fichier qui part : rattaché par son emplacement, ou déclaré par le

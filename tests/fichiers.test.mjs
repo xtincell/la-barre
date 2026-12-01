@@ -1,0 +1,258 @@
+// Les fichiers réels, côté poste (image.js) : la vignette et le rendu haute
+// définition, les originaux tels quels (film, GIF, PDF), le plafond, l'envoi
+// binaire avec sa progression, et plusieurs fichiers d'un coup. Vrais
+// modules, dans le bac à sable des décisions ; faux sélecteur, faux canevas,
+// faux serveur.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { bac, semer, projet, livrable, PERSONNES, bouton, cliquer } from './decisions-scenarios.mjs';
+
+const app = fileURLToPath(new URL('../app/', import.meta.url));
+const copie = x => JSON.parse(JSON.stringify(x));
+const attendre = () => new Promise(r => setTimeout(r, 5));
+const Mo = 1048576;
+
+async function installation(livrables = [livrable('L', { nom: 'Affiche lancement', version: 1, versions: [] })]) {
+  const s = await bac(app, 43);
+  s.ctx.URL = URL;
+  for (const nom of ['apparier', 'production', 'image', 'versions-livrable']) await s.charger(nom);
+  semer(s.ctx, { personnes: PERSONNES, projets: [projet('P', { livrables })] });
+  const p = s.ctx.DEPOT.trouve('projets', 'P');
+  return { s, p, l: p.livrables[0], IMAGE: s.ctx.IMAGE };
+}
+
+/* Un navigateur juste assez réel : un sélecteur qu'on remplit, une image de
+ * `largeur` px, un canevas qui rend « REDUIT-<largeur> » en binaire, un faux
+ * serveur dont `reponse(chemin)` peut changer la réponse. */
+function navigateur(s, o = {}) {
+  const envois = [], faits = [], entrees = [];
+  const creer = s.ctx.document.createElement;
+  if (o.blob !== false) s.ctx.Blob = Blob;
+  s.ctx.document.createElement = t => {
+    if (t === 'canvas') return { width: 0, height: 0, getContext: () => ({ drawImage() {} }),
+      ...(o.blob !== false ? { toBlob(rendre, type) { rendre(new Blob(['REDUIT-' + this.width], { type })); } } : {}),
+      toDataURL: () => 'data:image/jpeg;base64,UkVEVUlU' };
+    const n = creer(t);
+    if (t === 'input') { n.click = () => {}; entrees.push(n); }
+    return n;
+  };
+  s.ctx.FileReader = class { readAsDataURL(f) { this.result = 'data:' + (f.type || 'application/octet-stream') + ';base64,AAAA'; this.onload(); } };
+  s.ctx.Image = class { set src(v) { this.width = o.largeur || 4000; this.height = 3000; this.onload(); } };
+  s.ctx.fetch = (chemin, x) => {
+    envois.push({ chemin, corps: x.body, entetes: x.headers || {} });
+    const r = o.reponse ? o.reponse(chemin) : null;
+    return Promise.resolve(r || { ok: true, json: () => Promise.resolve({ ok: true }) });
+  };
+  s.ctx.AVIS.fait = m => faits.push(m);
+  const choisir = (...fs) => { const e = entrees.pop(); e.files = fs; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
+  return { envois, faits, entrees, choisir };
+}
+const lire = corps => typeof corps === 'string' ? corps : corps.text();
+
+test('le rendu HD passe devant la vignette, seulement s’il est le sien', async () => {
+  const { IMAGE } = await installation();
+  assert.equal(IMAGE.source({ vignette: 'assets/review/livrables/a.jpg', hd: 'assets/review/livrables/a-hd.jpg' }), 'assets/review/livrables/a-hd.jpg');
+  assert.equal(IMAGE.source({ vignette: 'assets/review/livrables/b.jpg', hd: 'assets/review/livrables/a-hd.jpg' }), 'assets/review/livrables/b.jpg',
+    'une vignette changée sans son rendu HD se montre elle-même');
+  assert.equal(IMAGE.source({ vignette: 'assets/review/livrables/a.jpg' }), 'assets/review/livrables/a.jpg', 'une ancienne vignette se lit comme avant');
+  assert.equal(IMAGE.source({ vignette: 'data:image/jpeg;base64,AAAA', hd: 'data:image/jpeg;base64,AAAA-hd' }), 'data:image/jpeg;base64,AAAA',
+    'une vignette restée en base64 se lit comme avant');
+  assert.equal(IMAGE.source({ vignette: 'assets/review/livrables/a.jpg', hd: 'assets/review/livrables/a-hd.jpg', review: 'assets/review/originaux/a.mov' }),
+    'assets/review/originaux/a.mov', 'un film passe devant son affiche');
+  /* La liste garde la vignette légère ; la revue montre le film tel quel. */
+  const liste = IMAGE.vignette({ vignette: 'assets/review/livrables/a.jpg', hd: 'assets/review/livrables/a-hd.jpg' }, 'ligne', null);
+  assert.equal(liste.childNodes[0].getAttribute('src'), 'assets/review/livrables/a.jpg');
+  const film = IMAGE.media({ review: 'assets/review/originaux/L-f-x.mov', original: 'assets/review/originaux/L-f-x.mov' }, 'toile');
+  assert.equal(film.video.tagName, 'VIDEO');
+  assert.equal(film.video.getAttribute('src'), 'assets/review/originaux/L-f-x.mov');
+  /* Un .mov que ce navigateur ne lit pas le dit, et se télécharge. */
+  for (const f of film.video.ecouteurs.error) f();
+  assert.match(film.textContent, /Ce film ne se lit pas dans ce navigateur\. Télécharger le fichier/);
+});
+
+test('un film .mov devient le visuel tel quel ; un PDF s’ouvre depuis la pièce sans en être le visuel', async () => {
+  const { s, l, IMAGE } = await installation();
+  const nav = navigateur(s);
+  l.vignette = 'assets/review/livrables/L-ancien.jpg';
+  IMAGE.importer(l, () => {});
+  const mov = { name: 'animatique-v1.mov', type: 'video/quicktime', size: 120 * Mo };
+  nav.choisir(mov);
+  await attendre();
+  assert.equal(nav.envois.length, 1);
+  assert.match(nav.envois[0].chemin, /^assets\/review\/originaux\/L-f-[a-z0-9]+\.mov$/);
+  assert.equal(nav.envois[0].corps, mov, 'un film de 120 Mo part tel quel');
+  assert.equal(nav.envois[0].entetes['Content-Type'], 'video/quicktime');
+  assert.deepEqual([l.review, l.original, l.vignette], [nav.envois[0].chemin, nav.envois[0].chemin, 'assets/review/livrables/L-ancien.jpg'],
+    'le film devient le visuel ; l’image d’avant reste son affiche');
+  assert.equal(IMAGE.media(l, 'toile').video.getAttribute('src'), l.review);
+  /* Le PDF posé à l'étage du visuel monte aussi, et se range à côté. */
+  const pdf = { name: 'maquette.pdf', type: 'application/pdf', size: 40 * Mo };
+  const fiche = await new Promise(r => IMAGE.accueillir(l, pdf, r, false, 'asset'));
+  assert.match(fiche.emplacement, /^assets\/review\/originaux\/L-f-[a-z0-9]+\.pdf$/);
+  assert.equal(nav.envois.at(-1).corps, pdf);
+  assert.equal(l.review, nav.envois[0].chemin, 'le PDF ne remplace pas le visuel');
+  assert.match(nav.faits.pop(), /«\u00a0maquette\.pdf\u00a0» est au dossier d’Affiche lancement\.\s+Il se range à côté de la pièce/);
+  assert.ok(s.ctx.REMISE.fichierServi(fiche.emplacement), 'il s’ouvre depuis la pièce');
+  assert.ok(s.ctx.REMISE.fichierServi('assets/review/originaux/L-f-anim.gif'), 'un GIF déposé s’ouvre aussi');
+});
+
+test('le plafond : 200 Mo par défaut, ou celui de la maison ; au-delà de celui du serveur, son plafond est dit', async () => {
+  const { s, l, IMAGE } = await installation();
+  const nav = navigateur(s, { reponse: chemin => /originaux/.test(chemin)
+    ? { ok: false, status: 413, json: () => Promise.resolve({ ok: false, code: 'TROP_LOURD', plafond_mo: 50 }) } : null });
+  assert.equal(IMAGE.plafondMo(), 200);
+  IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 80 * Mo });
+  await attendre();
+  assert.equal(nav.envois.length, 1, 'le dépôt a été tenté');
+  assert.equal(s.refus.pop(), '«\u00a0spot.mov\u00a0» n\'a pas été enregistré\u00a0: il dépasse 50 Mo, la taille que La Barre accepte ici. '
+    + 'Déposez un rendu de revue plus léger\u00a0; le master reste sur le Drive.');
+  assert.deepEqual([l.review, (l.fichiers || []).length], [undefined, 0], 'rien n’entre');
+  /* La maison suit le serveur : au-delà de son plafond, rien ne part. */
+  s.ctx.MAISON.doctrine.fichiers = { plafondMo: 50 };
+  assert.equal(IMAGE.plafondMo(), 50);
+  IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'spot.mov', type: 'video/quicktime', size: 80 * Mo });
+  assert.match(s.refus.pop(), /^«\u00a0spot\.mov\u00a0» pèse 80 Mo\. Au-delà de 50 Mo, le fichier ne se dépose pas ici/);
+  assert.equal(nav.envois.length, 1, 'rien ne part');
+  /* Un PDF trop lourd entre par son nom, comme avant. */
+  const fiche = await new Promise(r => IMAGE.accueillir(l, { name: 'bat-lourd.pdf', size: 60 * Mo }, r, false, 'bat'));
+  assert.deepEqual([fiche.nom, fiche.emplacement, nav.envois.length], ['bat-lourd.pdf', '', 1]);
+});
+
+test('si seul le rendu HD n’arrive pas, la vignette pose le visuel, et l’avis le dit', async () => {
+  const { s, l } = await installation();
+  const nav = navigateur(s, { reponse: chemin => /-hd\.jpg$/.test(chemin) ? { ok: false, status: 503, json: () => Promise.reject(new Error('html')) } : null });
+  s.ctx.IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'kv.png', type: 'image/png', size: 8 * Mo });
+  await attendre();
+  assert.equal(nav.envois.length, 2);
+  assert.deepEqual([l.vignette, l.hd], [nav.envois[0].chemin, undefined]);
+  assert.match(nav.faits.pop(), /Il se regarde depuis la carte\.\s+Seul l'aperçu a pu partir\u00a0: déposez le fichier de nouveau pour le voir en haute définition\./);
+  /* Une photo pas plus large que la vignette n'a pas de rendu HD : rien ne manque. */
+  const petite = await installation();
+  const nav2 = navigateur(petite.s, { largeur: 800 });
+  petite.IMAGE.importer(petite.l, () => {});
+  nav2.choisir({ name: 'kv-petit.png', type: 'image/png', size: 100000 });
+  await attendre();
+  assert.equal(nav2.envois.length, 1);
+  assert.equal(await lire(nav2.envois[0].corps), 'REDUIT-800');
+  assert.deepEqual([petite.l.vignette, petite.l.hd], [nav2.envois[0].chemin, undefined]);
+  assert.doesNotMatch(nav2.faits.pop(), /aperçu/);
+});
+
+test('sans envoi binaire (un ancien navigateur), la donnée base64 d’avant part encore', async () => {
+  const { s, l } = await installation();
+  const nav = navigateur(s, { blob: false });
+  s.ctx.IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'kv.jpg', type: 'image/jpeg', size: 3 * Mo });
+  await attendre();
+  assert.deepEqual(nav.envois.map(e => [e.corps, e.entetes['Content-Type']]),
+    [['data:image/jpeg;base64,UkVEVUlU', 'text/plain'], ['data:image/jpeg;base64,UkVEVUlU', 'text/plain']]);
+  assert.equal(l.hd, nav.envois[1].chemin);
+});
+
+test('« Poser un fichier » prend plusieurs fichiers : chacun va à sa pièce, le reste à celle-ci', async () => {
+  const { s, p, l, IMAGE } = await installation([
+    livrable('L', { nom: 'Affiche lancement', version: 1, versions: [] }),
+    livrable('M', { nom: 'Bannière Facebook carrée', version: 1, versions: [] })]);
+  const m = p.livrables[1];
+  const nav = navigateur(s);
+  /* L'écran d'arbitrage, quand il est là, reçoit le lot et la pièce d'où il vient. */
+  const arbitrages = [];
+  s.ctx.VUE_LIVRAISON = { arbitrer: (...a) => arbitrages.push(a) };
+  IMAGE.importer(l, () => {});
+  const entree = nav.entrees[nav.entrees.length - 1];
+  assert.equal(entree.multiple, true, 'le sélecteur prend plusieurs fichiers');
+  const banniere = { name: 'banniere-facebook-carree.png', type: 'image/png', size: 2 * Mo };
+  const contrat = { name: 'contrat-signe.pdf', type: 'application/pdf', size: Mo };
+  nav.choisir(banniere, contrat);
+  assert.equal(arbitrages.length, 1);
+  const [pa, ls, fs, , , ici] = arbitrages[0];
+  assert.equal(pa, p);
+  assert.deepEqual(copie(ls.map(x => x.id)), ['L', 'M']);
+  assert.deepEqual([fs[0], fs[1], fs.length, ici], [banniere, contrat, 2, l]);
+  assert.equal(nav.envois.length, 0, 'rien ne part avant l’arbitrage');
+  /* Sans lui, seuls les appariements sûrs quittent la pièce. */
+  delete s.ctx.VUE_LIVRAISON;
+  let fini = null;
+  IMAGE.importer(l, x => { fini = x; });
+  nav.choisir(banniere, contrat);
+  for (let i = 0; i < 20 && fini === null; i++) await attendre();
+  assert.equal(fini, true);
+  assert.match(m.vignette, /^assets\/review\/livrables\/M-f-[a-z0-9]+\.jpg$/, 'la bannière va à sa pièce');
+  assert.equal(m.hd, m.vignette.replace(/\.jpg$/, '-hd.jpg'));
+  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.type])), [['contrat-signe.pdf', 'bat']], 'le contrat reste sur la pièce d’où il vient');
+  assert.match(l.fichiers[0].emplacement, /^assets\/review\/originaux\/L-f-[a-z0-9]+\.pdf$/);
+  assert.match(nav.faits.pop(), /^2 fichiers sont au dossier\./);
+  /* Un étage précis, ou le visuel, ne prend qu'un fichier. */
+  IMAGE.importer(l, () => {}, 'bat');
+  assert.equal(nav.entrees[nav.entrees.length - 1].multiple, undefined);
+});
+
+test('plusieurs fichiers lâchés sur une carte se rangent comme un lot ; un seul, comme avant', async () => {
+  const { s, l, IMAGE } = await installation();
+  navigateur(s);
+  const lots = [];
+  s.ctx.VUE_LIVRAISON = { arbitrer: (...a) => lots.push(a) };
+  const carte = IMAGE.accepterDepot(s.ctx.document.createElement('div'), l, () => {});
+  const lacher = (...files) => { for (const f of carte.ecouteurs.drop) f({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files } }); };
+  lacher({ name: 'a.png', type: 'image/png', size: 10 }, { name: 'b.png', type: 'image/png', size: 10 });
+  assert.equal(lots.length, 1);
+  assert.equal(lots[0][1].length, 1);
+  assert.equal(lots[0][5], l);
+  lacher({ name: 'seul.ai', size: 10 });
+  assert.equal(lots.length, 1, 'un seul fichier ne passe pas par l’arbitrage');
+  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.emplacement])), [['seul.ai', '']]);
+});
+
+test('un gros envoi montre sa progression, puis la retire', async () => {
+  const { s, l } = await installation();
+  navigateur(s);
+  const avis = [], retires = [], requetes = [];
+  const ligne = { firstChild: { textContent: '' }, appendChild(b) { this.barre = b; } };
+  s.ctx.AVIS.poser = (texte, ton, duree) => { const n = { texte, ton, duree, querySelector: () => ligne }; avis.push(n); return n; };
+  s.ctx.AVIS.retirer = n => retires.push(n);
+  s.ctx.XMLHttpRequest = class {
+    constructor() { this.upload = {}; this.entetes = {}; }
+    open(methode, chemin) { Object.assign(this, { methode, chemin }); }
+    setRequestHeader(k, v) { this.entetes[k] = v; }
+    send(corps) {
+      requetes.push(this);
+      this.upload.onprogress({ lengthComputable: true, loaded: corps.size / 2, total: corps.size });
+      this.progres = ligne.firstChild.textContent;
+      this.status = 200; this.responseText = '{"ok":true}'; this.onload();
+    }
+  };
+  const film = new File([new Uint8Array(3 * Mo)], 'spot.mov', { type: 'video/quicktime' });
+  await new Promise(r => s.ctx.IMAGE.accueillir(l, film, r));
+  assert.equal(requetes.length, 1);
+  assert.deepEqual([requetes[0].methode, requetes[0].entetes['Content-Type'], requetes[0].entetes['X-La-Barre-Taille']],
+    ['PUT', 'video/quicktime', String(3 * Mo)]);
+  assert.equal(avis[0].texte, 'Envoi de « spot.mov » (3 Mo)…');
+  assert.equal(requetes[0].progres, 'Envoi de « spot.mov » (3 Mo) : 50 %');
+  assert.equal(ligne.barre.value, 50);
+  assert.deepEqual(retires, [avis[0]], 'l’avis se retire une fois l’envoi reçu');
+  assert.equal(l.review, requetes[0].chemin);
+});
+
+test('un objet qui n’est pas une pièce reçoit sa vignette et son rendu HD ; une image plus petite retire l’ancien HD', async () => {
+  const { s, p } = await installation();
+  const nav = navigateur(s);
+  const piste = { id: 'PI-1', titre: 'Piste' };
+  p.sections = { pistes: [piste] };
+  cliquer(s.ctx.IMAGE.bouton(piste, () => {}));
+  nav.choisir({ name: 'piste.png', type: 'image/png', size: 5 * Mo });
+  await attendre();
+  assert.match(piste.vignette, /^assets\/review\/vignettes\/vig-[a-z0-9]+\.jpg$/);
+  assert.equal(piste.hd, piste.vignette.replace(/\.jpg$/, '-hd.jpg'));
+  assert.deepEqual(await Promise.all(nav.envois.map(e => lire(e.corps))), ['REDUIT-900', 'REDUIT-2400']);
+  assert.equal(s.ctx.IMAGE.source(piste), piste.hd);
+  const nav2 = navigateur(s, { largeur: 600 });
+  cliquer(s.ctx.IMAGE.bouton(piste, () => {}));
+  nav2.choisir({ name: 'piste-v2.png', type: 'image/png', size: Mo });
+  await attendre();
+  assert.equal(nav2.envois.length, 1);
+  assert.deepEqual([piste.vignette, piste.hd], [nav2.envois[0].chemin, undefined]);
+});

@@ -674,7 +674,16 @@ une seconde après le dernier geste. Le `localStorage` reste un filet.
   d'un autre onglet se reprend depuis Ressources → Paramètres.
 
 **Les médias.** Les vignettes et médias envoyés sont rangés dans
-`assets/review/`. La base n'en garde que le chemin.
+`assets/review/`. La base n'en garde que le chemin. Une photo devenue visuel
+monte en deux rendus JPEG : la vignette de 900 px (`vignette`) et, quand la
+photo est plus large, un rendu de revue de 2 400 px en qualité 0,85 (`hd`,
+`<vignette>-hd.jpg`), que la revue, le zoom, l'annotation, la comparaison et
+l'export PowerPoint préfèrent. Un film (`.mp4`, `.webm`, `.mov`, `.m4v`), un
+GIF et un PDF montent tels quels sous `assets/review/originaux/`
+(`review` et `original`, ou `vignette` et `original` pour un GIF). « Poser un
+fichier » prend plusieurs fichiers à la fois : ils passent par l'appariement
+du dossier de rendus. Les anciennes vignettes, y compris celles restées en
+base64, se lisent comme avant.
 
 **Export et import.** Le bouton de sauvegarde, en bas de la barre latérale, et
 « Exporter la base » (Ressources → Paramètres) téléchargent la base en JSON

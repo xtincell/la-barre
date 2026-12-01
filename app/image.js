@@ -18,7 +18,15 @@
 window.IMAGE = (function () {
   var LARGEUR = 900;
   var QUALITE = 0.72;
+  /* Le rendu de revue haute définition : celui que le DC regarde, agrandit et
+   * annote. 900 px en JPEG à 72 % suffisent à une liste, pas à juger une typo,
+   * une mention légale ou un BAT sur un écran de studio. */
+  var LARGEUR_HD = 2400;
+  var QUALITE_HD = 0.85;
   var DOSSIER = "assets/review/vignettes/";
+  /* Ce qui monte tel quel, sans canevas : un film, un GIF (le réduire tuerait
+   * son animation), le PDF d'un BAT ou d'une maquette. */
+  var ORIGINAUX = "assets/review/originaux/";
 
   /* La démonstration n'envoie aucun fichier : elle n'a pas de disque. */
   var DEMO_REFUS = "la démonstration n'enregistre aucun fichier : ses visuels sont fictifs et rien ne part au serveur";
@@ -91,32 +99,203 @@ window.IMAGE = (function () {
     }
 
     var chemin = DOSSIER + O.id("vig") + ".jpg";
-    fetch(chemin, { method: "PUT", headers: { "Content-Type": "text/plain" }, body: donnee })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        if (!j || !j.ok) throw new Error("refus");
-        apres(chemin, null);
-      })
-      .catch(function () {
-        apres(null, "Ce visuel n'a pas été enregistré. " + REFUSE);
-      });
+    envoyer(chemin, versBlob(donnee) || donnee, "", function (e) {
+      if (e) { apres(null, refusEnvoi(e, "Ce visuel")); return; }
+      apres(chemin, null);
+    });
   }
 
-  /* Le geste complet : choisir, ranger, rendre le chemin. Les refus sont dits
-   * ici, une fois, pour que chaque écran n'ait pas à les redire. */
+  /* Le geste complet : choisir, réduire, ranger, rendre le chemin — et celui
+   * du rendu haute définition, quand l'image est plus large que la vignette.
+   * Les refus sont dits ici, une fois, pour que chaque écran n'ait pas à les
+   * redire. `apres(chemin, hd)`. */
   function poser(apres) {
-    choisir(function (donnee, ko) {
-      if (!donnee) { AVIS.refus("Image illisible."); return; }
-      if (ko > 900) {
-        AVIS.refus("Vignette trop lourde (" + ko + " Ko). Réduisez l'image avant de la poser.");
-        return;
-      }
-      ranger(donnee, function (chemin, refus) {
-        if (!chemin) { AVIS.refus(refus); return; }
-        apres(chemin);
+    var entree = document.createElement("input");
+    entree.type = "file";
+    entree.accept = "image/*";
+    entree.addEventListener("change", function () {
+      var f = entree.files[0];
+      if (!f) return;
+      rendus(f, function (r, illisible) {
+        if (!r) { AVIS.refus(illisible ? "Fichier illisible." : "Image illisible."); return; }
+        var ko = Math.round(taille(r.vignette) / 1024);
+        if (ko > 900) {
+          AVIS.refus("Vignette trop lourde (" + ko + " Ko). Réduisez l'image avant de la poser.");
+          return;
+        }
+        if (demonstration()) { AVIS.refus(DEMO_REFUS.charAt(0).toUpperCase() + DEMO_REFUS.slice(1) + "."); return; }
+        if (location.protocol === "file:" || !window.fetch) { AVIS.refus("Ce visuel n'a pas été posé. " + HORS_LIGNE); return; }
+        var base = DOSSIER + O.id("vig");
+        envoyer(base + ".jpg", r.vignette, f.name, function (e) {
+          if (e) { AVIS.refus(refusEnvoi(e, "Ce visuel", f.name)); return; }
+          if (!r.hd) { apres(base + ".jpg", null); return; }
+          envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) { apres(base + ".jpg", e2 ? null : base + "-hd.jpg"); });
+        });
+      });
+    });
+    entree.click();
+  }
+
+  /* ————————————————————— Les rendus d'une photo ————————————————————— */
+
+  /* Une photo du poste, ouverte sans passer par une donnée base64 quand le
+   * navigateur le permet (une adresse locale, libérée ensuite). `apres(img,
+   * liberer)`, ou `apres(null, null, illisible)` : le fichier ne se lit pas
+   * (illisible), ou l'image ne se décode pas. */
+  function ouvrirImage(f, apres) {
+    var url = null;
+    try {
+      if (typeof Blob !== "undefined" && f instanceof Blob && window.URL && URL.createObjectURL) url = URL.createObjectURL(f);
+    } catch (e) { url = null; }
+    function charger(src, liberer) {
+      var img = new Image();
+      img.onload = function () {
+        if (!img.width || !img.height) { liberer(); apres(null); return; }
+        apres(img, liberer);
+      };
+      img.onerror = function () { liberer(); apres(null); };
+      img.src = src;
+    }
+    if (url) { charger(url, function () { try { URL.revokeObjectURL(url); } catch (e) { /* déjà libérée */ } }); return; }
+    var lecteur = new FileReader();
+    lecteur.onerror = function () { apres(null, null, true); };
+    lecteur.onload = function () { charger(String(lecteur.result), function () {}); };
+    lecteur.readAsDataURL(f);
+  }
+
+  /* Une image rendue à une largeur, en JPEG : un Blob, qui part en binaire ;
+   * à défaut (un navigateur sans toBlob), la donnée base64 d'avant. */
+  function rendre(img, largeur, qualite, apres) {
+    /* Un canevas que le navigateur refuse (une image trop grande pour sa
+     * mémoire) : le rendu manque, et celui qui attend le sait. */
+    var c, d = null;
+    try {
+      var ratio = Math.min(1, largeur / img.width);
+      c = document.createElement("canvas");
+      c.width = Math.round(img.width * ratio);
+      c.height = Math.round(img.height * ratio);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      if (c.toBlob && typeof Blob !== "undefined") { c.toBlob(function (b) { apres(b || null); }, "image/jpeg", qualite); return; }
+      d = c.toDataURL("image/jpeg", qualite);
+    } catch (e) { apres(null); return; }
+    apres(versBlob(d) || d);
+  }
+
+  /* Les deux rendus d'une photo : la vignette (900 px), pour les listes, et
+   * le rendu haute définition (2400 px), seulement quand la photo est plus
+   * large que la vignette. `apres({vignette, hd}, illisible)`. */
+  function rendus(f, apres) {
+    ouvrirImage(f, function (img, liberer, illisible) {
+      if (!img) { apres(null, illisible); return; }
+      rendre(img, LARGEUR, QUALITE, function (v) {
+        if (!v || img.width <= LARGEUR) { liberer(); apres(v ? { vignette: v, hd: null } : null); return; }
+        rendre(img, LARGEUR_HD, QUALITE_HD, function (h) { liberer(); apres({ vignette: v, hd: h || null }); });
       });
     });
   }
+
+  /* Une donnée base64 en Blob, quand le navigateur sait le faire. */
+  function versBlob(donnee) {
+    if (typeof donnee !== "string" || typeof Blob === "undefined" || typeof atob === "undefined" || typeof Uint8Array === "undefined") return null;
+    var m = /^data:([^;,]*);base64,(.*)$/.exec(donnee);
+    if (!m) return null;
+    try {
+      var bin = atob(m[2]), o = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
+      return new Blob([o], { type: m[1] || "application/octet-stream" });
+    } catch (e) { return null; }
+  }
+
+  function taille(corps) { return corps ? (typeof corps === "string" ? corps.length : corps.size || 0) : 0; }
+
+  /* ————————————————————— L'envoi au serveur ————————————————————— */
+
+  /* Un fichier part tel quel : ses octets, en PUT, pas une donnée base64
+   * gonflée d'un tiers. Avec sa progression, au-delà de 2 Mo : un film de
+   * 150 Mo sur un réseau lent met des minutes, et rien ne disait que ça
+   * avançait. `fin(null)` quand le serveur a reçu ; sinon `fin({statut,
+   * plafondMo})` (413 : le fichier dépasse ce que le serveur accepte).
+   * `type` : le type déclaré, quand celui du fichier ne dit rien (un PDF
+   * reçu sur un téléphone arrive parfois sans type). */
+  var SUIVI_OCTETS = 2 * 1048576;
+  function envoyer(chemin, corps, nom, fin, type) {
+    var binaire = typeof Blob !== "undefined" && corps instanceof Blob;
+    var entetes = { "Content-Type": typeof corps === "string" ? "text/plain"
+      : type || corps.type || "application/octet-stream" };
+    if (binaire) entetes["X-La-Barre-Taille"] = String(corps.size);
+    var suivi = binaire && corps.size >= SUIVI_OCTETS ? progression(nom, corps.size) : null;
+    function termine(statut, j) {
+      if (suivi) suivi.fin();
+      fin(statut >= 200 && statut < 300 && j && j.ok ? null : { statut: statut, plafondMo: (j && j.plafond_mo) || null });
+    }
+    if (typeof XMLHttpRequest !== "undefined") {
+      var x = new XMLHttpRequest();
+      x.open("PUT", chemin);
+      Object.keys(entetes).forEach(function (k) { x.setRequestHeader(k, entetes[k]); });
+      if (suivi && x.upload) x.upload.onprogress = function (e) { if (e.lengthComputable) suivi.avance(e.loaded, e.total); };
+      x.onload = function () {
+        var j = null;
+        try { j = JSON.parse(x.responseText); } catch (e) { j = null; }
+        termine(x.status, j);
+      };
+      x.onerror = x.onabort = x.ontimeout = function () { termine(0, null); };
+      x.send(corps);
+      return;
+    }
+    fetch(chemin, { method: "PUT", headers: entetes, body: corps })
+      .then(function (r) {
+        var statut = r.status || (r.ok ? 200 : 500);
+        return Promise.resolve(r.json ? r.json() : null).catch(function () { return null; })
+          .then(function (j) { termine(statut, j); });
+      })
+      .catch(function () { termine(0, null); });
+  }
+
+  function mo(octets) {
+    return octets < 10485760 ? (Math.round(octets / 104857.6) / 10).toString().replace(".", ",") + " Mo" : Math.round(octets / 1048576) + " Mo";
+  }
+
+  /* L'avis qui suit un envoi : le nom, la taille, la part envoyée. */
+  function progression(nom, octets) {
+    if (!window.AVIS || !AVIS.poser || !AVIS.retirer) return null;
+    var dire = "Envoi de « " + nom + " » (" + mo(octets) + ")";
+    var n = AVIS.poser(dire + "…", "neutre", 0);
+    var t = n && n.querySelector ? n.querySelector(".avis-t") : null;
+    var barre = O.el("progress.avis-p", { max: "100", value: "0", "aria-label": dire });
+    if (t) t.appendChild(barre);
+    return {
+      avance: function (fait, total) {
+        var pc = total ? Math.min(100, Math.floor(fait * 100 / total)) : 0;
+        barre.value = pc;
+        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + " : " + pc + " %";
+      },
+      fin: function () { AVIS.retirer(n); },
+    };
+  }
+
+  /* Ce qu'on dit d'un envoi refusé. Le plafond du serveur est dit tel qu'il
+   * l'a répondu ; le reste, sans détail technique. */
+  function refusEnvoi(e, quoi, nom) {
+    if (e && e.statut === 413) {
+      return (nom ? "« " + nom + " »" : quoi) + " n'a pas été enregistré : il dépasse "
+        + (e.plafondMo ? String(e.plafondMo).replace(".", ",") + " Mo, " : "") + "la taille que La Barre accepte ici. "
+        + "Déposez un rendu de revue plus léger ; le master reste sur le Drive.";
+    }
+    return quoi + " n'a pas été enregistré. " + REFUSE;
+  }
+
+  /* Le plafond d'un original (un film, un GIF, un PDF) : 200 Mo, la décision
+   * D5, ou ce que la maison a réglé (doctrine.fichiers.plafondMo) pour suivre
+   * LA_BARRE_PLAFOND_MO. Le serveur reste juge : au-delà du sien, il refuse,
+   * et son plafond est dit. */
+  function plafondMo() {
+    var f = ((window.MAISON && MAISON.doctrine) || {}).fichiers || {};
+    var n = Number(f.plafondMo);
+    return n > 0 ? n : 200;
+  }
+  /* Une pièce jointe (le PDF d'un bon de livraison, la photo d'un BAT signé)
+   * se range avec les preuves, au plafond d'une vignette. */
+  var PLAFOND_PREUVE_MO = 24;
 
   /* ————————————————————— L'affichage ————————————————————— */
 
@@ -151,11 +330,23 @@ window.IMAGE = (function () {
     if (!objet) return null;
     if (estVideo(objet.review)) return objet.review;
     if (estVideo(objet.production)) return objet.production;
-    return objet.review || objet.vignette || null;
+    return hd(objet) || objet.review || objet.vignette || null;
+  }
+
+  /* Le rendu haute définition d'une image, s'il est bien celui de sa
+   * vignette : « X-hd.jpg » à côté de « X.jpg ». Un écran qui changerait la
+   * vignette sans connaître le rendu HD laisserait sinon l'ancien passer
+   * devant la nouvelle image : il est alors ignoré, et la vignette se montre. */
+  function cheminHd(vignette) { return String(vignette || "").replace(/\.jpe?g$/i, "-hd.jpg"); }
+  function hd(objet) {
+    if (!objet || typeof objet.hd !== "string" || !objet.hd || typeof objet.vignette !== "string") return null;
+    return objet.hd === cheminHd(objet.vignette) && objet.hd !== objet.vignette ? objet.hd : null;
   }
 
   /* Le médium d'un livrable, rendu comme il doit l'être. Rend aussi le nœud
-   * vidéo, pour que celui qui annote puisse lire son instant. */
+   * vidéo, pour que celui qui annote puisse lire son instant. Un film que ce
+   * navigateur ne sait pas lire (un .mov en ProRes) le dit, et s'ouvre à
+   * part : rien ne reste noir sans explication. */
   function media(objet, taille) {
     var classe = "vignette v-" + (taille || "ligne");
     var src = source(objet);
@@ -165,6 +356,12 @@ window.IMAGE = (function () {
       if (objet.vignette && !estVideo(objet.vignette)) v.poster = window.DISQUE ? DISQUE.src(objet.vignette) : objet.vignette;
       var boite = O.el("div." + classe.replace(/ /g, ".") + ".v-film", {}, v);
       boite.video = v;
+      v.addEventListener("error", function () {
+        if (v.parentNode !== boite) return;
+        boite.removeChild(v);
+        boite.appendChild(O.el("p.v-illisible", {}, "Ce film ne se lit pas dans ce navigateur. ",
+          O.el("a", { href: src, target: "_blank", rel: "noopener", download: true }, "Télécharger le fichier")));
+      });
       return boite;
     }
     return vignette(objet, taille);
@@ -203,6 +400,7 @@ window.IMAGE = (function () {
    * de quarante mégaoctets, un GIF, un AVIF. Une version jugée ne change pas
    * d'image : le nouveau visuel propose la version suivante, ou de le joindre,
    * et le bouton ne promet plus de « remplacer » ce qui a été regardé. */
+  var ACCEPTE_VISUEL = "image/*,video/mp4,video/webm,video/quicktime,video/x-m4v,.mov,.m4v";
   function bouton(objet, apres) {
     var piece = !!(window.VERSIONS && VERSIONS.projetDe(objet));
     var montre = !!(objet && (objet.vignette || (piece && source(objet))));
@@ -212,11 +410,12 @@ window.IMAGE = (function () {
       type: "button",
       onclick: function () {
         if (piece) {
-          importer(objet, function (fait) { if (fait && apres) apres(); }, "asset", "image/*,video/mp4,video/webm", true);
+          importer(objet, function (fait) { if (fait && apres) apres(); }, "asset", ACCEPTE_VISUEL, true);
           return;
         }
-        poser(function (chemin) {
+        poser(function (chemin, rendu) {
           objet.vignette = chemin;
+          if (rendu) objet.hd = rendu; else delete objet.hd;
           DEPOT.enregistrer();
           if (apres) apres();
         });
@@ -239,13 +438,18 @@ window.IMAGE = (function () {
    * déduit : le type depuis l'extension, le nom depuis le fichier, l'écart
    * depuis le tableau qui l'annonçait.
    *
-   * Et la règle du produit tient : ce qui se REGARDE monte sur le disque et
-   * devient le visuel de revue ; ce qui ne se regarde pas — un .ai, un .indd
-   * de quatre cents mégaoctets — reste où il est, et seul son nom entre au
-   * dossier. La base porte des liens, jamais les octets d'un master. */
+   * Et la règle du produit tient : ce qui se REGARDE monte sur le serveur et
+   * devient le visuel de revue — une photo, réduite en vignette et en rendu
+   * haute définition ; un film ou un GIF, tels quels. Un PDF monte aussi, tel
+   * quel, et s'ouvre depuis la pièce. Ce qui ne se regarde pas — un .ai, un
+   * .indd de quatre cents mégaoctets — reste où il est, et seul son nom entre
+   * au dossier. La base porte des liens, jamais les octets d'un master. */
 
-  var REGARDABLES = { jpg: 1, jpeg: 1, png: 1, webp: 1, mp4: 1, webm: 1 };
-  var PLAFOND_MO = 16;
+  /* Ce qui monte tel quel sous originaux/, jusqu'au plafond (plafondMo) :
+   * un .mov exporté d'After Effects ou de Premiere, un GIF animé, un BAT en
+   * PDF. Rien de tout cela ne passe par un canevas. */
+  var ORIGINAL = { gif: 1, pdf: 1, mp4: 1, webm: 1, mov: 1, m4v: 1 };
+  var FILMS = { mp4: 1, webm: 1, mov: 1, m4v: 1 };
 
   /* Une image que le navigateur sait peut-être lire : on essaie de la
    * réduire, et on le dit si elle ne se lit pas (un HEIC hors de Safari). */
@@ -301,6 +505,24 @@ window.IMAGE = (function () {
   /* Les pièces dont un fichier est en préparation ou en route. */
   var EN_COURS = [];
 
+  /* Le refus d'un envoi impossible ici : la démonstration, ou une page
+   * ouverte sans son serveur. `false` quand rien ne peut partir. */
+  function peutEnvoyer(siRefus) {
+    if (demonstration()) {
+      AVIS.refus(DEMO_REFUS.charAt(0).toUpperCase() + DEMO_REFUS.slice(1) + ".");
+      if (siRefus) siRefus(false);
+      return false;
+    }
+    if (location.protocol === "file:" || !window.fetch) {
+      AVIS.refus("Ce fichier n'a pas été déposé. " + HORS_LIGNE);
+      if (siRefus) siRefus(false);
+      return false;
+    }
+    return true;
+  }
+
+  var HORS_HD = "  Seul l'aperçu a pu partir : déposez le fichier de nouveau pour le voir en haute définition.";
+
   /* Le geste, quel que soit son point d'entrée : le sélecteur, ou un fichier
    * lâché sur une carte. `suite(fichier)` reçoit l'entrée posée au dossier.
    * `type` force l'étage quand l'écran le connaît (« Poser le BAT ») ; sans
@@ -316,9 +538,14 @@ window.IMAGE = (function () {
    *
    * `image` (le bouton du visuel) : toute image lisible par le navigateur
    * devient le visuel, réduite avant de partir, quel que soit son poids ou
-   * son format ; ce qui n'est ni une image ni un film est refusé. Sans lui,
-   * une photo (JPEG, PNG, WebP) posée sur l'étage du visuel se réduit aussi,
-   * quel que soit son poids.
+   * son format ; un GIF et un film, tels quels ; ce qui n'est ni une image ni
+   * un film est refusé. Sans lui, une photo (JPEG, PNG, WebP) posée sur
+   * l'étage du visuel se réduit aussi, quel que soit son poids.
+   *
+   * Une photo devenue visuel monte en deux rendus : la vignette (900 px), et
+   * le rendu haute définition (2400 px) quand elle est plus large ; jointe ou
+   * rangée à un autre étage, en un seul, le plus grand. Un original (film,
+   * GIF, PDF) monte tel quel, jusqu'au plafond.
    *
    * La question s'ouvre dès le choix du fichier : une photo JPEG, PNG ou
    * WebP, que tout navigateur lit, n'est lue et réduite qu'après la réponse,
@@ -357,13 +584,21 @@ window.IMAGE = (function () {
     }
     var ext = extension(f.name);
     var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
-    var aReduire = etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
-    if (image && !aReduire && !(etage === "asset" && (ext === "mp4" || ext === "webm"))) {
-      AVIS.refus(O.typo("« " + f.name + " » n'est ni une image ni un film MP4 ou WebM : il ne peut pas devenir le visuel "
+    var original = !!ORIGINAL[ext];
+    var aReduire = !original && etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
+    /* Une photo se réduit avant de partir, à quelque étage qu'elle aille. */
+    var photo = aReduire || (!original && !!PHOTOS[ext]);
+    /* Ce qui peut devenir le visuel : une photo, un GIF, un film. Un PDF
+     * s'ouvre depuis la pièce, sans en être le visuel. */
+    var montrable = aReduire || ext === "gif" || !!FILMS[ext];
+    var plafond = plafondMo() * 1048576;
+    if (image && !(etage === "asset" && montrable)) {
+      AVIS.refus(O.typo("« " + f.name + " » n'est ni une image ni un film : il ne peut pas devenir le visuel "
         + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers »."));
       apres(false);
       return;
     }
+    var enLigne = !demonstration() && location.protocol !== "file:" && !!window.fetch;
     var annonce = (l.releve || {}).fichier || null;
     var ecart = annonce && !proche(f.name, annonce)
       ? "  Le tableau annonçait « " + annonce + " » : les deux noms ne se ressemblent pas — "
@@ -383,8 +618,10 @@ window.IMAGE = (function () {
     }
 
     /* L'avis d'attente, et la pièce occupée tant qu'il est là. `texte` null :
-     * le travail est fini, ou abandonné. */
-    function patienter(texte) {
+     * le travail est fini, ou abandonné. `discret` : la pièce est occupée,
+     * mais un autre avis dit déjà ce qui se passe (la progression d'un gros
+     * envoi). */
+    function patienter(texte, discret) {
       if (statut && AVIS.retirer) AVIS.retirer(statut);
       statut = null;
       if (!texte) {
@@ -393,11 +630,16 @@ window.IMAGE = (function () {
         return;
       }
       if (!occupe) { EN_COURS.push(l); occupe = true; }
-      statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
+      if (!discret) statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
     }
 
-    function inscrire(chemin, regardable, nonDepose) {
-      var visuel = regardable && etage === "asset" && geste !== "joindre";
+    /* `d` : { emplacement, visuel, horsHd, nonDepose }. L'emplacement est le
+     * fichier servi (la vignette, pour une photo devenue visuel) ; le visuel,
+     * ses rendus ({vignette, hd}, {review, original}…). */
+    function inscrire(d) {
+      var chemin = d.emplacement || "";
+      var regardable = !!chemin;
+      var visuel = !!d.visuel && etage === "asset" && geste !== "joindre";
       var numero = l.version || 1;
       var nouvelle = null;
       var gardait = false;
@@ -407,7 +649,7 @@ window.IMAGE = (function () {
        * dit comme un remplacement. */
       var enAttente = null;
       if (visuel) {
-        var v = estVideo(chemin) ? { review: chemin } : { vignette: chemin };
+        var v = d.visuel;
         if (geste === "nouvelle" && projet) {
           /* Ce que la version d'avant garde se lit après le dépôt : une image
            * posée après sa décision n'était pas la sienne. */
@@ -419,9 +661,11 @@ window.IMAGE = (function () {
           if (c && !c.objet.verdict && !VERSIONS.visuelDe(l, c.numero).absent) enAttente = c.numero;
           VERSIONS.poserVisuel(l, v);
         }
-        else if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
+        else ["vignette", "review", "hd", "original"].forEach(function (k) {
+          if (v[k]) l[k] = v[k]; else if (k !== "vignette") delete l[k];
+        });
       }
-      var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
+      var fich = PRODUCTION.poser(l, etage, f.name, chemin, "");
       patienter(null);
       if (!muet) {
         DEPOT.enregistrer();
@@ -430,16 +674,18 @@ window.IMAGE = (function () {
          * guillemets et les deux-points tiennent à ce qui les précède. */
         AVIS.fait(O.typo(nouvelle
           ? "« " + f.name + " » devient la\u00a0V" + nouvelle.n + " " + titre + "."
-            + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + ecart
+            + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + (d.horsHd ? HORS_HD : "") + ecart
           : visuel && geste === "remplacer"
-          ? "« " + f.name + " » remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision." + ecart
+          ? "« " + f.name + " » remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision."
+            + (d.horsHd ? HORS_HD : "") + ecart
           : enAttente
-          ? "« " + f.name + " » devient le visuel de la\u00a0V" + enAttente + " " + titre + ", toujours en attente de décision." + ecart
+          ? "« " + f.name + " » devient le visuel de la\u00a0V" + enAttente + " " + titre + ", toujours en attente de décision."
+            + (d.horsHd ? HORS_HD : "") + ecart
           : "« " + f.name + " » est au dossier " + titre + "."
-          + (visuel ? "  Il se regarde depuis la carte."
+          + (visuel ? "  Il se regarde depuis la carte." + (d.horsHd ? HORS_HD : "")
             : geste === "joindre" && regardable ? "  Il est joint à la\u00a0V" + numero + ", sans changer son visuel."
             : regardable ? "  Il se range à côté de la pièce, sans remplacer son visuel."
-            : nonDepose ? "  Il n'a pas pu être déposé ici : seul son nom entre à la base. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce."
+            : d.nonDepose ? "  Il n'a pas pu être déposé ici : seul son nom entre à la base. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce."
             : "  Le fichier reste où il est : seul son nom entre à la base.")
           + ecart));
       }
@@ -451,8 +697,7 @@ window.IMAGE = (function () {
      * la question d'abord, avant que le fichier ne parte. Là où rien ne peut
      * partir (la démonstration, une page ouverte sans serveur), le refus
      * vient seul, sans question avant. */
-    var visuelPossible = etage === "asset" && (aReduire || (!!REGARDABLES[ext] && f.size <= PLAFOND_MO * 1024 * 1024))
-      && !demonstration() && location.protocol !== "file:" && !!window.fetch;
+    var visuelPossible = etage === "asset" && montrable && (!original || f.size <= plafond) && enLigne;
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
     if (choix && choix.action === "demander") {
       if (muet) { geste = choix.parDefaut; recevoir(); return; }
@@ -473,7 +718,7 @@ window.IMAGE = (function () {
 
     function illisible() {
       patienter(null);
-      AVIS.refus(aReduire && !REGARDABLES[ext]
+      AVIS.refus(aReduire && !PHOTOS[ext]
         ? O.typo("« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau.")
         : "Image illisible.");
       apres(false);
@@ -498,66 +743,117 @@ window.IMAGE = (function () {
       img.src = local.url;
     }
 
-    /* Lire l'image et la réduire ; si elle ne se lit pas, le dire ici.
-     * L'adresse locale du fichier évite de le recopier en base64 : une photo
-     * de 28 Mo se réduit plus vite. */
+    /* Lire la photo et en tirer ses rendus ; si elle ne se lit pas, le dire
+     * ici. Son adresse locale évite de la recopier en base64 : une photo de
+     * 28 Mo se réduit plus vite. */
     function preparer(suite) {
       patienter("Préparation de « " + f.name + " »…");
-      var reduite = garde(function (r) { if (!r) { illisible(); return; } suite(r); });
-      var local = adresse(f);
-      if (local) { reduire(local.url, function (r) { local.liberer(); reduite(r); }); return; }
-      var lecteur = new FileReader();
-      lecteur.onerror = function () { patienter(null); AVIS.refus("Fichier illisible."); apres(false); };
-      lecteur.onload = garde(function () { reduire(String(lecteur.result), reduite); });
-      lecteur.readAsDataURL(f);
+      rendus(f, garde(function (r, nonLu) {
+        if (r) { suite(r); return; }
+        if (nonLu) { patienter(null); AVIS.refus("Fichier illisible."); apres(false); return; }
+        illisible();
+      }));
+    }
+
+    function refuser(e) {
+      patienter(null);
+      AVIS.refus(O.typo(refusEnvoi(e, "Ce fichier", f.name)));
+      apres(false);
     }
 
     function recevoir(pret) {
-      try { envoyer(pret); } catch (e) { echec(e); }
+      try { traiter(pret); } catch (e) { echec(e); }
     }
 
-    function envoyer(pret) {
-      /* Le PDF d'un BAT est la pièce elle-même, comme la photo d'un bon
-       * signé : il monte avec les preuves (deposerPreuve) et s'ouvre depuis le
-       * suivi, au lieu d'entrer par son seul nom. Trop lourd, en démonstration
-       * ou hors ligne, il entre par son nom, comme avant ; refusé par le
-       * serveur (réseau, taille, droits), aussi : le refus est dit, et le nom
-       * entre quand même, comme il entrait toujours avant. */
-      if (etage === "bat" && ext === "pdf" && f.size <= PLAFOND_MO * 1024 * 1024 && !demonstration()
-          && location.protocol !== "file:" && window.fetch) {
+    /* Ce que devient le fichier, une fois la question répondue (envoyer est
+     * l'envoi au serveur). */
+    function traiter(pret) {
+      if (original) { recevoirOriginal(); return; }
+
+      /* Ce qui ne se regarde pas n'a rien à faire sur ce serveur. */
+      if (!photo) { inscrire({ emplacement: "" }); return; }
+      if (!peutEnvoyer(apres)) return;
+
+      /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
+       * de la poser. Devenue visuel, elle monte en vignette puis en rendu
+       * haute définition ; si seul ce dernier échoue, la vignette suffit à
+       * poser le visuel, et l'avis le dit. */
+      var base = "assets/review/livrables/" + l.id + "-" + O.id("f");
+      var visuelVoulu = etage === "asset" && geste !== "joindre";
+      function suite(r) {
         patienter("Envoi de « " + f.name + " »…");
-        deposerPreuve(f, function (chemin) {
-          if (chemin) inscrire(chemin, true); else inscrire("", false, true);
+        if (!visuelVoulu) {
+          envoyer(base + ".jpg", r.hd || r.vignette, f.name, function (e) {
+            if (e) { refuser(e); return; }
+            inscrire({ emplacement: base + ".jpg" });
+          });
+          return;
+        }
+        envoyer(base + ".jpg", r.vignette, f.name, function (e) {
+          if (e) { refuser(e); return; }
+          if (!r.hd) { inscrire({ emplacement: base + ".jpg", visuel: { vignette: base + ".jpg" } }); return; }
+          envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) {
+            inscrire({ emplacement: base + ".jpg", horsHd: !!e2,
+              visuel: e2 ? { vignette: base + ".jpg" } : { vignette: base + ".jpg", hd: base + "-hd.jpg" } });
+          });
         });
-        return;
       }
+      if (pret) suite(pret); else preparer(suite);
+    }
 
-      /* Ce qui ne se regarde pas n'a rien à faire sur ce disque. */
-      if (!REGARDABLES[ext] && !aReduire) { inscrire("", false); return; }
-
-      if (f.size > PLAFOND_MO * 1024 * 1024 && !aReduire) {
+    /* Un original monte tel quel : un film se juge sur ce qui a été monté, un
+     * GIF garde son animation, un BAT en PDF est la pièce elle-même. Le PDF
+     * trop lourd, en démonstration ou hors ligne, entre par son nom, comme
+     * avant ; refusé par le serveur, aussi : le refus est dit, et le nom
+     * entre quand même. Un film ou un GIF refusé ne se juge pas sur son nom :
+     * rien n'entre. */
+    function recevoirOriginal() {
+      var pdf = ext === "pdf";
+      if (f.size > plafond) {
+        if (pdf) { inscrire({ emplacement: "" }); return; }
         AVIS.refus(O.typo("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
-          + "Au-delà de " + PLAFOND_MO + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
+          + "Au-delà de " + plafondMo() + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
           + "de revue plus léger, le master reste sur le Drive."));
         apres(false);
         return;
       }
+      if (pdf && !enLigne) { inscrire({ emplacement: "" }); return; }
+      if (!peutEnvoyer(apres)) return;
+      var chemin = ORIGINAUX + l.id + "-" + O.id("f") + "." + ext;
+      /* Au-delà de 2 Mo, l'avis de progression de l'envoi dit déjà qu'il part. */
+      patienter("Envoi de « " + f.name + " »…", f.size >= SUIVI_OCTETS);
+      envoyer(chemin, f, f.name, function (e) {
+        if (e) {
+          if (!pdf) { refuser(e); return; }
+          patienter(null);
+          AVIS.refus(O.typo(refusEnvoi(e, "Ce fichier", f.name)));
+          inscrire({ emplacement: "", nonDepose: true });
+          return;
+        }
+        if (pdf) { inscrire({ emplacement: chemin }); return; }
+        if (FILMS[ext]) { inscrire({ emplacement: chemin, visuel: { review: chemin, original: chemin } }); return; }
+        imageFixe(function (fixe) {
+          inscrire({ emplacement: chemin, visuel: fixe ? { vignette: fixe, review: chemin, original: chemin }
+            : { vignette: chemin, original: chemin } });
+        });
+      }, pdf ? "application/pdf" : null);
+    }
 
-      function chemin(x) { return "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + x; }
-
-      /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
-       * de la poser, comme une vignette. Un film part tel quel — le réduire
-       * serait juger le montage sur autre chose que ce qui a été monté. */
-      if (pret) { patienter("Envoi de « " + f.name + " »…"); monter(chemin("jpg"), pret, inscrire, apres); return; }
-      if (ext === "mp4" || ext === "webm") {
-        patienter("Envoi de « " + f.name + " »…");
-        var lecteur = new FileReader();
-        lecteur.onerror = function () { patienter(null); AVIS.refus("Fichier illisible."); apres(false); };
-        lecteur.onload = garde(function () { monter(chemin(ext), String(lecteur.result), inscrire, apres); });
-        lecteur.readAsDataURL(f);
-        return;
-      }
-      preparer(function (reduite) { monter(chemin("jpg"), reduite, inscrire, apres); });
+    /* Un GIF devenu visuel : les listes montrent sa première image, fixe et
+     * légère (une vignette de 900 px) ; la revue, le zoom et la comparaison,
+     * le GIF lui-même, animé. Sans image fixe (un GIF que le navigateur ne
+     * décode pas), le GIF sert aussi de vignette. */
+    function imageFixe(suite) {
+      if (!(etage === "asset" && geste !== "joindre")) { suite(null); return; }
+      ouvrirImage(f, function (img, liberer) {
+        if (!img) { suite(null); return; }
+        rendre(img, LARGEUR, QUALITE, function (b) {
+          liberer();
+          if (!b) { suite(null); return; }
+          var c = "assets/review/livrables/" + l.id + "-" + O.id("f") + ".jpg";
+          envoyer(c, b, f.name, function (e) { suite(e ? null : c); });
+        });
+      });
     }
   }
 
@@ -577,31 +873,12 @@ window.IMAGE = (function () {
   function apercu(f, ext) {
     var local = adresse(f);
     if (!local) return null;
-    var film = ext === "mp4" || ext === "webm";
+    var film = !!FILMS[ext];
     var noeud = film
       ? O.el("video.vsd-media", { src: local.url, muted: "muted", preload: "metadata", playsinline: "playsinline", "aria-hidden": "true" })
       : O.el("img.vsd-media", { src: local.url, alt: "" });
-    if (!film) noeud.addEventListener("error", function () { if (noeud.parentNode) noeud.parentNode.removeChild(noeud); }, { once: true });
+    noeud.addEventListener("error", function () { if (noeud.parentNode) noeud.parentNode.removeChild(noeud); }, { once: true });
     return { noeud: noeud, liberer: local.liberer };
-  }
-
-  function monter(chemin, donnee, apres, siRefus) {
-    if (demonstration()) { AVIS.refus(DEMO_REFUS.charAt(0).toUpperCase() + DEMO_REFUS.slice(1) + "."); if (siRefus) siRefus(false); return; }
-    if (location.protocol === "file:" || !window.fetch) {
-      AVIS.refus("Ce fichier n'a pas été déposé. " + HORS_LIGNE);
-      if (siRefus) siRefus(false);
-      return;
-    }
-    fetch(chemin, { method: "PUT", headers: { "Content-Type": "text/plain" }, body: donnee })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        if (!j || !j.ok) throw new Error("refus");
-        apres(chemin, true);
-      })
-      .catch(function () {
-        AVIS.refus("Ce fichier n'a pas été enregistré. " + REFUSE);
-        if (siRefus) siRefus(false);
-      });
   }
 
   /* Une preuve qui n'a pas d'adresse : la photo d'un BAT signé, la capture
@@ -616,44 +893,74 @@ window.IMAGE = (function () {
       AVIS.refus("Joignez une photo, une capture ou un PDF.");
       apres(null); return;
     }
-    if (f.size > PLAFOND_MO * 1024 * 1024) {
+    if (f.size > PLAFOND_PREUVE_MO * 1048576) {
       AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. Au-delà de "
-        + PLAFOND_MO + " Mo, joignez plutôt son lien.");
+        + PLAFOND_PREUVE_MO + " Mo, joignez plutôt son lien.");
       apres(null); return;
     }
-    var lecteur = new FileReader();
-    lecteur.onerror = function () { AVIS.refus("Fichier illisible."); apres(null); };
-    lecteur.onload = function () {
-      var donnee = String(lecteur.result);
-      var base = "assets/review/preuves/" + O.id("preuve");
-      function poser(chemin, d) { monter(chemin, d, function (c) { apres(c); }, function () { apres(null); }); }
-      if (ext === "pdf") { poser(base + ".pdf", donnee.replace(/^data:[^;,]*/, "data:application/pdf")); return; }
-      reduire(donnee, function (reduite) {
-        if (!reduite) { AVIS.refus("Image illisible."); apres(null); return; }
-        poser(base + ".jpg", reduite);
-      }, 1800);
-    };
-    lecteur.readAsDataURL(f);
+    if (!peutEnvoyer(function () { apres(null); })) return;
+    var base = "assets/review/preuves/" + O.id("preuve");
+    function poser(chemin, corps, type) {
+      envoyer(chemin, corps, f.name, function (e) {
+        if (e) { AVIS.refus(refusEnvoi(e, "Ce fichier", f.name)); apres(null); return; }
+        apres(chemin);
+      }, type);
+    }
+    if (ext === "pdf") { poser(base + ".pdf", f, "application/pdf"); return; }
+    ouvrirImage(f, function (img, liberer, illisible) {
+      if (!img) { AVIS.refus(illisible ? "Fichier illisible." : "Image illisible."); apres(null); return; }
+      rendre(img, 1800, QUALITE, function (b) {
+        liberer();
+        if (!b) { AVIS.refus("Image illisible."); apres(null); return; }
+        poser(base + ".jpg", b);
+      });
+    });
   }
 
   /* Le sélecteur de fichier, pour un livrable. `type` : l'étage, quand
    * l'écran le connaît ; `accepte`, les fichiers que le sélecteur propose ;
-   * `image`, le bouton du visuel (voir accueillir). */
+   * `image`, le bouton du visuel (voir accueillir). « Poser un fichier »
+   * prend plusieurs fichiers d'un coup : ils se rangent comme un dossier de
+   * rendus (lot). Un étage précis, ou le visuel, n'en prend qu'un. */
   function importer(l, apres, type, accepte, image) {
     var entree = document.createElement("input");
     entree.type = "file";
     if (accepte) entree.accept = accepte;
+    var plusieurs = !type && !image;
+    if (plusieurs) entree.multiple = true;
     entree.addEventListener("change", function () {
-      accueillir(l, entree.files[0], apres, false, type, image);
+      var fs = [].slice.call(entree.files || []);
+      if (plusieurs && fs.length > 1) { lot(l, fs, apres); return; }
+      accueillir(l, fs[0], apres, false, type, image);
     });
     entree.click();
+  }
+
+  /* Plusieurs fichiers d'un coup, choisis ou lâchés sur une pièce : ils se
+   * rangent comme un dossier de rendus. Chacun cherche sa pièce dans le
+   * projet (apparier) ; ce qui ne ressemble à aucune reste sur celle-ci.
+   * L'appariement se montre avant d'être posé (VUE_LIVRAISON.arbitrer) :
+   * un artwork rangé sous la mauvaise pièce s'imprime. Sans cet écran, seuls
+   * les appariements sûrs quittent la pièce. */
+  function lot(l, fichiers, apres) {
+    var p = window.VERSIONS ? VERSIONS.projetDe(l) : null;
+    var ls = p ? (p.livrables || []).filter(function (x) { return !x.annule; }) : [];
+    if (ls.indexOf(l) === -1) ls.push(l);
+    if (p && window.VUE_LIVRAISON && VUE_LIVRAISON.arbitrer) {
+      VUE_LIVRAISON.arbitrer(p, ls, fichiers, function () { if (apres) apres(true); }, null, l);
+      return;
+    }
+    poserLot(apparier(ls, fichiers).map(function (r) {
+      return { f: r.f, l: r.etat === "sur" && r.l ? r.l : l };
+    }), function (bilan) { if (apres) apres(!!(bilan && bilan.faits)); });
   }
 
   /* Rendre un nœud capable de recevoir un fichier lâché dessus.
    *
    * C'est le raccourci qui rend l'import tenable : on n'ouvre rien, on tire le
    * fichier du Finder sur la carte du livrable. Le nœud le dit en le montrant
-   * — sans retour visuel, personne ne devine qu'un dépôt est possible. */
+   * — sans retour visuel, personne ne devine qu'un dépôt est possible.
+   * Plusieurs fichiers lâchés ensemble se rangent comme un lot. */
   function accepterDepot(noeud, l, apres) {
     if (!noeud || !l) return noeud;
     noeud.setAttribute("data-depot", "1");
@@ -665,8 +972,9 @@ window.IMAGE = (function () {
     noeud.addEventListener("drop", function (e) {
       e.preventDefault(); e.stopPropagation();
       noeud.classList.remove("survol-depot");
-      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) accueillir(l, f, apres);
+      var fs = [].slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+      if (fs.length > 1) lot(l, fs, apres);
+      else if (fs[0]) accueillir(l, fs[0], apres);
     });
     return noeud;
   }
@@ -815,9 +1123,9 @@ window.IMAGE = (function () {
   }
 
   return { choisir: choisir, ranger: ranger, poser: poser, estFichier: estFichier,
-    estVideo: estVideo, source: source, media: media,
+    estVideo: estVideo, source: source, hd: hd, media: media,
     vignette: vignette, bouton: bouton, poids: poids, parcourir: parcourir,
     importer: importer, accueillir: accueillir, accepterDepot: accepterDepot, deposerPreuve: deposerPreuve,
     boutonImport: boutonImport, proche: proche, extension: extension,
-    apparier: apparier, poserLot: poserLot, mots: mots };
+    apparier: apparier, poserLot: poserLot, lot: lot, mots: mots, plafondMo: plafondMo };
 })();

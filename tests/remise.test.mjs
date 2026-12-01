@@ -680,7 +680,7 @@ async function televersement() {
   const { ctx } = x.s;
   x.envois = []; x.toiles = []; x.largeur = 2400;
   ctx.fetch = (url, o) => {
-    x.envois.push({ url, methode: o.method, corps: o.body });
+    x.envois.push({ url, methode: o.method, corps: o.body, type: (o.headers || {})['Content-Type'] });
     return Promise.resolve(x.reponse || { ok: true, json: () => Promise.resolve({ ok: true }) });
   };
   ctx.FileReader = class { readAsDataURL(f) { setImmediate(() => { this.result = f.donnee; this.onload(); }); } };
@@ -700,10 +700,12 @@ const deposer = (IMAGE, f) => new Promise(r => IMAGE.deposerPreuve(f, r));
 test('une pièce jointe se dépose : la photo réduite à 1800 px, le PDF tel quel, sous un chemin reconnu comme preuve', async () => {
   const x = await televersement();
   const { IMAGE, REMISE } = x.s.ctx;
-  const pdf = await deposer(IMAGE, { name: 'bon-de-livraison.pdf', size: 4096, donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' });
+  const bon = { name: 'bon-de-livraison.pdf', size: 4096, type: 'application/octet-stream', donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' };
+  const pdf = await deposer(IMAGE, bon);
   assert.match(pdf, /^assets\/review\/preuves\/preuve-[a-z0-9]+\.pdf$/);
-  assert.deepEqual(x.envois[0], { url: pdf, methode: 'PUT', corps: 'data:application/pdf;base64,JVBERi0xLjQK' },
-    'le PDF part tel quel, déclaré application/pdf pour le serveur');
+  assert.equal(x.envois[0].corps, bon, 'le PDF part tel quel, en binaire, sans passer par une donnée base64');
+  assert.deepEqual([x.envois[0].url, x.envois[0].methode, x.envois[0].type], [pdf, 'PUT', 'application/pdf'],
+    'déclaré application/pdf pour le serveur, même reçu sans type');
   assert.equal(x.toiles.length, 0, 'un PDF ne passe pas par le canevas');
   assert.ok(REMISE.preuveValide({ type: 'fichier', chemin: pdf }));
   const photo = await deposer(IMAGE, { name: 'BON-SIGNE.PNG', size: 2 * 1048576, donnee: 'data:image/png;base64,iVBORw0K' });
@@ -714,13 +716,13 @@ test('une pièce jointe se dépose : la photo réduite à 1800 px, le PDF tel qu
   assert.deepEqual(x.s.refus, []);
 });
 
-test('une pièce jointe est refusée : extension inconnue, plus de 16 Mo, refus du serveur, vitrine', async () => {
+test('une pièce jointe est refusée : extension inconnue, plus de 24 Mo, refus du serveur, vitrine', async () => {
   const x = await televersement();
   const { IMAGE, DEPOT } = x.s.ctx;
   assert.equal(await deposer(IMAGE, { name: 'bon.heic', size: 1000, donnee: 'data:image/heic;base64,AAAA' }), null);
   assert.match(x.s.refus.at(-1), /photo, une capture ou un PDF/);
-  assert.equal(await deposer(IMAGE, { name: 'bon.pdf', size: 17 * 1048576, donnee: 'data:application/pdf;base64,JVBE' }), null);
-  assert.match(x.s.refus.at(-1), /pèse 17 Mo\. Au-delà de 16 Mo/);
+  assert.equal(await deposer(IMAGE, { name: 'bon.pdf', size: 25 * 1048576, donnee: 'data:application/pdf;base64,JVBE' }), null);
+  assert.match(x.s.refus.at(-1), /pèse 25 Mo\. Au-delà de 24 Mo/);
   assert.equal(x.envois.length, 0, 'rien ne part au serveur');
   x.reponse = { ok: false, json: () => Promise.resolve({ ok: false }) };
   assert.equal(await deposer(IMAGE, { name: 'bon.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' }), null);
@@ -751,16 +753,20 @@ test('« Poser le BAT » range la photo à l’étage du BAT, sans remplacer le 
   assert.equal(ci.vignette, visuel.emplacement);
 });
 
-test('le PDF posé à l’étage du BAT monte sur le serveur comme celui joint à la livraison ; un .ai n’entre que par son nom, et le suivi le dit', async () => {
+test('le PDF posé à l’étage du BAT monte tel quel sous originaux/ ; un .ai n’entre que par son nom, et le suivi le dit', async () => {
   const x = await televersement();
   const { IMAGE, REMISE } = x.s.ctx;
   const dits = [];
   x.s.ctx.AVIS.fait = m => dits.push(m);
   const { ci, p } = x;
-  const pdf = await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-imprimeur.pdf', size: 4096, donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' }, r, false, 'bat'));
+  /* 150 Mo : au-delà des 16 Mo d'avant, sous le plafond d'un original (200 Mo). */
+  const fichier = { name: 'BAT-imprimeur.pdf', size: 150 * 1048576, donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' };
+  const pdf = await new Promise(r => IMAGE.accueillir(ci, fichier, r, false, 'bat'));
   assert.deepEqual([pdf.type, pdf.nom, pdf.signataire], ['bat', 'BAT-imprimeur.pdf', null]);
-  assert.match(pdf.emplacement, /^assets\/review\/preuves\/preuve-[a-z0-9]+\.pdf$/);
-  assert.deepEqual([x.envois.at(-1).url, x.envois.at(-1).corps], [pdf.emplacement, 'data:application/pdf;base64,JVBERi0xLjQK']);
+  assert.match(pdf.emplacement, /^assets\/review\/originaux\/L-ci-f-[a-z0-9]+\.pdf$/);
+  assert.deepEqual([x.envois.at(-1).url, x.envois.at(-1).corps, x.envois.at(-1).type], [pdf.emplacement, fichier, 'application/pdf'],
+    'le fichier part tel quel, en binaire');
+  assert.equal(x.toiles.length, 0, 'un PDF ne passe pas par le canevas');
   assert.ok(REMISE.fichierServi(pdf.emplacement), 'il s’ouvre depuis le suivi');
   assert.match(dits.at(-1), /se range à côté de la pièce/);
   /* Un .ai ne se regarde pas : rien ne part au serveur, seul son nom entre. */

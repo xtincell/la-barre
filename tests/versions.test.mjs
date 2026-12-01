@@ -680,8 +680,12 @@ test('trois versions : choisir l’avant et l’après, et retrouver la façon d
 function navigateur(s, o = {}) {
   const envois = [], faits = [], entrees = [];
   const creer = s.ctx.document.createElement;
+  /* Le canevas rend un JPEG en binaire (toBlob) : « REDUIT-900 », « REDUIT-2400 ». */
+  s.ctx.Blob = Blob;
   s.ctx.document.createElement = t => {
-    if (t === 'canvas') return { width: 0, height: 0, getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/jpeg;base64,UkVEVUlU' };
+    if (t === 'canvas') return { width: 0, height: 0, getContext: () => ({ drawImage() {} }),
+      toBlob(rendre, type) { rendre(new Blob(['REDUIT-' + this.width], { type })); },
+      toDataURL: () => 'data:image/jpeg;base64,UkVEVUlU' };
     const n = creer(t);
     n.focus = () => { s.focus = n; };
     if (t === 'input') { n.click = () => {}; entrees.push(n); }
@@ -689,16 +693,22 @@ function navigateur(s, o = {}) {
   };
   s.ctx.FileReader = class { readAsDataURL(f) { this.result = 'data:' + (f.type || 'application/octet-stream') + ';base64,AAAA'; this.onload(); } };
   s.ctx.Image = class {
-    set src(v) { if (o.casse) { this.onerror(); return; } this.width = 4000; this.height = 3000; this.onload(); }
+    set src(v) { if (o.casse) { this.onerror(); return; } this.width = o.largeur || 4000; this.height = 3000; this.onload(); }
   };
-  s.ctx.fetch = (chemin, x) => { envois.push([chemin, x.method, x.body]); return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) }); };
+  s.ctx.fetch = (chemin, x) => {
+    envois.push([chemin, x.method, x.body, x.headers || {}]);
+    const r = o.reponse ? o.reponse(chemin) : null;
+    return Promise.resolve(r || { ok: true, json: () => Promise.resolve({ ok: true }) });
+  };
   s.ctx.AVIS.fait = m => faits.push(m);
-  /* Choisir un fichier dans le sélecteur que le bouton vient d'ouvrir. */
-  const choisir = f => { const e = entrees.pop(); e.files = [f]; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
+  /* Choisir un ou plusieurs fichiers dans le sélecteur que le bouton vient d'ouvrir. */
+  const choisir = (...fs) => { const e = entrees.pop(); e.files = fs; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
   return { envois, faits, entrees, choisir };
 }
+const lire = corps => typeof corps === 'string' ? corps : corps.text();
+const V2visuel = l => l.versions.find(v => v.n === 2).visuel;
 
-test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent une vignette réduite, comme avant', async () => {
+test('« Poser un visuel » sur une pièce : un PNG lourd part en vignette et en HD, un GIF tel quel', async () => {
   const { s, p, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], { version: 1 });
   const nav = navigateur(s);
   let rafraichi = 0;
@@ -706,33 +716,47 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   assert.equal(b.textContent, 'Poser un visuel');
   cliquer(b);
   const entree = nav.entrees[nav.entrees.length - 1];
-  assert.equal(entree.accept, 'image/*,video/mp4,video/webm', 'le sélecteur propose ce qui est accepté');
+  assert.equal(entree.accept, 'image/*,video/mp4,video/webm,video/quicktime,video/x-m4v,.mov,.m4v', 'le sélecteur propose ce qui est accepté');
+  assert.equal(entree.multiple, undefined, 'le visuel est un seul fichier');
   nav.choisir({ name: 'kv-print.png', type: 'image/png', size: 30 * 1048576 });
   await attendre();
   assert.equal(s.refus.length, 0, 'un PNG de 30 Mo n’est pas refusé : il est réduit avant de partir');
-  assert.equal(nav.envois.length, 1);
+  assert.equal(nav.envois.length, 2, 'la vignette, puis le rendu haute définition');
   assert.match(nav.envois[0][0], /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
-  assert.equal(nav.envois[0][2], 'data:image/jpeg;base64,UkVEVUlU', 'ce qui part est la vignette réduite, pas le PNG');
-  assert.equal(l.vignette, nav.envois[0][0]);
+  assert.equal(nav.envois[1][0], nav.envois[0][0].replace(/\.jpg$/, '-hd.jpg'));
+  assert.deepEqual(await Promise.all(nav.envois.map(e => lire(e[2]))), ['REDUIT-900', 'REDUIT-2400'],
+    'ce qui part est réduit à 900 px et à 2 400 px, en binaire, pas le PNG');
+  assert.deepEqual(nav.envois.map(e => [e[3]['Content-Type'], e[3]['X-La-Barre-Taille']]), [['image/jpeg', '10'], ['image/jpeg', '11']]);
+  assert.deepEqual([l.vignette, l.hd], [nav.envois[0][0], nav.envois[1][0]]);
+  assert.equal(s.ctx.IMAGE.source(l), l.hd, 'la revue, le zoom et l’annotation montrent le rendu HD');
   assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.type, f.emplacement, f.version])), [['kv-print.png', 'asset', l.vignette, 1]]);
   assert.equal(rafraichi, 1);
-  assert.match(plat(nav.faits.pop()), /« kv-print\.png » est au dossier de Livrable L\.\s+Il se regarde depuis la carte\./);
+  assert.match(plat(nav.faits.pop()), /« kv-print\.png » est au dossier de Livrable L\.\s+Il se regarde depuis la carte\.$/);
   /* Un GIF, sur une version qui attend des modifs : la question, puis la V2. */
   l.versions[0].verdict = 'retour';
   l.versions[0].motif = 'Le logo plus grand';
   const juge = s.ctx.IMAGE.bouton(l, () => { rafraichi++; });
   assert.equal(juge.textContent, 'Déposer un nouveau visuel', 'une version jugée ne promet plus de « remplacer » son visuel');
   cliquer(juge);
-  nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 2 * 1048576 });
+  const gif = { name: 'anim.gif', type: 'image/gif', size: 2 * 1048576 };
+  nav.choisir(gif);
   const question = s.dernier();
   assert.match(texte(question), /Demandé\u00a0: «\u00a0Le logo plus grand\u00a0»/);
   assert.equal(s.focus && s.focus.textContent, 'Déposer comme\u00a0V2', 'le focus est sur le geste attendu, pas sur la croix');
-  assert.equal(nav.envois.length, 1, 'rien ne part avant la réponse');
+  assert.equal(nav.envois.length, 2, 'rien ne part avant la réponse');
   cliquer(bouton(question, 'Déposer comme\u00a0V2'));
   await attendre();
-  assert.equal(nav.envois.length, 2);
-  assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.vignette])),
-    [[1, 'retour', nav.envois[0][0]], [2, null, nav.envois[1][0]]], 'le GIF devient le visuel de la V2 ; la V1 garde le sien');
+  assert.equal(nav.envois.length, 4);
+  assert.match(nav.envois[2][0], /^assets\/review\/originaux\/L-f-[a-z0-9]+\.gif$/);
+  assert.equal(nav.envois[2][2], gif, 'le GIF part tel quel, sans canevas : il garde son animation');
+  assert.match(nav.envois[3][0], /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/);
+  assert.equal(await lire(nav.envois[3][2]), 'REDUIT-900', 'les listes montrent sa première image, fixe et légère');
+  assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.vignette, v.visuel && (v.visuel.hd || v.visuel.review)])),
+    [[1, 'retour', nav.envois[0][0], nav.envois[1][0]], [2, null, nav.envois[3][0], nav.envois[2][0]]],
+    'le GIF devient le visuel de la V2 ; la V1 garde le sien, en HD');
+  assert.deepEqual([l.vignette, l.review, l.original, l.hd], [nav.envois[3][0], nav.envois[2][0], nav.envois[2][0], undefined]);
+  assert.equal(s.ctx.IMAGE.source(l), l.review, 'la revue montre le GIF animé');
+  assert.equal(s.ctx.IMAGE.source(V2visuel(l)), l.review);
   assert.equal(nav.faits.pop(), fr('« anim.gif » devient la V2 de Livrable L. La V1 garde son visuel.'));
   assert.equal(rafraichi, 2);
   void p;
@@ -779,7 +803,7 @@ test('ce que le bouton du visuel ne peut pas poser est dit, sans rien envoyer : 
   /* Ce qui n'est ni une image ni un film ne devient pas le visuel. */
   cliquer(s.ctx.IMAGE.bouton(l, () => {}));
   nav.choisir({ name: 'brief.pdf', type: 'application/pdf', size: 2048 });
-  assert.match(s.refus.pop(), /«\u00a0brief\.pdf\u00a0» n'est ni une image ni un film MP4 ou WebM/);
+  assert.match(s.refus.pop(), /«\u00a0brief\.pdf\u00a0» n'est ni une image ni un film\u00a0: il ne peut pas devenir le visuel/);
   assert.deepEqual([nav.envois.length, (l.fichiers || []).length], [0, 0]);
 });
 
@@ -836,7 +860,8 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   await attendre();
   assert.ok(fini, 'la V2 est déposée');
   assert.equal(affiches.size, 0, 'l’avis d’attente s’efface quand le fichier est posé');
-  assert.deepEqual([nav.envois.length, nav.envois[0][2], l.version], [1, 'data:image/jpeg;base64,UkVEVUlU', 2]);
+  assert.deepEqual([nav.envois.length, l.version], [2, 2]);
+  assert.deepEqual(await Promise.all(nav.envois.map(e => lire(e[2]))), ['REDUIT-900', 'REDUIT-2400'], 'la vignette et le rendu HD');
   assert.equal(nav.faits.pop(), fr('« kv-lourd.png » devient la V2 de Livrable L. La V1 garde son visuel.'));
 
   /* Sans question (une pièce jamais soumise), l'avis vient aussitôt le
@@ -854,7 +879,7 @@ test('une photo lourde : la question s’ouvre tout de suite, la préparation se
   neuve.s.ctx.IMAGE.accueillir(neuve.l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
   lectures2[1].onload();
   await attendre();
-  assert.deepEqual([nav2.envois.length, neuve.s.refus.length], [1, 0], 'après un refus, la pièce reçoit le fichier suivant');
+  assert.deepEqual([nav2.envois.length, neuve.s.refus.length], [2, 0], 'après un refus, la pièce reçoit le fichier suivant');
 });
 
 /* La question refermée sans réponse, par la croix, Échap ou le voile
@@ -916,7 +941,7 @@ test('une préparation qui casse en route libère la pièce : le refus se dit, e
   await attendre();
   assert.equal(s.refus.length, 0, 'aucun « fichier encore en préparation »');
   assert.ok(resultats[2], 'le fichier suivant est posé');
-  assert.equal(nav.envois.length, 1);
+  assert.equal(nav.envois.length, 2, 'sa vignette et son rendu HD');
 });
 
 test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel, et l’avis nomme la pièce', async () => {
@@ -926,14 +951,22 @@ test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel,
   nav.choisir({ name: 'affiche-print.png', type: 'image/png', size: 27 * 1048576 });
   await attendre();
   assert.equal(s.refus.length, 0, 'un PNG de 27 Mo n’est pas refusé par « Poser un fichier » quand le bouton du visuel l’accepte');
-  assert.equal(nav.envois.length, 1);
-  assert.equal(nav.envois[0][2], 'data:image/jpeg;base64,UkVEVUlU', 'ce qui part est l’image réduite');
-  assert.equal(l.vignette, nav.envois[0][0]);
+  assert.equal(nav.envois.length, 2);
+  assert.deepEqual(await Promise.all(nav.envois.map(e => lire(e[2]))), ['REDUIT-900', 'REDUIT-2400'], 'ce qui part est l’image réduite');
+  assert.deepEqual([l.vignette, l.hd], [nav.envois[0][0], nav.envois[1][0]]);
   assert.match(plat(nav.faits.pop()), /^« affiche-print\.png » est au dossier d’Affiche 4×3\./, '« d’ » devant une voyelle');
-  /* Un film trop lourd reste refusé : il ne se réduit pas. */
+  /* Un film de 27 Mo part tel quel ; au-delà de 200 Mo, il est refusé : il ne se réduit pas. */
   s.ctx.IMAGE.importer(l, () => {});
-  nav.choisir({ name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 });
-  assert.match(s.refus.pop(), /«\u00a0spot\.mp4\u00a0» pèse 27 Mo/);
+  const spot = { name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 };
+  nav.choisir(spot);
+  await attendre();
+  assert.deepEqual([nav.envois.length, nav.envois[2][2]], [3, spot]);
+  assert.match(nav.envois[2][0], /^assets\/review\/originaux\/L-f-[a-z0-9]+\.mp4$/);
+  assert.deepEqual([l.review, l.original], [nav.envois[2][0], nav.envois[2][0]]);
+  s.ctx.IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'spot-master.mov', type: 'video/quicktime', size: 250 * 1048576 });
+  assert.match(s.refus.pop(), /«\u00a0spot-master\.mov\u00a0» pèse 250 Mo\. Au-delà de 200 Mo, le fichier ne se dépose pas ici/);
+  assert.equal(nav.envois.length, 3, 'rien ne part');
   /* La version suivante nomme la pièce de la même façon. L'affiche posée
    * plus haut l'a été avant la soumission de la V1 : c'est son visuel. */
   l.fichiers[0].quand = '2026-11-02T08:00:00.000Z';
@@ -1056,8 +1089,9 @@ test('une version validée sans visuel reçoit le fichier qui arrive, et sa ferm
   s.ctx.IMAGE.accueillir(l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
   await attendre();
   const chemin = nav.envois[0][0];
-  assert.equal(V.posteApres(l, 1, { vignette: chemin }), true, 'le fichier est posé après la décision');
-  assert.equal(V.recu(l, 1, { vignette: chemin }), true, 'la V1 l’a reçu');
+  const visuel = { vignette: chemin, hd: nav.envois[1][0] };
+  assert.equal(V.posteApres(l, 1, visuel), true, 'le fichier est posé après la décision');
+  assert.equal(V.recu(l, 1, visuel), true, 'la V1 l’a reçu');
   assert.equal(V.visuelDe(l, 1).vignette, chemin);
   s.ctx.VERSION.ouvrir(l, 'client', 'Une déclinaison de plus', null);
   const fermeture = l.versions.filter(v => v.close_le).pop();

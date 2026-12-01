@@ -504,6 +504,10 @@ window.MAISON_BASE = (function () {
      * du seuil on ne propose rien ; deux candidats plus proches que la marge
      * font hésiter plutôt que trancher. */
     appariement: { seuil: 0.45, marge: 0.12 },
+
+    /* Le plafond d'un original déposé tel quel (un film, un GIF, un PDF), en
+     * mégaoctets. Il suit LA_BARRE_PLAFOND_MO du serveur, qui reste juge. */
+    fichiers: { plafondMo: 200 },
   },
 
   /* Palette du poste de travail. */

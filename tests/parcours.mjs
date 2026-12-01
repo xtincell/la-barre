@@ -337,13 +337,14 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForURL('**/#/projets/PRJ-demo/livrables/L-demo');
   await page.getByRole('heading',{level:1,name:'Affiche de lancement'}).waitFor();
-  // « Poser un fichier » ouvre le sélecteur du système, pas un formulaire ;
-  // décrire un fichier resté sur le Drive est le geste second.
+  // « Poser un fichier » ouvre le sélecteur du système, pas un formulaire, et
+  // prend plusieurs fichiers d'un coup ; décrire un fichier resté sur le
+  // Drive est le geste second.
   const [selecteur] = await Promise.all([
     page.waitForEvent('filechooser'),
     page.getByRole('button', { name:'Poser un fichier', exact:true }).click(),
   ]);
-  assert.equal(selecteur.isMultiple(), false);
+  assert.equal(selecteur.isMultiple(), true);
   assert.equal(await page.getByRole('dialog', { name:'Décrire un fichier' }).count(), 0, 'Aucun formulaire de description ne s’ouvre');
   const decrire = page.getByRole('button', { name:'Décrire un fichier sans le déposer' });
   await decrire.first().waitFor();
@@ -1126,13 +1127,75 @@ try {
       assert.ok(i < 79, 'La V6 est ouverte dans le fichier servi');
       await new Promise(r => setTimeout(r, 100));
     }
+    // Plusieurs fichiers d'un coup, depuis la pièce : ils passent par
+    // l'appariement, et ce qui ne ressemble à aucune autre pièce reste sur
+    // celle-ci. La photo plus large que la vignette monte en vignette et en
+    // rendu haute définition, que la revue et le zoom montrent ; le PDF monte
+    // tel quel et s'ouvre depuis la pièce.
+    const grand = Buffer.from((await principal.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 1200; c.height = 800;
+      const g = c.getContext('2d'); g.fillStyle = '#c7501f'; g.fillRect(0, 0, 1200, 800);
+      g.fillStyle = '#ffffff'; g.fillRect(120, 120, 480, 320);
+      return c.toDataURL('image/png');
+    })).split(',')[1], 'base64');
+    const maquettePdf = Buffer.concat([Buffer.from('%PDF-1.4\n% maquette de recette\n'), Buffer.alloc(3 * 1024 * 1024, 32)]);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [plusieurs] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Poser un fichier', exact: true }).click()]);
+    assert.equal(plusieurs.isMultiple(), true, '« Poser un fichier » prend plusieurs fichiers');
+    await plusieurs.setFiles([{ name: 'kv-grand.png', mimeType: 'image/png', buffer: grand },
+      { name: 'maquette-print.pdf', mimeType: 'application/pdf', buffer: maquettePdf }]);
+    const lotPiece = principal.getByRole('dialog', { name: 'Déposer 2 fichiers' });
+    await lotPiece.getByText('restent sur « Affiche de lancement »', { exact: false }).waitFor();
+    assert.deepEqual(await lotPiece.locator('select').evaluateAll(ns => ns.map(n => n.value)), ['L-demo', 'L-demo']);
+    await lotPiece.getByRole('button', { name: 'Poser ce qui est apparié', exact: true }).click();
+    await principal.getByText('2 fichiers sont au dossier.', { exact: false }).waitFor();
+    const apresLot = await livrableServi();
+    assert.match(apresLot.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
+    assert.equal(apresLot.hd, apresLot.vignette.replace(/\.jpg$/, '-hd.jpg'));
+    const largeurs = await principal.evaluate(async chemins => Promise.all(chemins.map(src => new Promise(ok => {
+      const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = src;
+    }))), [apresLot.vignette, apresLot.hd]);
+    assert.deepEqual(largeurs, [900, 1200], 'La vignette fait 900 px ; le rendu HD garde la largeur de la photo');
+    const maquette = apresLot.fichiers.find(f => f.nom === 'maquette-print.pdf');
+    assert.match(maquette.emplacement, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.pdf$/);
+    const pdfServi = await telecharger(maquette.emplacement);
+    assert.deepEqual([pdfServi.statut, pdfServi.type, pdfServi.octets.length], [200, 'application/pdf', maquettePdf.length]);
+    assert.ok(pdfServi.octets.equals(maquettePdf), 'Le PDF est servi tel quel');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/6');
+    const toileHd = principal.locator('.rvp-plan .rvp-toile img');
+    await toileHd.waitFor();
+    assert.equal(await toileHd.getAttribute('src'), apresLot.hd, 'La revue montre le rendu HD');
+    await principal.locator('.rvp-liens').getByRole('button', { name: 'Agrandir le visuel', exact: true }).click();
+    const zoomHd = principal.getByRole('dialog', { name: 'Aperçu du visuel' });
+    assert.equal(await zoomHd.locator('img').getAttribute('src'), apresLot.hd, 'Le zoom aussi');
+    await principal.keyboard.press('Escape');
+    await zoomHd.waitFor({ state: 'detached' });
+    // Un GIF devient le visuel tel quel : sans canevas, il garde son animation.
+    const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixGif] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    assert.equal(choixGif.isMultiple(), false, 'Le visuel est un seul fichier');
+    await choixGif.setFiles({ name: 'anim.gif', mimeType: 'image/gif', buffer: GIF });
+    await principal.getByText('« anim.gif » est au dossier', { exact: false }).waitFor();
+    const avecGif = await livrableServi();
+    assert.match(avecGif.review, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.gif$/);
+    assert.match(avecGif.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/, 'Les listes montrent une image fixe');
+    assert.deepEqual([avecGif.original, avecGif.hd], [avecGif.review, undefined]);
+    const gifServi = await telecharger(avecGif.review);
+    assert.deepEqual([gifServi.statut, gifServi.type], [200, 'image/gif']);
+    assert.ok(gifServi.octets.equals(GIF), 'Le GIF est servi tel quel');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/6');
+    await toileHd.waitFor();
+    assert.equal(await toileHd.getAttribute('src'), avecGif.review, 'La revue montre le GIF, animé');
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));

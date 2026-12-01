@@ -224,11 +224,16 @@ window.VUE_LIVRAISON = (function () {
    * Un appariement automatique qui se trompe range un artwork sous le mauvais
    * SKU, et cette erreur-là s'imprime. On affiche donc ce qui va se passer,
    * ligne par ligne, on laisse trancher ce qui hésite, et on ne pose que ce
-   * qui est décidé. Ce qui ne correspond à rien reste dehors, visible. */
-  function arbitrer(p, ls, fichiers, rafraichir, ou) {
+   * qui est décidé. Ce qui ne correspond à rien reste dehors, visible.
+   *
+   * `ici` : la pièce où les fichiers ont été choisis ou lâchés (IMAGE.lot).
+   * Ce qui ne ressemble à aucune pièce y reste, au lieu de rester dehors :
+   * c'est là qu'on l'a déposé. */
+  function arbitrer(p, ls, fichiers, rafraichir, ou, ici) {
     var r = IMAGE.apparier(ls, fichiers);
     var choix = {};
-    r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ""; });
+    r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ici ? ici.id : ""; });
+    var nomIci = ici ? (window.KV && KV.titre ? KV.titre(ici) : ici.nom) : "";
 
     var surs = r.filter(function (x) { return x.etat === "sur"; }).length;
     var hesite = r.filter(function (x) { return x.etat === "hesite"; }).length;
@@ -260,7 +265,8 @@ window.VUE_LIVRAISON = (function () {
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
           el("span.arb-e", {}, x.etat === "sur" ? "appariement sûr"
-            : x.etat === "hesite" ? "deux cases se valent — tranche"
+            : x.etat === "hesite" ? "deux cases se valent — tranchez"
+            : ici ? "ne ressemble à aucune autre pièce : reste sur « " + nomIci + " »"
             : "ne correspond à aucune case")),
         el("div.arb-c", {}, sel));
     });
@@ -270,8 +276,10 @@ window.VUE_LIVRAISON = (function () {
       UI.banniere(aucun ? "rouge" : "",
         surs + (surs > 1 ? " fichiers trouvent leur case" : " fichier trouve sa case")
         + (hesite ? ", " + hesite + " hésitent entre deux — le nom ne suffit pas à trancher" : "")
-        + (aucun ? ", " + aucun + " ne correspondent à rien et resteront dehors" : "")
-        + ".  Rien n'est posé tant que tu n'as pas validé : un artwork rangé sous le "
+        + (aucun ? (ici ? ", " + aucun + (aucun > 1 ? " ne ressemblent" : " ne ressemble") + " à aucune autre pièce et "
+            + (aucun > 1 ? "restent" : "reste") + " sur « " + nomIci + " »"
+            : ", " + aucun + " ne correspondent à rien et resteront dehors") : "")
+        + ".  Rien n'est posé tant que vous n'avez pas validé : un artwork rangé sous le "
         + "mauvais SKU s'imprime."),
 
       el("div.arb", {}, lignes),
@@ -298,5 +306,5 @@ window.VUE_LIVRAISON = (function () {
     ));
   }
 
-  return { rendre: rendre };
+  return { rendre: rendre, arbitrer: arbitrer };
 })();
