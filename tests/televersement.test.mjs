@@ -106,10 +106,13 @@ test('au-delà du plafond : 413, le plafond est dit, rien n’est écrit', async
 
 test('un chemin qui remonte, ou hors des médias, est refusé (403) sans rien écrire', async () => {
   for (const chemin of ['/assets/review/originaux/../../../servir.mjs', '/assets/review/originaux/..%2F..%2Fpiege.gif',
-    '/assets/review/%2e%2e/%2e%2e/piege.mov', '/assets/review/originaux/piege.exe', '/assets/production/x.gif', '/piege.gif']) {
+    '/assets/review/%2e%2e/%2e%2e/piege.mov', '/assets/review/originaux/piege.exe', '/assets/production/x.gif', '/piege.gif',
+    /* « /assets/review/ » au milieu d'un chemin n'ouvre pas l'écriture ailleurs. */
+    '/app/assets/review/originaux/piege.mov', '/la-barre/assets/review/vignettes/piege.jpg']) {
     const r = await brut(chemin, [Buffer.from('GIF89a')]);
     assert.equal(r.statut, 403, chemin);
   }
+  await assert.rejects(stat(join(root, 'app')), { code: 'ENOENT' }, 'rien n’est écrit sous app/');
   await assert.rejects(stat(join(root, 'piege.gif')), { code: 'ENOENT' });
   assert.match(await readFile(join(root, 'servir.mjs'), 'utf8'), /servir\.mjs — serveur statique/, 'servir.mjs est intact');
 });

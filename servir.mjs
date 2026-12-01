@@ -486,13 +486,16 @@ function publicationAutorisee(chemin) {
 //
 // Le GIF y entre tel quel (le réduire sur un canevas tuerait son animation),
 // comme le film exporté d'After Effects ou de Premiere (.mov, .m4v).
+//
+// Le chemin part de la racine : « /app/assets/review/originaux/x.mov »
+// écrirait 200 Mo sous app/.
 function vignetteAutorisee(chemin) {
   if (chemin.includes("..")) return false;
-  return /(?:^|\/)assets\/review\/[a-zA-Z0-9._/-]+\.(jpg|jpeg|png|webp|gif|mp4|webm|mov|m4v|pdf)$/i.test(chemin);
+  return /^\/?assets\/review\/[a-zA-Z0-9._/-]+\.(jpg|jpeg|png|webp|gif|mp4|webm|mov|m4v|pdf)$/i.test(chemin);
 }
 
 function estOriginal(chemin) {
-  return /(?:^|\/)assets\/review\/originaux\/[a-zA-Z0-9._-]+$/.test(chemin);
+  return /^\/?assets\/review\/originaux\/[a-zA-Z0-9._-]+$/.test(chemin);
 }
 
 // ————— Les médias, reçus en flux —————
