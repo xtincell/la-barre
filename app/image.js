@@ -192,10 +192,14 @@ window.IMAGE = (function () {
   }
 
   /* Le bouton qui pose ou remplace une vignette. Sur une pièce, le visuel
-   * entre comme un fichier déposé (accueillir) : une version jugée ne change
-   * pas d'image, le nouveau visuel propose la version suivante. */
+   * entre comme un fichier déposé (accueillir). Une version jugée ne change
+   * pas d'image : le nouveau visuel propose la version suivante, ou de le
+   * joindre, et le bouton ne promet plus de « remplacer » ce qui a été regardé. */
   function bouton(objet, apres) {
     var piece = !!(window.VERSIONS && VERSIONS.projetDe(objet));
+    var montre = !!(objet && (objet.vignette || (piece && source(objet))));
+    var c = piece ? VERSIONS.courante(objet) : null;
+    var juge = !!(c && c.objet.verdict);
     return O.el("button.b", {
       type: "button",
       onclick: function () {
@@ -206,7 +210,7 @@ window.IMAGE = (function () {
           if (apres) apres();
         });
       },
-    }, objet && objet.vignette ? "Remplacer le visuel" : "Poser un visuel");
+    }, !montre ? "Poser un visuel" : juge ? "Déposer un nouveau visuel" : "Remplacer le visuel");
   }
 
   /* ————————————————————— Importer ce qui a été rendu ————————————————————— */
@@ -277,8 +281,8 @@ window.IMAGE = (function () {
    * visuel, le fichier propose d'abord la version suivante (« Déposer comme
    * V2 ») : jamais le visuel d'une version jugée n'est écrasé. Un lot déposé
    * sans question (`muet`) prend la réponse la plus sûre : la version
-   * suivante après des modifs demandées, la pièce jointe sur une version
-   * validée, le remplacement sur une version pas encore jugée. */
+   * suivante après des modifs demandées ou un refus, la pièce jointe sur une
+   * version validée, le remplacement sur une version pas encore jugée. */
   function accueillir(l, f, apres, muet, type) {
     if (!f) { if (apres) apres(false); return; }
     var ext = extension(f.name);
@@ -295,17 +299,23 @@ window.IMAGE = (function () {
       var visuel = regardable && etage === "asset" && geste !== "joindre";
       var numero = l.version || 1;
       var nouvelle = null;
+      var gardait = false;
       if (visuel) {
         var v = estVideo(chemin) ? { review: chemin } : { vignette: chemin };
-        if (geste === "nouvelle" && projet) nouvelle = VERSIONS.deposer(projet, l, v);
+        if (geste === "nouvelle" && projet) {
+          gardait = !VERSIONS.visuelDe(l, numero).absent;
+          nouvelle = VERSIONS.deposer(projet, l, v);
+        }
         else if (window.VERSIONS) VERSIONS.poserVisuel(l, v);
         else if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
       }
       var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
       if (!muet) {
         DEPOT.enregistrer();
+        var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
         AVIS.fait(nouvelle
-          ? "« " + f.name + " » devient la V" + nouvelle.n + " de " + l.nom + ". La V" + numero + " garde son visuel." + ecart
+          ? "« " + f.name + " » devient la V" + nouvelle.n + " de " + titre + "."
+            + (gardait ? " La V" + numero + " garde son visuel." : "") + ecart
           : "« " + f.name + " » est au dossier de " + l.nom + "."
           + (visuel ? "  Il se regarde depuis la carte."
             : geste === "joindre" && regardable ? "  Il est joint à la V" + numero + ", sans changer son visuel."
@@ -326,11 +336,13 @@ window.IMAGE = (function () {
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
     if (choix && choix.action === "demander") {
       if (muet) { geste = choix.parDefaut; recevoir(); return; }
+      var vue = apercu(f, ext);
       VERSIONS.proposer(projet, l, f.name, choix, function (reponse) {
+        if (vue) vue.liberer();
         if (!reponse) { if (apres) apres(false); return; }
         geste = reponse;
         recevoir();
-      });
+      }, vue ? vue.noeud : null);
       return;
     }
     recevoir();
@@ -378,6 +390,22 @@ window.IMAGE = (function () {
       };
       lecteur.readAsDataURL(f);
     }
+  }
+
+  /* Le fichier choisi, vu avant de répondre à la question : une adresse
+   * locale, libérée une fois la réponse donnée. Rien ne part. */
+  function apercu(f, ext) {
+    var url = null;
+    try {
+      if (typeof Blob !== "undefined" && f instanceof Blob && window.URL && URL.createObjectURL) url = URL.createObjectURL(f);
+    } catch (e) { url = null; }
+    if (!url) return null;
+    var film = ext === "mp4" || ext === "webm";
+    var noeud = film
+      ? O.el("video.vsd-media", { src: url, muted: "muted", preload: "metadata", playsinline: "playsinline", "aria-hidden": "true" })
+      : O.el("img.vsd-media", { src: url, alt: "" });
+    if (!film) noeud.addEventListener("error", function () { if (noeud.parentNode) noeud.parentNode.removeChild(noeud); }, { once: true });
+    return { noeud: noeud, liberer: function () { try { URL.revokeObjectURL(url); } catch (e) { /* déjà libérée */ } } };
   }
 
   function monter(chemin, donnee, apres, siRefus) {

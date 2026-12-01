@@ -91,7 +91,10 @@
 .vsd p { margin: 0; line-height: 1.5; }
 .vsd-demande { padding: 8px 12px; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
 .vsd .form-actions { flex-wrap: wrap; }
-.vsd .b { white-space: normal; text-align: start; }
+.vsd .b { min-height: 44px; white-space: normal; text-align: start; }
+.vsd-apercu { display: grid; gap: 4px; justify-items: start; margin: 0; font-size: 13px; color: var(--clair-terne); overflow-wrap: anywhere; }
+.vsd-media { display: block; max-width: min(100%, 240px); max-height: 160px; object-fit: contain; background: var(--surface-3); border-radius: 6px; }
+.vsd-suite { font-size: 13px; color: var(--clair-terne); }
 
 /* Comparer deux versions : côte à côte, superposées, ou sous un rideau. La
  * scène prend les proportions de l'image ; on la tire au doigt (un glissement

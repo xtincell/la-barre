@@ -147,9 +147,11 @@ test('un dépôt propose la version suivante quand la version est jugée ou a d�
   assert.deepEqual([modifs.action, modifs.remplacer, modifs.joindre, modifs.parDefaut, modifs.motif],
     ['demander', false, true, 'nouvelle', 'Agrandir le pack'], 'des modifs demandées : la V2, même sans visuel');
   assert.equal((await cas(soumise('reserve'), { version: 1 })).parDefaut, 'nouvelle');
+  const hors = await cas(soumise('hors'), { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
+  assert.deepEqual([hors.action, hors.parDefaut, hors.valide], ['demander', 'nouvelle', false], 'un refus « hors brief » : la version suivante');
   assert.equal((await cas(soumise('approuve'), { version: 1 })).action, 'poser', 'validée sans visuel : le fichier arrive');
   const validee = await cas(soumise('approuve'), { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
-  assert.deepEqual([validee.action, validee.remplacer, validee.parDefaut], ['demander', false, 'joindre'],
+  assert.deepEqual([validee.action, validee.remplacer, validee.parDefaut, validee.valide], ['demander', false, 'joindre', true],
     'une version validée ne change jamais d’image');
   /* Un visuel hérité de la version d'avant n'est pas celui de la V2 : il se remplace sans question. */
   const herite = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour' }],
@@ -290,4 +292,61 @@ test('« Comparer » ne s’offre que si les deux versions ont un visuel', async
   const srcs = parcourir(panneau, n => n.tagName === 'IMG').map(n => n.getAttribute('src'));
   assert.deepEqual(srcs, ['assets/review/livrables/v1.jpg', 'assets/review/livrables/v2.jpg']);
   assert.equal(parcourir(panneau, n => n.tagName === 'SELECT').length, 0, 'deux versions : rien à choisir');
+});
+
+/* Le bouton du visuel, rejoué jusqu'au serveur : un faux sélecteur de
+ * fichier, un faux lecteur, une fausse image que le navigateur décode, un
+ * faux canevas qui la réduit, un faux serveur. `casse` : l'image ne se lit
+ * pas (un HEIC hors de Safari). */
+function navigateur(s, o = {}) {
+  const envois = [], faits = [], entrees = [];
+  const creer = s.ctx.document.createElement;
+  s.ctx.document.createElement = t => {
+    if (t === 'canvas') return { width: 0, height: 0, getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/jpeg;base64,UkVEVUlU' };
+    const n = creer(t);
+    n.focus = () => { s.focus = n; };
+    if (t === 'input') { n.click = () => {}; entrees.push(n); }
+    return n;
+  };
+  s.ctx.FileReader = class { readAsDataURL(f) { this.result = 'data:' + (f.type || 'application/octet-stream') + ';base64,AAAA'; this.onload(); } };
+  s.ctx.Image = class {
+    set src(v) { if (o.casse) { this.onerror(); return; } this.width = 4000; this.height = 3000; this.onload(); }
+  };
+  s.ctx.fetch = (chemin, x) => { envois.push([chemin, x.method, x.body]); return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) }); };
+  s.ctx.AVIS.fait = m => faits.push(m);
+  /* Choisir un fichier dans le sélecteur que le bouton vient d'ouvrir. */
+  const choisir = f => { const e = entrees.pop(); e.files = [f]; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
+  return { envois, faits, entrees, choisir };
+}
+
+test('« Déposer un nouveau visuel » sur une version validée : joindre d’abord, rouvrir la pièce en second', async () => {
+  const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
+    { version: 1, vignette: 'assets/review/livrables/L-v1.jpg' });
+  const nav = navigateur(s);
+  const b = s.ctx.IMAGE.bouton(l, () => {});
+  assert.equal(b.textContent, 'Déposer un nouveau visuel');
+  cliquer(b);
+  nav.choisir({ name: 'mise-en-situation.png', type: 'image/png', size: 1048576 });
+  const question = s.dernier();
+  const actions = parcourir(question, n => n.tagName === 'BUTTON').map(n => [n.textContent, /\bor\b/.test(n.className)]);
+  assert.deepEqual(actions, [['Joindre à la V1 sans changer son visuel', true], ['Rouvrir la pièce en V2', false], ['Annuler', false]],
+    'le bouton principal joint le fichier ; rouvrir la pièce vient en second');
+  assert.equal(s.focus && s.focus.textContent, 'Joindre à la V1 sans changer son visuel', 'Entrée ne rouvre pas la pièce');
+  assert.match(texte(question), /la V1 validée reste visible ; la V2 devra être validée, le BAT et la remise attendront/);
+  assert.match(texte(question), /La V1 a reçu « Validé » le 4 nov\./);
+  cliquer(bouton(question, 'Joindre à la V1 sans changer son visuel'));
+  await attendre();
+  assert.deepEqual([l.versions.length, l.version, l.vignette], [1, 1, 'assets/review/livrables/L-v1.jpg'], 'la pièce reste validée, avec son visuel');
+  assert.deepEqual(copie(l.fichiers.map(f => [f.nom, f.version, f.emplacement])), [['mise-en-situation.png', 1, nav.envois[0][0]]]);
+  assert.match(nav.faits.pop(), /Il est joint à la V1, sans changer son visuel\./);
+});
+
+test('la question dit la vérité : une version en attente n’a pas encore de décision', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
+    { version: 1, vignette: 'assets/review/vignettes/a.jpg' });
+  V.proposer(p, l, 'kv-v2.png', V.choix(l), () => {});
+  const t = texte(s.dernier());
+  assert.match(t, /La V1 a déjà un visuel, en attente de décision\./);
+  assert.match(t, /« kv-v2\.png » peut devenir la V2\. La V1 restera visible\./);
+  assert.doesNotMatch(t, /avec sa décision/);
 });

@@ -335,22 +335,27 @@ window.VERSIONS = (function () {
 
   /* ————————————————————— Déposer sur une pièce jugée ————————————————————— */
 
-  /* Ce qu'un nouveau visuel propose. Sans version soumise, il se pose. Une
-   * version qui attend des modifs, ou qui a déjà son visuel, se voit proposer
-   * la suivante : jamais une version jugée ne change d'image après coup. */
+  /* Ce qu'un nouveau visuel propose. Sans version soumise, il se pose : un
+   * brouillon que personne n'a encore regardé se remplace, c'est un choix.
+   * Une version qui attend des modifs, refusée, ou qui a déjà son visuel, se
+   * voit proposer la suivante : jamais une version jugée ne change d'image
+   * après coup. Sur une version validée, le geste sûr vient d'abord : joindre
+   * le fichier sans rouvrir la pièce ; la rouvrir reste possible, en second.
+   * `parDefaut` est la réponse d'un lot déposé sans question. */
   function choix(l) {
     var c = courante(l);
     if (!c) return { action: "poser" };
     var verdict = c.objet.verdict || null;
     var montre = !!vivant(l);
     var propre = montre && proprietaire(l) === c.numero;
-    var aRevoir = verdict === "retour" || verdict === "reserve";
+    var aRevoir = verdict === "retour" || verdict === "reserve" || verdict === "hors";
     if (!aRevoir && !propre && !(verdict && montre)) return { action: "poser", numero: c.numero };
+    var parDefaut = aRevoir ? "nouvelle" : verdict ? "joindre" : "remplacer";
     return {
       action: "demander", numero: c.numero, suivant: prochain(l), verdict: verdict,
       motif: c.objet.motif || "", juge_le: c.objet.juge_le || null,
-      remplacer: !verdict, joindre: !!verdict,
-      parDefaut: aRevoir ? "nouvelle" : verdict ? "joindre" : "remplacer",
+      remplacer: !verdict, joindre: !!verdict, valide: !!verdict && !aRevoir,
+      avaitVisuel: montre, parDefaut: parDefaut,
     };
   }
 
@@ -367,8 +372,13 @@ window.VERSIONS = (function () {
   }
 
   /* La question, posée une fois, avant que le fichier ne parte. `suite`
-   * reçoit « nouvelle », « remplacer », « joindre », ou null. */
-  function proposer(p, l, nom, c, suite) {
+   * reçoit « nouvelle », « remplacer », « joindre », ou null. `apercu` : une
+   * adresse locale du fichier choisi, pour le voir avant de répondre.
+   *
+   * Le premier bouton est le geste attendu, et il reçoit le focus : la
+   * version suivante après des modifs demandées ou un refus ; la pièce jointe
+   * sur une version validée, qu'un clic par réflexe ne doit pas rouvrir. */
+  function proposer(p, l, nom, c, suite, apercu) {
     var el = O.el;
     var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
     var enDessus = !!document.querySelector(".panneau[role='dialog']");
@@ -380,25 +390,35 @@ window.VERSIONS = (function () {
         fini = true; fermer(); suite(geste);
       };
     }
+    var n = c.numero, k = c.suivant;
     var verdict = c.verdict ? nomVerdict(c.verdict) : null;
     var situation = c.verdict
-      ? "La V" + c.numero + " a reçu « " + (verdict || "une décision") + " »"
-        + (c.juge_le ? " le " + O.joli(c.juge_le) : "") + " : son visuel reste celui qui a été regardé."
-      : "La V" + c.numero + " a déjà un visuel, en attente de décision.";
+      ? "La V" + n + " a reçu « " + (verdict || "une décision") + " »"
+        + (c.juge_le ? " le " + O.joli(c.juge_le, true) : "") + " : son visuel reste celui qui a été regardé."
+      : "La V" + n + " a déjà un visuel, en attente de décision.";
+    var motif = !c.motif ? null
+      : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé : « " + c.motif + " »"
+      : c.verdict === "hors" ? "Motif du refus : « " + c.motif + " »" : null;
+    var deposer = el("button.b" + (c.valide ? "" : ".or"), { type: "button", "data-geste": "deposer-version",
+      onclick: repondre("nouvelle") }, (c.valide ? "Rouvrir la pièce en V" : "Déposer comme V") + k);
+    var joindre = c.joindre ? el("button.b" + (c.valide ? ".or" : ".nu"), { type: "button", "data-geste": "joindre-version",
+      onclick: repondre("joindre") }, "Joindre à la V" + n + " sans changer son visuel") : null;
+    var remplacer = c.remplacer ? el("button.b", { type: "button", onclick: repondre("remplacer") },
+      "Remplacer le visuel de la V" + n) : null;
+    var garde = "La V" + n + " restera visible" + (c.verdict ? ", avec sa décision." : ".");
     var corps = el("div.vsd", {},
+      apercu ? el("figure.vsd-apercu", {}, apercu, el("figcaption", {}, nom)) : null,
       el("p", {}, situation),
-      c.motif && (c.verdict === "retour" || c.verdict === "reserve")
-        ? el("p.vsd-demande", {}, "Demandé : « " + c.motif + " »") : null,
-      el("p", {}, "« " + nom + " » peut devenir la V" + c.suivant + ". La V" + c.numero + " restera visible, avec sa décision."),
-      el("div.form-actions", {},
-        el("button.b.or", { type: "button", "data-geste": "deposer-version", onclick: repondre("nouvelle") },
-          "Déposer comme V" + c.suivant),
-        c.remplacer ? el("button.b", { type: "button", onclick: repondre("remplacer") },
-          "Remplacer le visuel de la V" + c.numero) : null,
-        c.joindre ? el("button.b.nu", { type: "button", onclick: repondre("joindre") },
-          "Joindre à la V" + c.numero + " sans changer son visuel") : null,
-        el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")));
+      motif ? el("p.vsd-demande", {}, motif) : null,
+      c.valide
+        ? el("p", {}, "« " + nom + " » peut être joint à la V" + n + " : la pièce reste validée.")
+        : el("p", {}, "« " + nom + " » peut devenir la V" + k + ". " + garde),
+      el("div.form-actions", {}, c.valide ? [joindre, deposer] : [deposer, remplacer, joindre],
+        el("button.b.nu", { type: "button", onclick: repondre(null) }, "Annuler")),
+      c.valide ? el("p.vsd-suite", {}, "Rouvrir la pièce en V" + k + " : la V" + n + " validée reste visible ; la V" + k
+        + " devra être validée, le BAT et la remise attendront.") : null);
     (enDessus ? PANNEAU.sur : PANNEAU.ouvrir)("Nouveau fichier", titre, corps);
+    (c.valide ? joindre : deposer).focus();
   }
 
   return {

@@ -736,6 +736,24 @@ try {
     const visuel = (await livrableServi()).vignette;
     assert.match(visuel, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
     assert.equal((await telecharger(visuel)).statut, 200);
+    // La V3 est validée : un nouveau visuel se joint d'abord, et rouvrir la
+    // pièce vient en second ; Entrée ne la rouvre pas par réflexe.
+    const avantValidee = await livrableServi();
+    const [choixValidee] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Déposer un nouveau visuel', exact: true }).click()]);
+    await choixValidee.setFiles({ name: 'simulation.png', mimeType: 'image/png', buffer: PNG });
+    const surValidee = principal.getByRole('dialog', { name: 'Nouveau fichier' });
+    const principalValidee = surValidee.locator('.form-actions .b').first();
+    assert.equal(await principalValidee.textContent(), 'Joindre à la V3 sans changer son visuel', 'Le bouton principal joint le fichier');
+    assert.match(await principalValidee.getAttribute('class'), /\bor\b/);
+    assert.ok(await principalValidee.evaluate(n => n === document.activeElement), 'Le focus est sur le bouton principal');
+    await surValidee.getByRole('button', { name: 'Rouvrir la pièce en V4', exact: true }).waitFor();
+    await surValidee.getByText('le BAT et la remise attendront', { exact: false }).waitFor();
+    await surValidee.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await surValidee.waitFor({ state: 'detached' });
+    const apresValidee = await livrableServi();
+    assert.deepEqual([apresValidee.version, apresValidee.vignette, (apresValidee.fichiers || []).length, apresValidee.versions.length],
+      [3, visuel, (avantValidee.fichiers || []).length, avantValidee.versions.length], 'Annuler ne change rien');
     await poserEtage(/Poser le BAT/, { name: 'bon-signe.png', mimeType: 'image/png', buffer: PNG });
     const avecBat = await livrableServi();
     const batPose = avecBat.fichiers.filter(f => f.type === 'bat');
