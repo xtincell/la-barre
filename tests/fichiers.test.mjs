@@ -272,8 +272,8 @@ test('le PowerPoint prend le rendu HD en ligne, l’original du disque en local'
   const { s } = await installation();
   /* La Barre servie par La Fusée s'ouvre sur …/la-barre/index.html. */
   s.ctx.location.href = 'https://exemple.test/la-barre/index.html#/projets/P';
-  await s.charger('export-pptx', ['originaux', 'adresse']);
-  const { originaux, adresse } = s.interne['export-pptx'];
+  await s.charger('export-pptx', ['originaux', 'adresse', 'bilan']);
+  const { originaux, adresse, bilan } = s.interne['export-pptx'];
   const dossier = { livrables: [
     { vignette: 'assets/review/livrables/L-f-a.jpg', hd: 'assets/review/livrables/L-f-a-hd.jpg', master: 'Downloads/MATANGA — EXPORT DU TRAVAIL/kv/a.png' },
     { vignette: 'assets/review/livrables/L-f-b.jpg', hd: 'assets/review/livrables/L-f-z-hd.jpg' },
@@ -291,6 +291,20 @@ test('le PowerPoint prend le rendu HD en ligne, l’original du disque en local'
    * entrée HD jamais servie n'annonce pas « haute définition ». */
   const autre = originaux({ livrables: [{ vignette: 'assets/review/livrables/L-f-d.jpg', hd: 'assets/review/livrables/L-f-d-hd.jpg' }] });
   assert.deepEqual([enLigne['assets/review/livrables/L-f-a.jpg'].servi, autre['assets/review/livrables/L-f-d.jpg'].servi], [true, undefined]);
+  /* Chaque image prise par les diapositives est comptée, fine ou en aperçu ;
+   * un film ne compte pas comme une image. Un seul KV en HD ne fait pas un
+   * deck en haute définition. */
+  adresse('assets/review/livrables/L-f-c.jpg', enLigne);
+  adresse('assets/review/originaux/L-f-film.mp4', enLigne, true);
+  assert.equal(copie(enLigne).vus, undefined, 'le compte ne se mêle pas aux entrées du relevé');
+  assert.deepEqual({ ...enLigne.vus }, { 'assets/review/livrables/L-f-a.jpg': true, 'assets/review/livrables/L-f-c.jpg': false });
+  assert.equal(bilan({ pages: 13, hd: true, fines: 1, apercus: 12 }),
+    'PowerPoint exporté (13 diapositives, 1 image en haute définition, les autres en aperçu).');
+  assert.equal(bilan({ pages: 13, hd: true, fines: 3, apercus: 1 }),
+    'PowerPoint exporté (13 diapositives, 3 images en haute définition, l\'autre en aperçu).');
+  assert.equal(bilan({ pages: 4, hd: true, fines: 4, apercus: 0 }), 'PowerPoint exporté (4 diapositives, images en haute définition).');
+  assert.equal(bilan({ pages: 4, originaux: true, fines: 2, apercus: 0 }), 'PowerPoint exporté (4 diapositives, images originales).');
+  assert.equal(bilan({ pages: 4, fines: 0, apercus: 3 }), 'PowerPoint exporté (4 diapositives, aperçus : les originaux sont au disque, sur l\'iMac).');
   s.ctx.DISQUE.local = true;
   assert.deepEqual(copie(originaux(dossier)['assets/review/livrables/L-f-a.jpg']), { url: '/disque/matanga/kv/a.png', original: true },
     'en local, l’original du disque passe devant');

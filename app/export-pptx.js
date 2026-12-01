@@ -68,6 +68,10 @@ window.EXPORT_PPTX = (function () {
    * son adresse et d'où elle vient. */
   function originaux(p) {
     var m = {};
+    /* Les images que les diapositives ont prises, et si chacune l'a été à son
+     * adresse fine (adresse) : non énumérable, pour ne pas se confondre avec
+     * les entrées du relevé. */
+    Object.defineProperty(m, "vus", { value: {} });
     var local = !!(window.DISQUE && DISQUE.local);
     (function voir(o) {
       if (!o || typeof o !== "object") return;
@@ -87,9 +91,12 @@ window.EXPORT_PPTX = (function () {
    * en adresse absolue : on retire le dossier de la page (« …/la-barre/ »,
    * que la page soit ouverte sur « index.html » ou non) pour retrouver le
    * chemin que porte le dossier. L'entrée servie est marquée : l'avis ne
-   * parle que des images que les diapositives ont vraiment prises. */
-  function adresse(src, hd) {
+   * parle que des images que les diapositives ont vraiment prises. Chaque
+   * image (pas un film : `film`) est comptée, fine ou en aperçu (bilan). */
+  var IMAGE_MATRICIELLE = /(\.(jpe?g|png|webp|gif)$)|(^data:image\/(jpeg|png|webp|gif)[;,])/i;
+  function adresse(src, hd, film) {
     var brut = String(src || "").replace(location.href.split("#")[0].replace(/[^/]*$/, ""), "");
+    if (!film && hd.vus && IMAGE_MATRICIELLE.test(brut)) hd.vus[brut] = !!hd[brut];
     if (hd[brut]) { hd[brut].servi = true; return hd[brut].url; }
     return window.DISQUE && !/^(data|blob|https?):/.test(brut) ? DISQUE.src(brut) : src;
   }
@@ -332,7 +339,7 @@ window.EXPORT_PPTX = (function () {
         var o = pouces(img.b);
         o.data = img.data;
         if (n.tagName === "VIDEO" && n.getAttribute("src")) {
-          return lireFichier(adresse(n.getAttribute("src"), hd)).then(function (v) {
+          return lireFichier(adresse(n.getAttribute("src"), hd, true)).then(function (v) {
             if (!v) { slide.addImage(o); return; }
             var m = pouces(img.b);
             m.type = "video"; m.data = v.replace(/^data:/, ""); m.cover = img.data;
@@ -465,11 +472,24 @@ window.EXPORT_PPTX = (function () {
     var b = { x: (L - w) / 2, y: (H - h) / 2 + 40, w: w, h: h };
     var o = { x: b.x * POUCE, y: b.y * POUCE, w: b.w * POUCE, h: b.h * POUCE };
     taches.push(rasteriser(adresse(v.getAttribute("poster"), hd), b, "cover", null).then(function (img) {
-      return lireFichier(adresse(v.getAttribute("src"), hd)).then(function (vid) {
+      return lireFichier(adresse(v.getAttribute("src"), hd, true)).then(function (vid) {
         if (vid) slide.addMedia(Object.assign({ type: "video", data: vid.replace(/^data:/, ""), cover: img ? img.data : undefined }, o));
         else if (img) slide.addImage(Object.assign({ data: img.data }, o));
       });
     }));
+  }
+
+  /* Ce que dit l'avis de l'export. Un seul visuel en haute définition ne
+   * fait pas un deck en haute définition : on compte les images, et l'avis
+   * ne dit « images en haute définition » que si toutes le sont. Un chef de
+   * projet qui envoie le deck au client doit savoir ce qu'il envoie. */
+  function bilan(r) {
+    var fines = r.fines || 0, apercus = r.apercus || 0;
+    var sorte = r.originaux && !r.hd ? (fines > 1 ? " originales" : " originale") : " en haute définition";
+    var quoi = !fines ? "aperçus : les originaux sont au disque, sur l'iMac"
+      : !apercus ? "images" + (r.originaux && !r.hd ? " originales" : " en haute définition")
+      : O.pluriel(fines, "image") + sorte + ", " + (apercus > 1 ? "les autres" : "l'autre") + " en aperçu";
+    return "PowerPoint exporté (" + r.pages + " diapositives, " + quoi + ").";
   }
 
   /* ————————————————————— L'export ————————————————————— */
@@ -516,6 +536,9 @@ window.EXPORT_PPTX = (function () {
       var sources = Object.keys(hd).map(function (k) { return hd[k]; }).filter(function (x) { return x.servi; });
       r.originaux = sources.some(function (x) { return x.original; });
       r.hd = sources.some(function (x) { return x.hd; });
+      var vus = hd.vus || {};
+      r.fines = Object.keys(vus).filter(function (k) { return vus[k]; }).length;
+      r.apercus = Object.keys(vus).length - r.fines;
       return r;
     }, function (e) {
       if (f) f.remove();
@@ -530,8 +553,7 @@ window.EXPORT_PPTX = (function () {
       b.disabled = true; b.textContent = "PowerPoint en cours…";
       exporter(p, { progres: function (n, t) { b.textContent = "PowerPoint " + n + "/" + t + "…"; } })
         .then(function (r) {
-          AVIS.fait("PowerPoint exporté (" + r.pages + " diapositives" + (r.originaux ? ", images originales"
-            : r.hd ? ", images en haute définition" : ", aperçus : les originaux sont au disque, sur l'iMac") + ").");
+          AVIS.fait(bilan(r));
         })
         .catch(function (x) { AVIS.refus("Le PowerPoint n'a pas pu être exporté : " + (x && x.message || x)); })
         .then(function () { b.disabled = false; b.textContent = "PowerPoint (.pptx)"; });
