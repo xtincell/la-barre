@@ -875,6 +875,7 @@ window.IMAGE = (function () {
       var e = d.erreur || {};
       apres(fich || true, { geste: enAttente ? "remplacer" : visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
         version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose,
+        remplace: enAttente || (visuel && geste === "remplacer" ? numero : null),
         pourquoi: !d.nonDepose ? null : d.trop || e.statut === 413 ? "trop lourd pour être déposé ici"
           : e.relais ? "trop long à envoyer ici"
           : e.tronque ? "trop lourd pour La Barre en ligne"
@@ -1271,19 +1272,21 @@ window.IMAGE = (function () {
    * séquentielles : le serveur écrit un fichier à la fois, et un compte-rendu
    * faux serait pire que pas de compte-rendu. */
   function poserLot(couples, apres) {
-    var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = 0;
+    var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = [];
     var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [];
+    function titreDe(l) { return dePiece(window.KV && KV.titre ? KV.titre(l) : l.nom); }
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
-    /* En démonstration, rien n'est enregistré : le bilan nomme ce qui est
-     * noté et ce qui n'est pas déposé, sans dire « au dossier » d'un côté et
-     * « rien n'est enregistré » de l'autre. */
+    /* En démonstration, rien n'est enregistré : le bilan le dit d'abord, sur
+     * un ton neutre, puis ce que chaque fichier serait devenu, et pourquoi
+     * un visuel ne se dépose pas. */
     function bilanDemo() {
       function liste(noms) { return noms.map(cite).join(", "); }
-      return (entres.length ? liste(entres) + (entres.length > 1 ? " sont notés" : " est noté")
-          + " (démonstration : rien n'est enregistré)" : "La démonstration n'enregistre aucun fichier")
-        + (ecartes.length ? (entres.length ? " ; " : " : ") + liste(ecartes)
-          + (ecartes.length > 1 ? " ne sont pas déposés" : " n'est pas déposé") : "") + ".";
+      return "Démonstration : rien n'est enregistré."
+        + (entres.length ? " " + liste(entres) + (entres.length > 1 ? " seraient notés" : " serait noté") + " au dossier"
+          + (ecartes.length ? " ;" : ".") : "")
+        + (ecartes.length ? " " + liste(ecartes) + (ecartes.length > 1 ? " ne se déposent" : " ne se dépose")
+          + " pas ici, les visuels de la démonstration sont fictifs." : "");
     }
 
     /* Le bilan dit aussi ce que le lot a fait des pièces déjà soumises :
@@ -1293,33 +1296,45 @@ window.IMAGE = (function () {
      * L'avis final remplace les refus dits en chemin : il en garde donc la
      * raison, nomme ce qui n'est noté que par son nom, et, quand deux
      * fichiers sont allés sur la même pièce, celui qui en est devenu le
-     * visuel. */
+     * visuel.
+     *
+     * Ce qui n'est noté que par son nom n'est pas compté « au dossier » : le
+     * fichier n'y est pas. Le bilan ne se dit alors pas en vert, comme pour
+     * un fichier déposé seul. */
     function suivant() {
       if (!reste.length) {
         DEPOT.enregistrer();
+        var resultat = { faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces.length,
+          nonDeposes: parNom.length };
         if (demonstration()) {
-          AVIS.fait(bilanDemo());
-          if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces,
-            nonDeposes: parNom.length });
+          AVIS.poser(O.typo(bilanDemo()), "neutre", 9000);
+          if (apres) apres(resultat);
           return;
         }
-        AVIS.fait(faits + (faits > 1 ? " fichiers sont" : " fichier est") + " au dossier"
-          + (refuses > 1 ? ", " + refuses + " ont été refusés — ils restent à poser"
-            : refuses ? ", 1 a été refusé — il reste à poser" : "") + "."
-          + (raisons.length ? " " + raisons.join(" ") : "")
-          + (parNom.length ? " " + parNom.join(", ") + (parNom.length > 1 ? " sont notés sans le fichier." : " est noté sans le fichier.") : "")
-          + (nouvelles ? " " + (nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante." : "")
-          + (joints ? " " + (joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint")
-            + " à une version validée, sans en changer le visuel." : "")
-          + (remplaces ? " " + (remplaces > 1 ? remplaces + " visuels sont remplacés sur des versions"
-            : "1 visuel est remplacé sur une version") + " en attente de décision." : "")
-          + pieces.filter(function (id) { return visuels[id].noms.length > 1; }).map(function (id) {
-            var v = visuels[id], noms = v.noms.map(cite), dernier = noms.pop();
-            return " " + dernier + " devient le visuel " + dePiece(window.KV && KV.titre ? KV.titre(v.l) : v.l.nom) + " ; "
-              + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.";
-          }).join(""));
-        if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces,
-          nonDeposes: parNom.length });
+        var deposes = faits - parNom.length, dit = [];
+        if (deposes || refuses || !parNom.length) {
+          dit.push(deposes + (deposes > 1 ? " fichiers sont" : " fichier est") + " au dossier"
+            + (refuses > 1 ? ", " + refuses + " ont été refusés — ils restent à poser"
+              : refuses ? ", 1 a été refusé — il reste à poser" : "") + ".");
+        }
+        if (raisons.length) dit.push(raisons.join(" "));
+        if (parNom.length) dit.push(parNom.join(", ") + (parNom.length > 1 ? " sont notés sans le fichier." : " est noté sans le fichier."));
+        if (nouvelles) dit.push((nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante.");
+        if (joints) dit.push((joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint") + " à une version validée, sans en changer le visuel.");
+        /* Un visuel remplacé sur une version qui attend sa décision se nomme,
+         * comme pour un fichier déposé seul ; au-delà de deux, il se compte. */
+        if (remplaces.length > 2) dit.push(remplaces.length + " visuels sont remplacés sur des versions en attente de décision.");
+        else remplaces.forEach(function (r) {
+          dit.push(cite(r.nom) + " remplace le visuel de la\u00a0V" + r.numero + " " + titreDe(r.l) + ", toujours en attente de décision.");
+        });
+        pieces.filter(function (id) { return visuels[id].noms.length > 1; }).forEach(function (id) {
+          var v = visuels[id], noms = v.noms.map(cite), dernier = noms.pop();
+          dit.push(dernier + " devient le visuel " + titreDe(v.l) + " ; "
+            + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.");
+        });
+        var texte = O.typo(dit.join(" "));
+        if (parNom.length) AVIS.poser(texte, "neutre", 9000); else AVIS.fait(texte);
+        if (apres) apres(resultat);
         return;
       }
       var c = reste.shift();
@@ -1334,7 +1349,7 @@ window.IMAGE = (function () {
         }
         if (ok && issue && issue.version) nouvelles++;
         else if (ok && issue && issue.geste === "joindre") joints++;
-        else if (ok && issue && issue.geste === "remplacer") remplaces++;
+        else if (ok && issue && issue.geste === "remplacer") remplaces.push({ nom: c.f.name, numero: issue.remplace || c.l.version || 1, l: c.l });
         suivant();
       }, true);
     }

@@ -1035,7 +1035,9 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   for (let i = 0; i < 20 && !bilan; i++) await attendre();
   assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 0, joints: 0, remplaces: 2, nonDeposes: 0 });
   assert.deepEqual([n.versions.length, q.versions.length], [1, 1]);
-  assert.equal(faits.pop(), '2 fichiers sont au dossier. 2 visuels sont remplacés sur des versions en attente de décision.');
+  /* Chacun se nomme, comme un fichier déposé seul. */
+  assert.equal(faits.pop(), fr('2 fichiers sont au dossier. « n-v1b.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision. '
+    + '« q-v1b.mp4 » remplace le visuel de la V1 de Livrable Q, toujours en attente de décision.'));
   /* Un seul, par la question : l'avis dit le remplacement. */
   s.ctx.IMAGE.accueillir(n, { name: 'n-v1c.mp4', size: 10 }, () => {});
   cliquer(bouton(s.dernier(), 'Remplacer le visuel de la\u00a0V1'));

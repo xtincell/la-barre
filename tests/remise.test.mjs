@@ -812,7 +812,9 @@ test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son 
   x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false, plafond_mo: 2 }) };
   const bilan = await new Promise(r => IMAGE.poserLot([{ l: ci, f: { name: 'BAT-v2.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' } }], r));
   assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0, remplaces: 0, nonDeposes: 1 });
-  assert.equal(dits.at(-1), '1 fichier est au dossier. «\u00a0BAT-v2.pdf\u00a0» (trop lourd pour être déposé ici) est noté sans le fichier.');
+  /* Le fichier n'y est pas : il n'est pas compté « au dossier », et le bilan ne se dit pas en vert. */
+  assert.equal(dits.at(-1), '«\u00a0BAT-v2.pdf\u00a0» (trop lourd pour être déposé ici) est noté sans le fichier.');
+  assert.equal(tons.at(-1), 'neutre');
 });
 
 test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste à poser »', async () => {
@@ -825,9 +827,9 @@ test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste 
   /* L'avis final garde la raison des refus, une fois. */
   const raison = ' Réessayez dans un instant ; si cela persiste, prévenez la personne qui gère La Barre.';
   await new Promise(r => IMAGE.poserLot([image('kv-gh.jpg')], r));
-  assert.equal(dits.at(-1), '0 fichier est au dossier, 1 a été refusé — il reste à poser.' + raison);
+  assert.equal(plat(dits.at(-1)), '0 fichier est au dossier, 1 a été refusé — il reste à poser.' + raison);
   await new Promise(r => IMAGE.poserLot([image('kv-gh.jpg'), image('kv-ci.jpg')], r));
-  assert.equal(dits.at(-1), '0 fichier est au dossier, 2 ont été refusés — ils restent à poser.' + raison);
+  assert.equal(plat(dits.at(-1)), '0 fichier est au dossier, 2 ont été refusés — ils restent à poser.' + raison);
 });
 
 test('des fichiers remis déclarés disent par où ils sont partis, « Autre » compris', async () => {

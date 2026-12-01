@@ -578,9 +578,11 @@ test('un fichier arrivé en partie (400 TAILLE_DIFFERENTE) est noté sans le fic
   assert.deepEqual(gif.s.refus, []);
   /* Dans un lot, le bilan en garde la raison. */
   const lot = await installation();
-  navigateur(lot.s, { reponse: coupe(/originaux\//, 40 * Mo) });
+  const navLot = navigateur(lot.s, { reponse: coupe(/originaux\//, 40 * Mo) });
   const bilan = await new Promise(r => lot.IMAGE.poserLot([{ f: { name: 'spot-40.mov', type: 'video/quicktime', size: 40 * Mo }, l: lot.l }], r));
   assert.equal(bilan.nonDeposes, 1);
+  assert.equal(plat(navLot.faits.pop()), '« spot-40.mov » (trop lourd pour La Barre en ligne) est noté sans le fichier.');
+  assert.equal(navLot.tons.pop(), 'neutre');
   /* Une preuve arrivée en partie : le refus le dit, sans « réessayez ». */
   const preuve = await installation();
   navigateur(preuve.s, { reponse: coupe(/preuves\//, 20 * Mo) });
@@ -588,6 +590,24 @@ test('un fichier arrivé en partie (400 TAILLE_DIFFERENTE) est noté sans le fic
   assert.equal(chemin, null);
   assert.equal(plat(preuve.s.refus.pop()), '« bon-livraison.pdf » n\'a pas été enregistré : il est trop lourd pour La Barre en ligne, '
     + 'qui n\'en a reçu que 16 Mo sur 20 Mo. Déposez un rendu de revue plus léger ; le master reste sur le Drive.');
+});
+
+/* Un lot dont un fichier n'est noté que par son nom : le bilan ne le compte
+ * pas « au dossier », et ne se dit pas en vert, comme pour un dépôt seul. */
+test('le bilan d’un lot compte à part ce qui est noté sans le fichier, sur un ton neutre', async () => {
+  const { s, p, IMAGE } = await installation([livrable('L', { nom: 'KV GH', version: 1, versions: [] }),
+    livrable('M', { nom: 'Post social GH', version: 1, versions: [] })]);
+  const nav = navigateur(s);
+  const [l, m] = p.livrables;
+  const bilan = await new Promise(r => IMAGE.poserLot([
+    { f: { name: 'kv-gh.jpg', type: 'image/jpeg', size: 2 * Mo }, l },
+    { f: { name: 'post-social-gh-film.mp4', type: 'video/mp4', size: 250 * Mo }, l: m }], r));
+  assert.deepEqual([bilan.faits, bilan.nonDeposes], [2, 1]);
+  assert.equal(plat(nav.faits.pop()), '1 fichier est au dossier. « post-social-gh-film.mp4 » (trop lourd pour être déposé ici) est noté sans le fichier.');
+  assert.equal(nav.tons.pop(), 'neutre');
+  /* Tout déposé : le bilan reste en vert. */
+  await new Promise(r => IMAGE.poserLot([{ f: { name: 'kv-gh-v2.jpg', type: 'image/jpeg', size: 2 * Mo }, l }], r));
+  assert.equal(nav.tons.pop(), 'fait');
 });
 
 test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
@@ -617,9 +637,11 @@ test('là où rien ne part, un lot de fichiers à déposer est refusé d’embl�
   IMAGE.importer(l, x => { fini = x; });
   nav.choisir({ name: 'kv.png', type: 'image/png', size: Mo }, { name: 'maquette.pdf', type: 'application/pdf', size: Mo });
   for (let i = 0; i < 20 && fini === null; i++) await attendre();
-  /* Le bilan nomme ce qui est noté et ce qui n'est pas déposé, sans se contredire. */
-  assert.equal(nav.faits.pop(), '«\u00a0maquette.pdf\u00a0» est noté (démonstration : rien n\'est enregistré) ; '
-    + '«\u00a0kv.png\u00a0» n\'est pas déposé.');
+  /* Le bilan dit d'abord que rien n'est enregistré, sur un ton neutre, puis
+   * ce que chaque fichier serait devenu, et pourquoi la photo ne part pas. */
+  assert.equal(plat(nav.faits.pop()), 'Démonstration : rien n\'est enregistré. « maquette.pdf » serait noté au dossier ; '
+    + '« kv.png » ne se dépose pas ici, les visuels de la démonstration sont fictifs.');
+  assert.equal(nav.tons.pop(), 'neutre');
   assert.equal(nav.envois.length, 0);
 });
 
@@ -653,8 +675,8 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   cliquer(bouton(panneau, 'Poser ce qui est apparié'));
   for (let i = 0; i < 20 && !nav.faits.length; i++) await attendre();
   assert.deepEqual(traces.at(-1), ['fichier', 'livraison', 'P', '3 fichiers posés depuis la pièce «\u00a0Key visual master · Orvelle\u00a0»']);
-  assert.equal(nav.faits.pop(), '3 fichiers sont au dossier. «\u00a0kv-gh-variante-B.jpg\u00a0» devient le visuel de KV GH Orvelle ; '
-    + '«\u00a0kv-gh-variante-A.jpg\u00a0» reste parmi ses fichiers.');
+  assert.equal(nav.faits.pop(), '3 fichiers sont au dossier. «\u00a0kv-gh-variante-B.jpg\u00a0» devient le visuel de KV GH Orvelle\u00a0; '
+    + '«\u00a0kv-gh-variante-A.jpg\u00a0» reste parmi ses fichiers.', 'le point-virgule tient à ce qui le précède');
   assert.deepEqual(copie(g.fichiers.map(f => f.nom)), ['kv-gh-variante-A.jpg', 'kv-gh-variante-B.jpg'], 'rien n’est perdu');
   /* Sur une version validée, aucun des deux ne devient le visuel : le panneau ne l'annonce pas. */
   const validee = await installation([
