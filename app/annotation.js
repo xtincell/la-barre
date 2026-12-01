@@ -69,8 +69,41 @@ window.ANNOT = (function () {
 
   /* ————————————————————— L'écran d'annotation ————————————————————— */
 
+  /* La page d'un retour : 1 sauf si le client l'a posé ailleurs dans un PDF. */
+  function pageDe(a) {
+    var n = Number(a && a.page);
+    return Number.isSafeInteger(n) && n > 1 ? n : 1;
+  }
+
+  /* Les pages d'une pièce en plusieurs pages (un PDF rendu page à page) :
+   * leurs images, dans l'ordre. Une pièce d'une seule image n'en a pas. */
+  function pagesDe(l) {
+    var pages = l && Array.isArray(l.pages) ? l.pages.filter(function (x) { return typeof x === "string" && x; }) : [];
+    return pages.length > 1 ? pages : [];
+  }
+
+  /* Les repères dessinés sur la page montrée : ceux d'un endroit (pas d'un
+   * instant de film), sur cette page. Leur numéro est celui de la colonne,
+   * pour qu'un repère et sa ligne se retrouvent d'un coup d'œil. */
+  function pointsDeToile(ann, page, choisie) {
+    return ann.map(function (a, i) {
+      if ((a.instant !== null && a.instant !== undefined) || pageDe(a) !== (page || 1)) return null;
+      var etat = ETATS[a.statut] || ETATS.aTraiter;
+      return { id: a.id, x: a.x, y: a.y, libelle: String(i + 1), titre: a.texte,
+        classes: [etat.ton].concat(choisie === a.id ? ["actif"] : []) };
+    }).filter(Boolean);
+  }
+
+  /* Ce qu'on lit sous un retour : qui, par quel chemin, quand, sur quelle
+   * version et quelle page. */
+  function ligneMeta(a) {
+    return auteurDe(a) + (a.source === "lien" ? " · par le lien client" : "")
+      + " · " + O.joli(a.quand) + " · V" + (a.version || 1) + (pageDe(a) > 1 ? " · page " + pageDe(a) : "");
+  }
+
   function ouvrir(p, l, apres, numero) {
     var choisie = null;
+    var pageVue = 1;
     var boite = el("div.an-scene");
     var cote = el("div.an-cote");
 
@@ -83,33 +116,42 @@ window.ANNOT = (function () {
        * Le lecteur reste le juge — on annote là où il est arrêté. */
       var source = numero && IMAGE.source(l);
       var objet = source && !IMAGE.estVideo(source) ? Object.assign({}, l, { vignette: source }) : l;
+      var pages = pagesDe(l);
+      if (pageVue > pages.length) pageVue = 1;
+      if (pages.length) objet = Object.assign({}, l, { vignette: pages[pageVue - 1], hd: null, review: null });
       var medium = IMAGE.media(objet, "toile");
       var film = medium.video || null;
       var ann = liste(l, numero);
 
-      var toile = el("div.an-toile" + (film ? ".film" : ""), film ? {} : {
-        onclick: function (e) {
-          if (e.target.closest(".an-point")) return;
-          var r = toile.getBoundingClientRect();
-          var x = Math.round(((e.clientX - r.left) / r.width) * 1000) / 10;
-          var y = Math.round(((e.clientY - r.top) / r.height) * 1000) / 10;
-          nouvelle(p, l, x, y, function () { dessiner(); if (apres) apres(); }, null, numero);
-        },
-      }, medium);
-
-      if (!film) {
-        ann.forEach(function (a, i) {
-          if (a.instant !== null && a.instant !== undefined) return;
-          toile.appendChild(el("button.an-point." + ETATS[a.statut].ton
-            + (choisie === a.id ? ".actif" : ""), {
-            type: "button",
-            style: { left: a.x + "%", top: a.y + "%" },
-            title: a.texte,
-            onclick: function (e) { e.stopPropagation(); choisie = a.id; dessiner(); },
-          }, String(i + 1)));
-        });
+      /* Le point se pose du doigt comme de la souris (epingle.js). Une pièce
+       * en plusieurs pages se montre page par page, chacune avec ses
+       * repères ; sans les images des pages, un retour posé par le client
+       * sur une autre page se lit dans la colonne, et l'écran le dit. */
+      if (pages.length) {
+        boite.appendChild(el("div.an-pages", { role: "group", "aria-label": "Pages de la pièce" },
+          pages.map(function (_, i) {
+            var n = i + 1, combien = ann.filter(function (a) { return pageDe(a) === n; }).length;
+            return el("button.b.nu" + (n === pageVue ? ".actif" : ""), { type: "button",
+              "aria-pressed": n === pageVue ? "true" : "false",
+              onclick: function () { pageVue = n; dessiner(); } },
+              "Page " + n + (combien ? " · " + O.pluriel(combien, "retour") : ""));
+          })));
       }
+      var toile = film ? el("div.an-toile.film", {}, medium) : EPINGLE.toile({
+        classe: "an-toile", classePoint: "an-point", contenu: medium,
+        poser: function (x, y) {
+          nouvelle(p, l, x, y, function () { dessiner(); if (apres) apres(); }, null, numero, pages.length ? pageVue : null);
+        },
+        choisir: function (pt) { choisie = pt.id; dessiner(); },
+        points: pointsDeToile(ann, pages.length ? pageVue : 1, choisie),
+      }).noeud;
       boite.appendChild(toile);
+      var ailleurs = !pages.length && !film ? ann.filter(function (a) { return pageDe(a) > 1; }).length : 0;
+      if (ailleurs) {
+        boite.appendChild(el("p.an-ailleurs", {}, (ailleurs > 1 ? ailleurs + " retours portent" : "1 retour porte")
+          + " sur une autre page du document : " + (ailleurs > 1 ? "ils se lisent" : "il se lit")
+          + " dans la colonne, avec sa page."));
+      }
 
       if (film) {
         boite.appendChild(el("div.an-film", {},
@@ -123,9 +165,9 @@ window.ANNOT = (function () {
       } else {
         boite.appendChild(el("div.an-aide", {}, numero
           ? el("button.b.nu", { type: "button", onclick: function () {
-            nouvelle(p, l, 50, 50, function () { dessiner(); if (apres) apres(); }, null, numero);
+            nouvelle(p, l, 50, 50, function () { dessiner(); if (apres) apres(); }, null, numero, pages.length ? pageVue : null);
           } }, "Annoter le centre du visuel") : null,
-          el("span", {}, "Cliquer sur le visuel pose un point.")));
+          el("span", {}, "Touchez ou cliquez le visuel pour poser un point.")));
       }
 
       /* La colonne des retours */
@@ -150,7 +192,7 @@ window.ANNOT = (function () {
       ann.forEach(function (a, i) {
         var pers = a.auteur ? DEPOT.trouve("personnes", a.auteur) : null;
         cote.appendChild(el("div.an-l" + (choisie === a.id ? ".actif" : "") + "." + ETATS[a.statut].ton, {
-          onclick: function () { choisie = a.id; dessiner(); },
+          onclick: function () { choisie = a.id; if (pagesDe(l).length) pageVue = pageDe(a); dessiner(); },
         },
           el("div.anl-tete", {},
             a.instant !== null && a.instant !== undefined
@@ -165,7 +207,7 @@ window.ANNOT = (function () {
           ),
           el("div.anl-meta", {},
             pers ? UI.avatar(pers, 18) : null,
-            el("span", {}, auteurDe(a) + " · " + O.joli(a.quand) + " · V" + a.version)
+            el("span", {}, ligneMeta(a))
           ),
           a.statut === "aTraiter"
             ? el("div.anl-gestes", {},
@@ -193,7 +235,7 @@ window.ANNOT = (function () {
     PANNEAU.ouvrir(window.KV && KV.titre ? KV.titre(l) : l.nom, "Annoter", el("div.an", {}, boite, cote));
   }
 
-  function nouvelle(p, l, x, y, apres, instant, numero) {
+  function nouvelle(p, l, x, y, apres, instant, numero, page) {
     var champ = el("textarea", { id: "annotation-texte", rows: 2,
       placeholder: instant !== null && instant !== undefined
         ? "Ce qui ne va pas à " + tc(instant) + ", en une phrase"
@@ -226,10 +268,12 @@ window.ANNOT = (function () {
           if (!champ.value.trim()) { AVIS.refus("Écrivez le retour avant de le poser."); champ.focus(); return; }
           if (numero && Number(l.version || 1) !== Number(numero)) { AVIS.refus("La version du visuel a changé. Rouvrez la revue."); return; }
           var qui = selAuteur.value;
-          poser(l, x, y, champ.value.trim(), qui && qui !== "client" ? qui : null, instant,
+          var a = poser(l, x, y, champ.value.trim(), qui && qui !== "client" ? qui : null, instant,
             qui ? null : window.ACTEUR ? ACTEUR.nom() : null);
+          if (Number(page) > 1) a.page = Number(page);
           DEPOT.tracer("annotation", "livrables", p.id,
             l.nom + (instant !== null && instant !== undefined ? " à " + tc(instant) : "")
+            + (Number(page) > 1 ? " page " + page : "")
             + " — " + champ.value.trim().slice(0, 40));
           DEPOT.enregistrer();
           PANNEAU.fermerSur();
@@ -250,5 +294,6 @@ window.ANNOT = (function () {
   }
 
   return { tc: tc, liste: liste, ouvertes: ouvertes, poser: poser, marquer: marquer,
-    ouvrir: ouvrir, nouvelle: nouvelle, auteur: auteurDe, total: total, ETATS: ETATS };
+    ouvrir: ouvrir, nouvelle: nouvelle, auteur: auteurDe, total: total, ETATS: ETATS,
+    pageDe: pageDe, pagesDe: pagesDe, pointsDeToile: pointsDeToile, ligneMeta: ligneMeta };
 })();
