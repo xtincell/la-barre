@@ -1019,7 +1019,7 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   for (let i = 0; i < 20 && !bilan; i++) await attendre();
   assert.deepEqual(copie(l.versions.map(v => v.n)), [1, 2], 'le refus ouvre la V2');
   assert.deepEqual([m.versions.length, m.review], [1, 'assets/review/livrables/m.mp4'], 'la version validée garde son visuel');
-  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1, remplaces: 0 });
+  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1, remplaces: 0, nonDeposes: 0 });
   assert.equal(faits.pop(), '2 fichiers sont au dossier. 1 pièce passe à la version suivante. '
     + '1 fichier est joint à une version validée, sans en changer le visuel.');
   /* Deux pièces dont la V1 attend sa décision : le lot remplace leurs
@@ -1032,7 +1032,7 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   bilan = null;
   s.ctx.IMAGE.poserLot([{ f: { name: 'n-v1b.mp4', size: 10 }, l: n }, { f: { name: 'q-v1b.mp4', size: 10 }, l: q }], r => { bilan = r; });
   for (let i = 0; i < 20 && !bilan; i++) await attendre();
-  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 0, joints: 0, remplaces: 2 });
+  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 0, joints: 0, remplaces: 2, nonDeposes: 0 });
   assert.deepEqual([n.versions.length, q.versions.length], [1, 1]);
   assert.equal(faits.pop(), '2 fichiers sont au dossier. 2 visuels sont remplacés sur des versions en attente de décision.');
   /* Un seul, par la question : l'avis dit le remplacement. */

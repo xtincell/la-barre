@@ -513,19 +513,41 @@ window.IMAGE = (function () {
   var EN_COURS = [];
 
   /* Le refus d'un envoi impossible ici : la démonstration, ou une page
-   * ouverte sans son serveur. `false` quand rien ne peut partir. */
+   * ouverte sans son serveur. `false` quand rien ne peut partir ;
+   * `siRefus(false, { raison })` reçoit ce qui a été dit. */
+  function enLigne() { return !demonstration() && location.protocol !== "file:" && !!window.fetch; }
   function peutEnvoyer(siRefus) {
-    if (demonstration()) {
-      AVIS.refus(DEMO_REFUS.charAt(0).toUpperCase() + DEMO_REFUS.slice(1) + ".");
-      if (siRefus) siRefus(false);
-      return false;
-    }
-    if (location.protocol === "file:" || !window.fetch) {
-      AVIS.refus("Ce fichier n'a pas été déposé. " + HORS_LIGNE);
-      if (siRefus) siRefus(false);
-      return false;
-    }
+    if (enLigne()) return true;
+    var raison = demonstration() ? DEMO_REFUS.charAt(0).toUpperCase() + DEMO_REFUS.slice(1) + "."
+      : "Ce fichier n'a pas été déposé. " + HORS_LIGNE;
+    AVIS.refus(raison);
+    if (siRefus) siRefus(false, { raison: raison });
+    return false;
+  }
+
+  /* Un fichier qui ne peut entrer qu'en partant au serveur : une photo, à
+   * réduire, ou un original (film, GIF). Un PDF entre au moins par son nom ;
+   * un .ai, un .psd, toujours par son nom. */
+  function aDeposer(f) {
+    var ext = extension(f && f.name);
+    return !!PHOTOS[ext] || (!!ORIGINAL[ext] && ext !== "pdf");
+  }
+
+  /* Un lot dont aucun fichier ne peut entrer là où rien ne part (la
+   * démonstration, une page ouverte sans son serveur) est refusé d'emblée :
+   * le refus vient seul, sans faire apparier pour rien, comme pour un seul
+   * fichier. `true` quand il a été refusé. */
+  function refuserLot(fichiers) {
+    if (enLigne() || !(fichiers || []).length || !fichiers.every(aDeposer)) return false;
+    peutEnvoyer();
     return true;
+  }
+
+  /* Ce qui peut devenir le visuel d'une pièce, déposé dans un lot : une
+   * photo, un GIF, un film. */
+  function peutEtreVisuel(f) {
+    var ext = extension(f && f.name);
+    return !!PHOTOS[ext] || ext === "gif" || !!FILMS[ext];
   }
 
   var HORS_HD = "  Seul l'aperçu a pu partir : déposez le fichier de nouveau pour le voir en haute définition.";
@@ -564,7 +586,10 @@ window.IMAGE = (function () {
    * que le premier n'est pas posé.
    *
    * `suite(fichier, issue)` : issue.geste dit ce qui a été fait (« nouvelle »,
-   * « joindre », « poser »…), issue.version la version ouverte, s'il y en a. */
+   * « joindre », « poser »…), issue.version la version ouverte, s'il y en a,
+   * issue.visuel si le fichier est devenu le visuel, issue.nonDepose s'il
+   * n'est entré que par son nom faute d'avoir pu partir. Refusé :
+   * `suite(false, { raison })`. */
   function accueillir(l, f, suite, muet, type, image) {
     var statut = null, occupe = false, rendu = false;
     function apres(fichier, issue) {
@@ -580,9 +605,7 @@ window.IMAGE = (function () {
      * chez celui qui l'attendait, n'est pas un échec du dépôt. */
     function echec(e) {
       if (rendu) throw e;
-      patienter(null);
-      AVIS.refus(O.typo("« " + f.name + " » n'a pas pu être préparé : réessayez, ou exportez-le en JPEG ou en PNG."));
-      apres(false);
+      refuse("« " + f.name + " » n'a pas pu être préparé : réessayez, ou exportez-le en JPEG ou en PNG.");
     }
     function garde(fn) {
       return function () {
@@ -599,13 +622,20 @@ window.IMAGE = (function () {
      * s'ouvre depuis la pièce, sans en être le visuel. */
     var montrable = aReduire || ext === "gif" || !!FILMS[ext];
     var plafond = plafondMo() * 1048576;
+
+    /* Un refus se dit une fois, ici ; un lot (poserLot) en garde la raison
+     * pour son bilan, que l'avis final ne doit pas effacer. */
+    function refuse(texte, raison) {
+      patienter(null);
+      AVIS.refus(O.typo(texte));
+      apres(false, { raison: raison || texte });
+    }
     if (image && !(etage === "asset" && montrable)) {
-      AVIS.refus(O.typo("« " + f.name + " » n'est ni une image ni un film : il ne peut pas devenir le visuel "
-        + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers »."));
-      apres(false);
+      refuse("« " + f.name + " » n'est ni une image ni un film : il ne peut pas devenir le visuel "
+        + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers ».");
       return;
     }
-    var serveur = !demonstration() && location.protocol !== "file:" && !!window.fetch;
+    var serveur = enLigne();
     var annonce = (l.releve || {}).fichier || null;
     var ecart = annonce && !proche(f.name, annonce)
       ? "  Le tableau annonçait « " + annonce + " » : les deux noms ne se ressemblent pas — "
@@ -618,9 +648,8 @@ window.IMAGE = (function () {
     var nomPiece = String((window.KV && KV.titre ? KV.titre(l) : l.nom) || "").replace(/ ([—·])/g, "\u00a0$1");
     var titre = dePiece(nomPiece);
     if (EN_COURS.indexOf(l) !== -1) {
-      AVIS.refus(O.typo("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
-        + " » quand il sera au dossier."));
-      apres(false);
+      refuse("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
+        + " » quand il sera au dossier.");
       return;
     }
 
@@ -721,7 +750,10 @@ window.IMAGE = (function () {
           + ecart));
       }
       apres(fich || true, { geste: enAttente ? "remplacer" : visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
-        version: nouvelle ? nouvelle.n : null });
+        version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose,
+        pourquoi: !d.nonDepose ? null : d.trop || (d.erreur || {}).statut === 413 ? "trop lourd pour être déposé ici"
+          : (d.erreur || {}).statut === 403 ? (original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
+          : "l'envoi n'a pas abouti" });
     }
 
     /* Un visuel qui monterait sur une pièce déjà jugée, ou qui a le sien :
@@ -748,11 +780,11 @@ window.IMAGE = (function () {
     }
 
     function illisible() {
-      patienter(null);
-      AVIS.refus(aReduire && !PHOTOS[ext]
-        ? O.typo("« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau.")
-        : "Image illisible.");
-      apres(false);
+      if (aReduire && !PHOTOS[ext]) {
+        refuse("« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau.");
+        return;
+      }
+      refuse("Image illisible.", "« " + f.name + " » : image illisible.");
     }
 
     /* Une image que tous les navigateurs ne lisent pas : elle s'ouvre, ou
@@ -781,15 +813,13 @@ window.IMAGE = (function () {
       patienter("Préparation de « " + f.name + " »…");
       rendus(f, garde(function (r, nonLu) {
         if (r) { suite(r); return; }
-        if (nonLu) { patienter(null); AVIS.refus("Fichier illisible."); apres(false); return; }
+        if (nonLu) { refuse("Fichier illisible.", "« " + f.name + " » : fichier illisible."); return; }
         illisible();
       }));
     }
 
     function refuser(e) {
-      patienter(null);
-      AVIS.refus(O.typo(refusEnvoi(e, "Ce fichier", f.name)));
-      apres(false);
+      refuse(refusEnvoi(e, "Ce fichier", f.name), e && e.statut === 413 ? refusEnvoi(e, "", f.name) : REFUSE);
     }
 
     function recevoir(pret) {
@@ -978,8 +1008,10 @@ window.IMAGE = (function () {
    * projet (apparier) ; ce qui ne ressemble à aucune reste sur celle-ci.
    * L'appariement se montre avant d'être posé (VUE_LIVRAISON.arbitrer) :
    * un artwork rangé sous la mauvaise pièce s'imprime. Sans cet écran, seuls
-   * les appariements sûrs quittent la pièce. */
+   * les appariements sûrs quittent la pièce. Là où rien ne peut partir, un
+   * lot qui n'a que des fichiers à déposer est refusé d'emblée (refuserLot). */
   function lot(l, fichiers, apres) {
+    if (refuserLot(fichiers)) { if (apres) apres(false); return; }
     var p = window.VERSIONS ? VERSIONS.projetDe(l) : null;
     var ls = p ? (p.livrables || []).filter(function (x) { return !x.annule; }) : [];
     if (ls.indexOf(l) === -1) ls.push(l);
@@ -1094,29 +1126,48 @@ window.IMAGE = (function () {
    * faux serait pire que pas de compte-rendu. */
   function poserLot(couples, apres) {
     var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = 0;
+    var raisons = [], parNom = [], visuels = {}, pieces = [];
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
     /* Le bilan dit aussi ce que le lot a fait des pièces déjà soumises :
      * lesquelles passent à la version suivante, quels fichiers ne sont que
      * joints à une version validée, sans changer son visuel, et quels
-     * visuels ont été remplacés sur une version qui attend sa décision. */
+     * visuels ont été remplacés sur une version qui attend sa décision.
+     * L'avis final remplace les refus dits en chemin : il en garde donc la
+     * raison, nomme ce qui n'est entré que par son nom, et, quand deux
+     * fichiers sont allés sur la même pièce, celui qui en est devenu le
+     * visuel. */
     function suivant() {
       if (!reste.length) {
         DEPOT.enregistrer();
         AVIS.fait(faits + (faits > 1 ? " fichiers sont" : " fichier est") + " au dossier"
           + (refuses > 1 ? ", " + refuses + " ont été refusés — ils restent à poser"
             : refuses ? ", 1 a été refusé — il reste à poser" : "") + "."
+          + (raisons.length ? " " + raisons.join(" ") : "")
+          + (parNom.length ? " " + parNom.join(", ") + (parNom.length > 1 ? " n'entrent que par leur nom." : " n'entre que par son nom.") : "")
           + (nouvelles ? " " + (nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante." : "")
           + (joints ? " " + (joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint")
             + " à une version validée, sans en changer le visuel." : "")
           + (remplaces ? " " + (remplaces > 1 ? remplaces + " visuels sont remplacés sur des versions"
-            : "1 visuel est remplacé sur une version") + " en attente de décision." : ""));
-        if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces });
+            : "1 visuel est remplacé sur une version") + " en attente de décision." : "")
+          + pieces.filter(function (id) { return visuels[id].noms.length > 1; }).map(function (id) {
+            var v = visuels[id], noms = v.noms.map(function (n) { return "« " + n + " »"; }), dernier = noms.pop();
+            return " " + dernier + " devient le visuel " + dePiece(window.KV && KV.titre ? KV.titre(v.l) : v.l.nom) + " ; "
+              + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.";
+          }).join(""));
+        if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints, remplaces: remplaces,
+          nonDeposes: parNom.length });
         return;
       }
       var c = reste.shift();
       accueillir(c.l, c.f, function (ok, issue) {
         if (ok) faits++; else refuses++;
+        if (!ok && issue && issue.raison && raisons.indexOf(issue.raison) === -1) raisons.push(issue.raison);
+        if (ok && issue && issue.nonDepose) parNom.push("« " + c.f.name + " »" + (issue.pourquoi ? " (" + issue.pourquoi + ")" : ""));
+        if (ok && issue && issue.visuel) {
+          if (!visuels[c.l.id]) { visuels[c.l.id] = { l: c.l, noms: [] }; pieces.push(c.l.id); }
+          visuels[c.l.id].noms.push(c.f.name);
+        }
         if (ok && issue && issue.version) nouvelles++;
         else if (ok && issue && issue.geste === "joindre") joints++;
         else if (ok && issue && issue.geste === "remplacer") remplaces++;
@@ -1164,5 +1215,6 @@ window.IMAGE = (function () {
     vignette: vignette, bouton: bouton, poids: poids, parcourir: parcourir,
     importer: importer, accueillir: accueillir, accepterDepot: accepterDepot, deposerPreuve: deposerPreuve,
     boutonImport: boutonImport, proche: proche, extension: extension,
-    apparier: apparier, poserLot: poserLot, lot: lot, mots: mots, plafondMo: plafondMo };
+    apparier: apparier, poserLot: poserLot, lot: lot, refuserLot: refuserLot, peutEtreVisuel: peutEtreVisuel,
+    mots: mots, plafondMo: plafondMo };
 })();

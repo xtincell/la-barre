@@ -381,3 +381,24 @@ test('un relais qui ne reçoit pas encore les GIF ni les .mov (403) : le GIF dev
   assert.match(plat(nav2.faits.pop()), /« spot\.mov » est au dossier .*Ce format ne se dépose pas encore ici : seul son nom entre à la base, et le fichier reste où il est\.$/);
   assert.deepEqual(film.s.refus, []);
 });
+
+test('là où rien ne part, un lot de fichiers à déposer est refusé d’emblée ; un lot mêlé garde la raison du refus', async () => {
+  const { s, l, IMAGE } = await installation();
+  const nav = navigateur(s);
+  s.ctx.DEPOT.estDemonstration = () => true;
+  const arbitrages = [];
+  s.ctx.VUE_LIVRAISON = { arbitrer: (...a) => arbitrages.push(a) };
+  IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'kv.png', type: 'image/png', size: Mo }, { name: 'spot.mov', type: 'video/quicktime', size: Mo });
+  assert.equal(arbitrages.length, 0, 'aucun appariement pour rien : le refus vient seul');
+  assert.equal(s.refus.pop(), 'La démonstration n\'enregistre aucun fichier : ses visuels sont fictifs et rien ne part au serveur.');
+  /* Un PDF y entre par son nom : le lot s'ouvre, et le bilan garde la raison du refus de la photo. */
+  delete s.ctx.VUE_LIVRAISON;
+  let fini = null;
+  IMAGE.importer(l, x => { fini = x; });
+  nav.choisir({ name: 'kv.png', type: 'image/png', size: Mo }, { name: 'maquette.pdf', type: 'application/pdf', size: Mo });
+  for (let i = 0; i < 20 && fini === null; i++) await attendre();
+  assert.equal(nav.faits.pop(), '1 fichier est au dossier, 1 a été refusé — il reste à poser. '
+    + 'La démonstration n\'enregistre aucun fichier : ses visuels sont fictifs et rien ne part au serveur.');
+  assert.equal(nav.envois.length, 0);
+});

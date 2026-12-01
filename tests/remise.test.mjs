@@ -807,8 +807,10 @@ test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son 
   await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-reseau.pdf', size: 4096, donnee: 'data:application/pdf;base64,JVBERi0xLjQK' }, r, false, 'bat'));
   assert.match(plat(dits.at(-1)), /Il n'a pas pu être déposé ici : seul son nom entre à la base\. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce\.$/);
   /* Dans un lot apparié, le PDF refusé compte comme posé par son nom, pas comme « à poser ». */
+  x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false, plafond_mo: 2 }) };
   const bilan = await new Promise(r => IMAGE.poserLot([{ l: ci, f: { name: 'BAT-v2.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' } }], r));
-  assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0, remplaces: 0 });
+  assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0, remplaces: 0, nonDeposes: 1 });
+  assert.equal(dits.at(-1), '1 fichier est au dossier. « BAT-v2.pdf » (trop lourd pour être déposé ici) n\'entre que par son nom.');
 });
 
 test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste à poser »', async () => {
@@ -818,10 +820,12 @@ test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste 
   x.s.ctx.AVIS.fait = m => dits.push(m);
   x.reponse = { ok: false, json: () => Promise.resolve({ ok: false }) };
   const image = n => ({ l: x.ci, f: { name: n, size: 3000, donnee: 'data:image/jpeg;base64,/9j/' } });
+  /* L'avis final garde la raison des refus, une fois. */
+  const raison = ' Réessayez dans un instant ; si cela persiste, prévenez la personne qui gère La Barre.';
   await new Promise(r => IMAGE.poserLot([image('kv-gh.jpg')], r));
-  assert.equal(dits.at(-1), '0 fichier est au dossier, 1 a été refusé — il reste à poser.');
+  assert.equal(dits.at(-1), '0 fichier est au dossier, 1 a été refusé — il reste à poser.' + raison);
   await new Promise(r => IMAGE.poserLot([image('kv-gh.jpg'), image('kv-ci.jpg')], r));
-  assert.equal(dits.at(-1), '0 fichier est au dossier, 2 ont été refusés — ils restent à poser.');
+  assert.equal(dits.at(-1), '0 fichier est au dossier, 2 ont été refusés — ils restent à poser.' + raison);
 });
 
 test('des fichiers remis déclarés disent par où ils sont partis, « Autre » compris', async () => {
