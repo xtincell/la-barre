@@ -968,20 +968,33 @@ test('la pile dit « Sans décision » et « comptée » ; le fil dit « Soumise
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
     { version: 1, vignette: 'assets/review/livrables/v1.jpg' });
   for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
-  await s.charger('vue-asset', ['precedente']);
+  await s.charger('vue-asset', ['precedente', 'archive']);
   const el = s.ctx.O.el;
   s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span.eti', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
   const etiquettes = () => Object.fromEntries(parcourir(s.interne['vue-asset'].precedente(p, l, (c, n) => '#' + c + n),
     n => n.getAttribute && n.getAttribute('data-version')).map(c => [c.getAttribute('data-version'),
     parcourir(c, n => /\beti\b/.test(n.className || '')).map(texte)]));
-  /* « Déposer comme V2 » avant toute décision : la V1 ne sera plus présentée. */
+  /* « Déposer comme V2 » avant toute décision : la V1 ne sera plus présentée.
+   * La pile, son historique et la comparaison le disent de la même façon. */
   V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
   assert.deepEqual(etiquettes(), { 2: ['actuelle'], 1: ['Sans décision'] });
-  /* Un retour client ferme la V2 : il compte, et la carte le dit. */
+  s.ctx.REMISE.preuveValide = () => null;
+  s.ctx.REMISE.fichierServi = c => c;
+  assert.match(texte(s.interne['vue-asset'].archive(p, l, 1, (c, n) => '#' + c + (n || ''))),
+    /Sans décision\u00a0: la\u00a0V2 a été déposée avant que la\u00a0V1 soit jugée\./);
+  s.ctx.COMPARER.ouvrir(p, l, 1, 2);
+  assert.deepEqual(parcourir(s.dernier(), n => /cmp-legende/.test(n.className || '')).map(texte), ['V1sans décision', 'V2version actuelle']);
+  /* Un retour client ferme la V2 : il compte, et la carte le dit, avec
+   * l'accroche d'alors, ses deux-points et ses guillemets tenus. */
   l.versions[1].verdict = 'retour';
   l.versions[1].juge_le = '2026-11-11T08:00:00.000Z';
+  l.kv = { copy: 'Le goût, vrai' };
   s.ctx.VERSION.ouvrir(l, 'client', 'Le client veut un autre fond', null);
   assert.deepEqual(etiquettes(), { 3: ['actuelle'], 2: ['Modifs demandées', 'comptée'], 1: ['Sans décision'] });
+  const carte2 = texte(parcourir(s.interne['vue-asset'].precedente(p, l, (c, n) => '#' + c + n),
+    n => n.getAttribute && n.getAttribute('data-version') === '2')[0]);
+  assert.match(carte2, /Fermée par\u00a0: Retour client/);
+  assert.match(carte2, /Accroche d'alors\u00a0: «\u00a0Le goût, vrai\u00a0»/);
   /* Le fil des versions : une soumission sans origine dit « Soumise » et sa
    * date ; une fermeture dit son origine. */
   const fil = texte(s.ctx.VERSION.fil(l));

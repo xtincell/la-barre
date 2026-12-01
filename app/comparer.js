@@ -249,12 +249,15 @@ window.COMPARER = (function () {
     return d ? d.nom : null;
   }
 
+  /* La légende d'une version : sa décision, ou ce qui en tient lieu, dit
+   * comme la pile des versions (« sans décision » pour une version laissée
+   * derrière la suivante avant d'être jugée). */
   function entree(l, n) {
     var v = VERSIONS.visuelDe(l, n);
     var d = VERSIONS.decisionDe(l, n);
     var courante = Number(n) === VERSIONS.numero(l);
     var dit = d ? [nomVerdict(d.verdict), d.juge_le ? O.joli(d.juge_le, true) : null].filter(Boolean).join(" · ")
-      : courante ? "version actuelle" : "";
+      : courante ? "version actuelle" : VERSIONS.laissee(l, n) ? "sans décision" : "";
     return { numero: Number(n), titre: "V" + n, legende: dit, src: v.absent ? null : IMAGE.source(v),
       vide: v.absent ? VERSIONS.texteAbsent(v) : null };
   }

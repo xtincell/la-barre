@@ -365,6 +365,19 @@ window.VERSIONS = (function () {
     return { numero: k, visuel: visuelDe(l, k), decision: decisionDe(l, k), entrees: de(l, k) };
   }
 
+  /* Une version soumise puis laissée derrière la suivante avant toute
+   * décision (« Déposer comme V2 » sur une V1 en attente) : elle ne sera plus
+   * présentée. Rend le numéro de la version qui l'a suivie, sinon null. La
+   * pile, l'historique et la comparaison le disent de la même façon. */
+  function laissee(l, n) {
+    n = Number(n);
+    if (n === numero(l) || decisionDe(l, n)) return null;
+    var es = de(l, n);
+    if (!es.some(function (e) { return !fermee(e); }) || es.some(fermee)) return null;
+    var s = suivante(l, n);
+    return s ? s.numero : null;
+  }
+
   /* Les versions qui ont un visuel à comparer. */
   function comparables(l) {
     return numeros(l).filter(function (n) { return !visuelDe(l, n).absent; });
@@ -610,7 +623,7 @@ window.VERSIONS = (function () {
   return {
     numero: numero, courante: courante, numeros: numeros, de: de, decisionDe: decisionDe,
     visuelDe: visuelDe, texteAbsent: texteAbsent, precedente: precedente, suivante: suivante,
-    comparables: comparables, pile: pile, proprietaire: proprietaire, prochain: prochain,
+    comparables: comparables, pile: pile, laissee: laissee, proprietaire: proprietaire, prochain: prochain,
     normaliser: normaliser, soumettre: soumettre, deposer: deposer, poserVisuel: poserVisuel,
     figer: figer, choix: choix, projetDe: projetDe, proposer: proposer,
     posteApres: posteApres,

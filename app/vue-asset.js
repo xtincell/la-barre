@@ -214,6 +214,7 @@ window.VUE_ASSET = (function () {
     var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la\u00a0V" + suite.numero, "b.rvp-comparer") : null;
     if (!ancienne) return el("section.rvp-archive", {}, el("h2", {}, "Version introuvable"), ouverture);
     var motive = versions.find(function (v) { return v.close_le && v.motif; });
+    var laissee = VERSIONS.laissee(l, numero);
     var documents = fichiersRevue(l, numero);
     var preuves = (p.preuvesRemise || []).filter(function (r) {
       return r && r.preuve && (r.pieces || []).some(function (x) { return x.id === l.id && String(x.version) === String(numero); });
@@ -222,7 +223,9 @@ window.VUE_ASSET = (function () {
       el("h2", {}, "Version " + numero + " · historique"),
       el("div.rvp-plan", {},
         visuelVersion(l, numero, KV.titre(l) + " — V" + numero),
-        el("div.rvp-pupitre", {}, ancienne.verdict ? etatVerdict(ancienne) : el("p", {}, "Aucune décision enregistrée."),
+        el("div.rvp-pupitre", {}, ancienne.verdict ? etatVerdict(ancienne)
+          : el("p", {}, laissee ? "Sans décision\u00a0: la\u00a0V" + laissee + " a été déposée avant que la\u00a0V" + numero + " soit jugée."
+            : "Aucune décision enregistrée."),
           ancienne.juge_le ? el("p.rvp-meta", {}, O.joli(ancienne.juge_le, true)) : null,
           ancienne.motif ? el("p", {}, O.typo(ancienne.motif)) : null,
           comparer, ouverture)),
@@ -784,7 +787,7 @@ window.VUE_ASSET = (function () {
         el("div.vsp-t", {}, el("b", {}, "V" + x.numero),
           x.courante ? UI.eti("actuelle", "terne") : null,
           d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente")
-            : !x.courante && s && !f ? UI.eti("Sans décision", "terne") : null,
+            : VERSIONS.laissee(l, x.numero) ? UI.eti("Sans décision", "terne") : null,
           o && o.cout ? UI.eti("comptée", "alerte") : null),
         s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le, true)
           + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le, true) : "")) : null,
