@@ -16,7 +16,11 @@ window.APP = (function () {
     { cle: "reporting", ico: "standard", nom: "Bilan", vue: function () { return VUE_CONSTATER; } },
     { cle: "referentiel", ico: "referentiel", nom: "Ressources", vue: function () { return VUE_MAISON; } }
   ];
-  var ANCIENNES = {
+  /* Les anciennes adresses, et leur adresse actuelle. Une seule table : la
+   * barre latérale, la file de Décisions et les liens de chaque écran
+   * (geste.js) les traduisent de la même façon. Il y en avait deux, et
+   * « #/pipeline » ne menait pas au même écran selon le chemin. */
+  var ALIAS = {
     decider: ["valider", "file"], placer: ["planning", "ordre"],
     constater: ["reporting", "indicateurs"], maison: ["referentiel", "marches"],
     direction: ["valider", "file"], revue: ["valider", "file"], attentes: ["valider", "du"],
@@ -24,6 +28,12 @@ window.APP = (function () {
     pipeline: ["planning", "ordre"], reglages: ["referentiel", "parametres"], people: ["referentiel", "people"],
     galerie: ["projets", "galerie"]
   };
+  function ancienne(cle) { return Object.prototype.hasOwnProperty.call(ALIAS, cle); }
+  /* « #/attentes/A-1 » → « #/valider/du/A-1 » ; une adresse actuelle reste telle quelle. */
+  function actuelle(ou) {
+    var m = String(ou || "").match(/^#\/?([^/?#]*)(.*)$/);
+    return m && ancienne(m[1]) ? "#/" + ALIAS[m[1]].join("/") + m[2] : ou;
+  }
   function segments() {
     return location.hash.replace(/^#\/?/, "").split("/").map(function (s) {
       try { return decodeURIComponent(s); } catch (_) { return s; }
@@ -32,7 +42,7 @@ window.APP = (function () {
   function adresse() { return "#/" + Array.from(arguments).map(encodeURIComponent).join("/"); }
   function piste() {
     var m = segments();
-    if (Object.prototype.hasOwnProperty.call(ANCIENNES, m[0])) m = ANCIENNES[m[0]].concat(m.slice(1));
+    if (ancienne(m[0])) m = ALIAS[m[0]].concat(m.slice(1));
     var cle = m[0] || "bureau";
     return { vue: VUES.find(function (v) { return v.cle === cle; }), cle: cle,
       arg: m[1], sous: m[2], objet: m[3], mode: m[4], version: m[5] };
@@ -47,11 +57,15 @@ window.APP = (function () {
     return el("a", { href: adresse(v.cle), "aria-current": cle === v.cle ? "page" : null },
       UI.icone(v.ico, 20), el("span", {}, v.nom));
   }
-  function raccourci() { return /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl"; }
+  /* Les raccourcis suivent les habitudes prises ailleurs (Linear, Notion,
+   * Slack, Figma) : ⌘K cherche, ⌘F reste au navigateur. La note rapide passe
+   * sur Alt N (constat benchmark-adoption-11, décision D14). */
+  function mac() { return /Mac|iPhone|iPad/.test(navigator.platform || ""); }
+  function raccourci() { return mac() ? "⌘" : "Ctrl"; }
+  function option() { return mac() ? "⌥" : "Alt"; }
   function outils() {
     var age = DEPOT.ageSauvegarde();
     return el("div.lb-outils", {},
-      el("button", { type: "button", onclick: CAPTURE.ouvrir }, UI.icone("capture"), "Prendre une note"),
       el("button", { type: "button", onclick: function () { RENVOI.ouvrir({}); } }, UI.icone("renvoi"), "Demander un retour"),
       el("button", { type: "button", onclick: function () { window.print(); } }, UI.icone("imprimer"), "Imprimer"),
       el("a", { href: "#/referentiel/parametres" }, UI.icone("reglages"), "Paramètres"),
@@ -70,10 +84,13 @@ window.APP = (function () {
     }
     return el("aside.rail.lb-rail", { "aria-label": DEPOT.estDemonstration() ? "Démonstration — données fictives" : "Espace de travail" },
       el("div.lb-entete-rail", {}, marque(),
-        el("button.lb-chercher", { type: "button", "aria-label": "Rechercher", onclick: ouvrirRecherche },
-          UI.icone("recherche", 20), el("span", {}, "Rechercher"), el("kbd", {}, raccourci() + " F"))),
+        el("div.lb-raccourcis", {},
+          el("button.lb-chercher", { type: "button", "aria-label": "Rechercher", "aria-keyshortcuts": "Meta+K Control+K", onclick: function () { ouvrirRecherche(); } },
+            UI.icone("recherche", 20), el("span", {}, "Rechercher"), el("kbd", {}, raccourci() + " K")),
+          el("button.lb-noter", { type: "button", "aria-label": "Note rapide", title: "Prendre une note", "aria-keyshortcuts": "Alt+N", onclick: CAPTURE.ouvrir },
+            UI.icone("note", 20), el("span", {}, "Note rapide"), el("kbd", {}, option() + " N")))),
       el("nav.rail-nav.lb-nav", { "aria-label": "Navigation principale" }, VUES.map(function (v) { return navigation(v, espace); })),
-      el("details.lb-commande", {}, el("summary", {}, UI.icone("reglages", 18), "Outils du poste"), outils()),
+      el("details.lb-commande", {}, el("summary", {}, UI.icone("reglages", 18), "Outils"), outils()),
       el("nav.lb-mobile", { "aria-label": "Navigation mobile" }, VUES.slice(0, 3).map(function (v) { return navigation(v, espace); }),
         navigation({ cle: "plus", ico: "plus", nom: "Plus" }, principales.indexOf(espace) < 0 ? "plus" : espace)));
   }
@@ -81,7 +98,7 @@ window.APP = (function () {
     zone.appendChild(el("header.studio-entete", {}, el("h1", {}, "Plus")));
     zone.appendChild(el("nav.lb-liste-liens", { "aria-label": "Autres espaces" },
       VUES.slice(3).map(function (v) { return navigation(v, ""); })));
-    zone.appendChild(el("details.lb-outils-mobile", {}, el("summary", {}, "Outils du poste"), outils()));
+    zone.appendChild(el("details.lb-outils-mobile", {}, el("summary", {}, "Outils"), outils()));
   }
 
   function ouvrirRecherche(reprise) {
@@ -121,24 +138,41 @@ window.APP = (function () {
     (selection || champ).focus();
   }
 
+  /* « KV GH » trouve « KV · GH · Orvelle » : chaque mot cherché y est, dans
+   * n'importe quel ordre, et les séparateurs ne comptent pas. */
+  function tousLesMots(paille, q) {
+    var mots = String(q || "").split(/[\s·—–]+/).filter(Boolean);
+    return mots.length > 1 && mots.every(function (m) { return O.contient(paille, m); });
+  }
+
   function chercher(q) {
     var t = [];
     DEPOT.liste("projets").forEach(function (p) {
       if (O.contient(p.nom + " " + p.ref, q)) t.push({ quoi: p.nom, ou: p.ref, lien: adresse("projets", p.id) });
       (p.livrables || []).forEach(function (l) {
         var m = DEPOT.trouve("marches", l.marche);
-        if (O.contient(l.nom + " " + (m ? m.nom + " " + m.code : ""), q))
-          t.push({ quoi: l.nom + (m ? " · " + m.code : ""), ou: p.ref + " · livrable", lien: adresse("projets", p.id, "livrables", l.id) });
+        var s = DEPOT.trouve("supports", l.support);
+        /* La pièce par son titre (« Key visual — Ghana ») ; son code reste
+         * cherchable, même pour un KV né avec un nom en clair (« KV GH »), et
+         * se lit à côté du dossier. */
+        var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
+        var code = window.KV && KV.code ? KV.code(l) : null;
+        var paille = [l.nom, titre.replace(/\u00a0/g, " "), m ? m.nom + " " + m.code : "", s ? s.code || "" : "", code || ""].join(" ");
+        if (O.contient(paille, q) || tousLesMots(paille, q))
+          t.push({ quoi: titre + (m && !code ? " · " + m.code : ""), ou: p.ref + " · " + (code || "livrable"),
+            lien: adresse("projets", p.id, "livrables", l.id) });
       });
       (p.sections.pistes || []).forEach(function (pi) {
         if (O.contient(pi.titre + " " + (pi.concept || ""), q))
           t.push({ quoi: pi.titre, ou: p.ref + " · piste", lien: adresse("projets", p.id, "pistes", pi.id) });
       });
     });
-    ["marches", "supports", "assets"].forEach(function (type) {
+    /* Le référentiel se dit en mots : « Ghana — Marché », pas la clé « marche ». */
+    var TYPES = { marches: "Marché", supports: "Support", assets: "Visuel de marque" };
+    Object.keys(TYPES).forEach(function (type) {
       DEPOT.liste(type).forEach(function (x) {
         if (O.contient(x.nom + " " + (x.code || "") + " " + (x.source || ""), q))
-          t.push({ quoi: x.nom, ou: type.slice(0, -1), lien: adresse("referentiel", "marches", type.slice(0, -1), x.id) });
+          t.push({ quoi: x.nom, ou: TYPES[type], lien: adresse("referentiel", "marches", type.slice(0, -1), x.id) });
       });
     });
     DEPOT.liste("attentes").forEach(function (a) {
@@ -171,8 +205,13 @@ window.APP = (function () {
     if (estPiste || r.mode === "juger" || r.mode === "remise") zone.classList.add("lb-zone-revue");
     zone.appendChild(retour(p ? adresse("projets", p.id, r.sous) : "#/projets"));
     if (!objet) { zone.appendChild(el("h1", {}, "Pièce introuvable")); return; }
+    /* Une pièce se titre par ce qu'elle est (« Key visual — Ghana ») ; son code
+     * de production passe en surtitre (kv-modele.js, KV.titre). */
+    var code = !estPiste && window.KV && KV.surtitre ? KV.surtitre(objet) : null;
+    var titre = estPiste ? objet.titre || objet.nom || "Pièce"
+      : window.KV && KV.titre ? KV.titre(objet) : objet.nom || "Pièce";
     zone.appendChild(el("header.studio-entete", {}, el("div", {}, el("p.studio-date", {},
-      el("a", { href: adresse("projets", p.id) }, p.nom)), el("h1", {}, objet.titre || objet.nom || "Pièce"))));
+      el("a", { href: adresse("projets", p.id) }, p.nom), code ? " · " + code : null), el("h1", {}, titre))));
     var scene = el("div.lb-detail-piece"); zone.appendChild(scene);
     if (estPiste) {
       function relire() { O.vider(scene); scene.appendChild(VUE_ROUTE.rendre(p, objet, relire, true)); }
@@ -268,6 +307,9 @@ window.APP = (function () {
       .catch(function (e) { dire("La base de démonstration n'a pas pu être lue (" + (e && e.message) + ")."); });
   }
 
+  function saisie(n) {
+    return !!n && (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName || ""));
+  }
   function ecouter() {
     document.addEventListener("click", function (e) {
       var lien = e.target.closest("a[href^='#/']");
@@ -282,11 +324,12 @@ window.APP = (function () {
       rendre();
     });
     document.addEventListener("keydown", function (e) {
-      if (!(e.metaKey || e.ctrlKey) || segments()[0] === "partage" || document.querySelector("dialog[open], .panneau[role=dialog]")) return;
-      var k = e.key.toLowerCase();
-      if (k === "k") { e.preventDefault(); CAPTURE.ouvrir(); }
-
-      if (k === "f") { e.preventDefault(); ouvrirRecherche(); }
+      if (segments()[0] === "partage" || document.querySelector("dialog[open], .panneau[role=dialog]")) return;
+      var k = String(e.key || "").toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && k === "k") { e.preventDefault(); ouvrirRecherche(); return; }
+      /* Alt N par la touche, pas par le caractère : sur Mac, ⌥N compose un
+       * tilde. Dans un champ, la touche reste à la saisie. */
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyN" && !saisie(e.target)) { e.preventDefault(); CAPTURE.ouvrir(); }
     });
   }
 
@@ -321,28 +364,62 @@ window.APP = (function () {
     }
     var surExemple = local && AMORCE.present();
     noter("local=" + local + " surExemple=" + surExemple);
+    /* Une validation engagée dans une page fermée avant son échéance s'écrit
+     * maintenant, une fois la base de référence lue (vue-livrable.js). */
+    function reprendreValidations() {
+      return window.VUE_LIVRABLE && VUE_LIVRABLE.reprendreValidations ? VUE_LIVRABLE.reprendreValidations() : 0;
+    }
 
-    if (local && !surExemple) DEPOT.rattacherAuFichier(function () { noter("rattaché"); actualiserReferences(); rendre(); });
+    if (local && !surExemple) DEPOT.rattacherAuFichier(function () {
+      noter("rattaché"); actualiserReferences(); reprendreValidations(); rendre();
+    });
 
     if (!local || surExemple) {
       DEPOT.referenceDisponible(function (m) {
         noter("manifeste=" + (m ? m.reference : "aucun"));
         if (!m) {
           /* Rien à côté : l'exemple fait office, et le dit. */
-          if (!local) { AMORCE.poser(); rendre(); }
+          if (!local) { AMORCE.poser(); rendre(); } else if (reprendreValidations()) rendre();
           return;
         }
         DEPOT.chargerReference(m, function (ok) {
           noter("référence chargée=" + ok);
           if (!ok && !local) AMORCE.poser();
-          actualiserReferences(); rendre();
+          actualiserReferences();
+          if (ok) reprendreValidations();
+          rendre();
         });
       });
       if (!local) { AMORCE.poser(); noter("exemple posé en attendant"); }
     }
 
+    /* Un autre onglet qui se ferme avant l'échéance d'une validation la marque
+     * à rejouer. Avec la base servie, un onglet resté ouvert l'écrit tout de
+     * suite plutôt qu'au prochain chargement : le client et Radar la voient
+     * sans attendre. Sans base servie, chaque onglet tient sa propre copie et
+     * l'écriture de celui-ci écraserait le travail de l'autre : la note attend
+     * la prochaine ouverture.
+     *
+     * Quelqu'un qui écrit dans un champ de cet onglet ne perd ni son focus ni
+     * sa saisie : l'avis dit la validation enregistrée, l'écran se redessinera
+     * au prochain geste. */
+    window.addEventListener("storage", function (e) {
+      if (e.key !== "la-barre-validations" || !e.newValue) return;
+      if (!DEPOT.fichierServi || !DEPOT.fichierServi()) return;
+      if (!window.VUE_LIVRABLE || !VUE_LIVRABLE.reprendreValidations) return;
+      if (VUE_LIVRABLE.reprendreValidations({ surPlace: true }) && !saisieEnCours()) {
+        var x = window.scrollX, y = window.scrollY; rendre(); window.scrollTo(x, y);
+      }
+    });
+
     ecouter();
     rendre();
+  }
+
+  /* Un champ a le focus : redessiner effacerait ce qu'on y écrit. */
+  function saisieEnCours() {
+    var actif = document.activeElement;
+    return !!actif && (/^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName || "") || actif.isContentEditable === true);
   }
 
   function remplacerVue(lien) {
@@ -350,7 +427,7 @@ window.APP = (function () {
     rendre();
   }
   return { demarrer: demarrer, rendre: rendre, chercher: chercher, moi: moi, adresse: adresse, retour: retour,
-    remplacerVue: remplacerVue };
+    remplacerVue: remplacerVue, ALIAS: ALIAS, actuelle: actuelle };
 })();
 
 /* ————————————————————— La capture rapide ————————————————————— */
