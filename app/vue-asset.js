@@ -199,6 +199,12 @@ window.VUE_ASSET = (function () {
     return v.absent ? el("figure.rvp-toile", {}, el("p.rvp-visuel-vide", {}, VERSIONS.texteAbsent(v))) : toile(v, titre);
   }
 
+  /* Le fichier posé après la décision de la version en cours, dans l'ancien
+   * flux : il n'est pas le sien, il attend la suivante. */
+  function attenteDe(v) {
+    return "Un fichier posé après la décision attend de devenir la\u00a0V" + v.attend + "\u00a0: «\u00a0Soumettre une version\u00a0» le présentera.";
+  }
+
   function archive(p, l, numero, lien) {
     var versions = (l.versions || []).filter(function (v) { return String(v.n || v.numero) === String(numero); });
     versions.reverse();
@@ -256,6 +262,11 @@ window.VUE_ASSET = (function () {
     var meme = ici && !ici.absent && !avant.visuel.absent && !ici.deduit && !avant.visuel.deduit
       && IMAGE.source(ici) === IMAGE.source(avant.visuel)
       ? el("p.rvp-meme", {}, "Même visuel que la\u00a0V" + avant.numero + "\u00a0: aucun nouveau fichier déposé.") : null;
+    /* La version en cours, jugée, dont la pièce montre un fichier posé après
+     * sa décision (l'ancien flux) : l'écran montre ce qui a été jugé, et dit
+     * ce qui attend. */
+    var propre = verdict && String(numero) === String(VERSIONS.numero(l)) ? VERSIONS.visuelDe(l, numero) : null;
+    var attend = propre && propre.attend ? propre : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
     var documents = fichiersRevue(l, numero);
@@ -265,7 +276,7 @@ window.VUE_ASSET = (function () {
     var zoom = zoomable(l) ? el("button.b.nu", { type: "button", onclick: agrandir(l, titre) }, "Agrandir le visuel") : null;
     return el("div.rvp", {},
       el("div.rvp-plan", {},
-        toile(l, titre),
+        attend ? visuelVersion(l, numero, titre) : toile(l, titre),
         el("div.rvp-pupitre", {},
           el("div.rvp-portee", {},
             el("p.rvp-meta", {}, (marche ? marche.nom : "Marché non renseigné") + " · V" + numero),
@@ -274,6 +285,7 @@ window.VUE_ASSET = (function () {
           /* Ce qui avait été demandé, et de quoi le vérifier, avant de
            * décider : au-dessus des boutons, pas sous le pli. */
           demande || comparer || meme ? el("div.rvp-avant", {}, demande, comparer, meme) : null,
+          attend && !attend.absent ? el("p.rvp-meme", {}, attenteDe(attend)) : null,
           !verdict && critere ? el("p.rvp-critere", {}, critere) : null,
           action,
           verdict && v.motif ? el("p.rvp-motif", {}, O.typo(v.motif)) : null,
@@ -781,6 +793,7 @@ window.VUE_ASSET = (function () {
           f.motif ? el("div.aspc-m", {}, O.typo(f.motif)) : null,
           f.close_le ? el("div.aspc-q", {}, O.joli(f.close_le, true)) : null] : null,
         accroche ? el("div.aspc-d", {}, "Accroche d'alors : « " + accroche + " »") : null,
+        x.visuel.attend && !x.visuel.absent ? el("div.vsp-q", {}, attenteDe(x.visuel)) : null,
         !x.courante && lien ? el("a.studio-lien.vsp-lien", { href: lien("juger", x.numero) }, "Voir la V" + x.numero) : null));
   }
 

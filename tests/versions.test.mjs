@@ -328,6 +328,50 @@ test('un visuel sans date sur une version jugée ne s’écrit pas sur elle comm
   assert.match(await avantDe(f), /Même visuel que la V1 : aucun nouveau fichier déposé\.$/);
 });
 
+/* Avant tout geste, une pièce de l'ancien flux : la version en cours a reçu
+ * sa décision, et le fichier corrigé a été posé ensuite, pour la suivante.
+ * Son écran, sa pile et sa comparaison montrent ce qui a été jugé, et disent
+ * ce qui attend. */
+test('une version jugée dont la pièce montre un fichier posé après sa décision montre ce qui a été jugé, et dit ce qui attend', async () => {
+  const V1 = { n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', motif: 'Logo plus grand', juge_le: '2026-10-02T08:00:00.000Z' };
+  const F1 = { id: 'F1', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/L-f-v1.jpg', version: 1, quand: '2026-09-30T08:00:00.000Z' };
+  const F2 = { id: 'F2', type: 'asset', nom: 'v2.jpg', emplacement: 'assets/review/livrables/L-f-v2.jpg', version: 1, quand: '2026-10-03T08:00:00.000Z' };
+  const x = await installation([copie(V1)], { version: 1, vignette: F2.emplacement, fichiers: copie([F1, F2]) });
+  const v = x.V.visuelDe(x.l, 1);
+  assert.deepEqual([v.vignette, v.attend], [F1.emplacement, 2]);
+  const r = await ecran(x);
+  assert.deepEqual(images(parcourir(r, n => /rvp-toile/.test(n.className || ''))[0]), [F1.emplacement], 'la V1 jugée montre son image');
+  assert.match(texte(r), /Un fichier posé après la décision attend de devenir la V2 : « Soumettre une version » le présentera\./);
+  /* Sans fichier daté de la V1 : rien de faux, la raison dite. */
+  const sans = await installation([copie(V1)], { version: 1, vignette: F2.emplacement, fichiers: copie([F2]) });
+  const vide = sans.V.visuelDe(sans.l, 1);
+  assert.equal(vide.absent, true);
+  assert.equal(sans.V.texteAbsent(vide), 'Visuel non conservé : le fichier posé après la décision attend de devenir la V2.');
+  assert.match(texte(await ecran(sans)), /Visuel non conservé : le fichier posé après la décision attend de devenir la V2\./);
+  /* Soumise, la V2 prend le fichier ; la V1 garde le sien, et plus rien n'attend. */
+  x.V.soumettre(x.p, x.l);
+  assert.deepEqual([1, 2].map(n => x.V.visuelDe(x.l, n).vignette), [F1.emplacement, F2.emplacement]);
+  assert.equal(x.V.visuelDe(x.l, 2).attend, undefined);
+  /* Plus loin dans la pile : la V2 jugée, un fichier posé ensuite pour la V3.
+   * Sa carte montre son fichier et dit ce qui attend. */
+  const F3 = { id: 'F3', type: 'asset', nom: 'v3.jpg', emplacement: 'assets/review/livrables/L-f-v3.jpg', version: 2, quand: '2026-10-07T08:00:00.000Z' };
+  const pile = await installation([copie(V1), { n: 2, soumis_le: '2026-10-05T08:00:00.000Z', verdict: 'retour', motif: 'Le fond plus clair',
+    juge_le: '2026-10-06T08:00:00.000Z' }], { version: 2, vignette: F3.emplacement, fichiers: copie([F1, { ...F2, quand: '2026-10-04T08:00:00.000Z' }, F3]) });
+  await ecran(pile);
+  const carte = parcourir(pile.s.interne['vue-asset'].precedente(pile.p, pile.l, (c, n) => '#' + c + n),
+    n => n.getAttribute && n.getAttribute('data-version') === '2')[0];
+  assert.deepEqual(images(carte), [F2.emplacement]);
+  assert.match(texte(carte), /Un fichier posé après la décision attend de devenir la V3/);
+  /* Une version validée sans visuel reçoit celui qui arrive : il est le sien,
+   * même posé après sa décision, et rien n'attend. */
+  const validee = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
+    { version: 1 });
+  validee.V.poserVisuel(validee.l, { vignette: 'assets/review/livrables/final.jpg' });
+  validee.l.fichiers = [{ id: 'F', type: 'asset', nom: 'final.jpg', emplacement: 'assets/review/livrables/final.jpg', version: 1,
+    quand: '2026-11-10T09:00:00.000Z' }];
+  assert.deepEqual(copie(validee.V.visuelDe(validee.l, 1)), { vignette: 'assets/review/livrables/final.jpg', type: 'image' });
+});
+
 test('une version validée sans visuel reçoit celui qui arrive, et le garde quand la pièce est rouverte', async () => {
   const { p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }],
     { version: 1 });

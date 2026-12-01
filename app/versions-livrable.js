@@ -293,7 +293,15 @@ window.VERSIONS = (function () {
     return premier === null ? null : new Date(premier).toISOString();
   }
 
-  /* Le visuel de la version n, ou ce qu'on peut en dire. */
+  /* Le visuel de la version n, ou ce qu'on peut en dire.
+   *
+   * La version en cours montre le visuel de la pièce, sauf quand elle a déjà
+   * sa décision et que ce visuel a été posé après elle, sans qu'elle l'ait
+   * reçu (une version validée sans visuel reçoit celui qui arrive) : c'est
+   * l'ancien flux, où le fichier corrigé de la V2 se posait pendant la V1,
+   * avant « Soumettre une version ». Elle montre alors le fichier posé
+   * pendant qu'elle courait, ou dit que le sien n'a pas été conservé ; et
+   * `attend` donne le numéro que le fichier posé après prendra. */
   function visuelDe(l, n) {
     var cur = numero(l);
     n = n === undefined || n === null || n === "" ? cur : Number(n);
@@ -301,7 +309,10 @@ window.VERSIONS = (function () {
     var recente = es.some(aDit), perdu = es.some(nonGarde);
     if (n === cur) {
       var v = vivant(l);
-      if (v) return v;
+      var recu = v && es.some(function (e) { var x = aDit(e) && normaliser(e.visuel); return !!x && cle(x) === cle(v); });
+      if (v && (recu || !posteApres(l, n, v))) return v;
+      if (v) return Object.assign(fichierDe(l, n) || { absent: true, numero: n, conserve: false, nonGarde: false, avant: null },
+        { attend: prochain(l) });
     } else {
       /* Ce que ce module a écrit passe avant la photo d'une fermeture ; de
        * chaque sorte, la plus récente d'abord. */
@@ -332,6 +343,7 @@ window.VERSIONS = (function () {
    * l'an passé se lirait comme une date de cette année-là. */
   function texteAbsent(x) {
     if (!x || !x.absent) return "";
+    if (x.attend) return "Visuel non conservé\u00a0: le fichier posé après la décision attend de devenir la\u00a0V" + x.attend + ".";
     if (x.nonGarde) return "Visuel non conservé\u00a0: il n'avait pas été gardé à part.";
     if (x.conserve) return "Aucun visuel déposé sur la\u00a0V" + x.numero + ".";
     return "Visuel non conservé" + (x.avant ? " (avant le\u00a0" + O.joli(x.avant, "toujours") + ")" : "")
