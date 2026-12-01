@@ -470,6 +470,19 @@ test('ce que le bouton du visuel ne peut pas poser est dit, sans rien envoyer : 
   assert.deepEqual([nav.envois.length, (l.fichiers || []).length], [0, 0]);
 });
 
+test('une image que le navigateur ne sait pas ouvrir est refusée avant la question : on ne répond pas pour rien', async () => {
+  const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', motif: 'Le logo plus grand',
+    juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/L-v1.jpg' });
+  const nav = navigateur(s, { casse: true });
+  const avant = s.panneaux.length;
+  cliquer(s.ctx.IMAGE.bouton(l, () => {}));
+  nav.choisir({ name: 'photo.heic', type: 'image/heic', size: 4 * 1048576 });
+  await attendre();
+  assert.equal(s.panneaux.length, avant, 'aucune question');
+  assert.match(s.refus.pop(), /« photo\.heic » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG/);
+  assert.deepEqual([nav.envois.length, l.versions.length, (l.fichiers || []).length], [0, 1, 0]);
+});
+
 test('la question dit la vérité : une version en attente n’a pas encore de décision, et se corrige d’abord', async () => {
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
     { version: 1, vignette: 'assets/review/vignettes/a.jpg' });

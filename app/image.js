@@ -304,6 +304,11 @@ window.IMAGE = (function () {
    * devient le visuel, réduite avant de partir, quel que soit son poids ou
    * son format ; ce qui n'est ni une image ni un film est refusé.
    *
+   * Une image qui doit poser la question est lue et réduite avant : celle que
+   * ce navigateur ne sait pas ouvrir (un HEIC hors de Safari, un TIFF) est
+   * refusée tout de suite, sans faire répondre pour rien ; la réponse envoie
+   * ce qui est déjà prêt.
+   *
    * `apres(fichier, issue)` : issue.geste dit ce qui a été fait (« nouvelle »,
    * « joindre », « poser »…), issue.version la version ouverte, s'il y en a. */
   function accueillir(l, f, apres, muet, type, image) {
@@ -367,18 +372,41 @@ window.IMAGE = (function () {
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
     if (choix && choix.action === "demander") {
       if (muet) { geste = choix.parDefaut; recevoir(); return; }
+      if (aReduire) preparer(demander); else demander(null);
+      return;
+    }
+    recevoir();
+
+    function demander(pret) {
       var vue = apercu(f, ext);
       VERSIONS.proposer(projet, l, f.name, choix, function (reponse) {
         if (vue) vue.liberer();
         if (!reponse) { if (apres) apres(false); return; }
         geste = reponse;
-        recevoir();
+        recevoir(pret);
       }, vue ? vue.noeud : null);
-      return;
     }
-    recevoir();
 
-    function recevoir() {
+    /* Lire l'image et la réduire ; si elle ne se lit pas, le dire ici. */
+    function preparer(suite) {
+      var lecteur = new FileReader();
+      lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
+      lecteur.onload = function () {
+        reduire(String(lecteur.result), function (reduite) {
+          if (!reduite) {
+            AVIS.refus(aReduire && !REGARDABLES[ext]
+              ? "« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau."
+              : "Image illisible.");
+            if (apres) apres(false);
+            return;
+          }
+          suite(reduite);
+        });
+      };
+      lecteur.readAsDataURL(f);
+    }
+
+    function recevoir(pret) {
       /* Le PDF d'un BAT est la pièce elle-même, comme la photo d'un bon
        * signé : il monte avec les preuves (deposerPreuve) et s'ouvre depuis le
        * suivi, au lieu d'entrer par son seul nom. Trop lourd, en démonstration
@@ -404,28 +432,20 @@ window.IMAGE = (function () {
         return;
       }
 
-      var lecteur = new FileReader();
-      lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
-      lecteur.onload = function () {
-        var donnee = String(lecteur.result);
-        var chemin = "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + (aReduire ? "jpg" : ext);
+      function chemin(x) { return "assets/review/livrables/" + l.id + "-" + O.id("f") + "." + x; }
 
-        /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
-         * de la poser, comme une vignette. Un film part tel quel — le réduire
-         * serait juger le montage sur autre chose que ce qui a été monté. */
-        if (ext === "mp4" || ext === "webm") { monter(chemin, donnee, inscrire, apres); return; }
-        reduire(donnee, function (reduite) {
-          if (!reduite) {
-            AVIS.refus(aReduire && !REGARDABLES[ext]
-              ? "« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau."
-              : "Image illisible.");
-            if (apres) apres(false);
-            return;
-          }
-          monter(chemin.replace(/\.[a-z0-9]+$/, ".jpg"), reduite, inscrire, apres);
-        });
-      };
-      lecteur.readAsDataURL(f);
+      /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
+       * de la poser, comme une vignette. Un film part tel quel — le réduire
+       * serait juger le montage sur autre chose que ce qui a été monté. */
+      if (pret) { monter(chemin("jpg"), pret, inscrire, apres); return; }
+      if (ext === "mp4" || ext === "webm") {
+        var lecteur = new FileReader();
+        lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
+        lecteur.onload = function () { monter(chemin(ext), String(lecteur.result), inscrire, apres); };
+        lecteur.readAsDataURL(f);
+        return;
+      }
+      preparer(function (reduite) { monter(chemin("jpg"), reduite, inscrire, apres); });
     }
   }
 
