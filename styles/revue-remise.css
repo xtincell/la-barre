@@ -105,6 +105,9 @@
  * panneau prend la largeur de la fenêtre sans sa barre de défilement (100 %,
  * pas 100vw) : son bord gauche reste à l'écran. */
 .panneau.cmp-panneau { width: 100%; max-width: 100%; }
+/* Les avis des gestes d'avant passent sous la comparaison : sur un
+ * téléphone, ils cachaient la V1 et le réglage d'opacité. */
+body:has(.cmp-panneau) .avis-pile { z-index: 50; }
 .cmp-zone, .cmp, .cmp-bloc { display: grid; gap: 12px; min-width: 0; }
 .cmp-demande { margin: 0; padding: 8px 12px; line-height: 1.45; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
 .cmp-versions, .cmp-modes { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
