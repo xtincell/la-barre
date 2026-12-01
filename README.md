@@ -749,10 +749,10 @@ Les scripts de `package.json` :
 | `npm start` | `node servir.mjs` |
 | `npm test` | `node tests/parcours.mjs` |
 | `npm run test:persistance` | `node --test tests/persistance.test.mjs tests/reconciliation.test.mjs tests/depot-reprise.test.mjs tests/identifiants-unicite.test.mjs tests/references.test.mjs` |
-| `npm run test:manuel` | `node --test tests/saisie-manuelle.test.mjs tests/acteur.test.mjs tests/formulaire.test.mjs tests/lecture-dependances.test.mjs` |
+| `npm run test:manuel` | `node --test tests/saisie-manuelle.test.mjs tests/acteur.test.mjs tests/formulaire.test.mjs tests/lecture-dependances.test.mjs tests/valider-dire.test.mjs tests/naviguer.test.mjs` |
 | `npm run test:marches` | `node --test tests/marches.test.mjs tests/grille.test.mjs tests/ecarts-marche.test.mjs tests/hors-ecart.test.mjs` |
 | `npm run test:provenances` | `node --test tests/provenances-plateformes.test.mjs tests/vault-contexte.test.mjs` |
-| `npm run test:decisions` | `node --test tests/reference-campagne.test.mjs tests/decisions.test.mjs tests/decisions-unicite.test.mjs tests/attestation.test.mjs` |
+| `npm run test:decisions` | `node --test tests/reference-campagne.test.mjs tests/decisions.test.mjs tests/decisions-unicite.test.mjs tests/attestation.test.mjs tests/remise.test.mjs tests/versions.test.mjs tests/panneau.test.mjs` |
 | `npm run test:bilan` | `node --test tests/bilan-preuves.test.mjs tests/bilan-campagne.test.mjs` |
 | `npm run test:radar` | `node --test tests/radar-decisions.test.mjs` |
 | `npm run test:vitrine` | `node --test tests/vitrine.test.mjs` |
