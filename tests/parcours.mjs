@@ -1026,16 +1026,17 @@ try {
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x + r.width * (de + (vers - de) * i / 4), y }] });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     };
-    // Le doigt ne glisse qu'une fois la façon de comparer changée : un
-    // toucher suivi trop vite d'un autre contact ne devient pas un clic
-    // (Chrome attend de savoir si c'est un double toucher), et la pile du
-    // mode d'avant, encore là, recevrait le geste.
+    // Le doigt ne glisse qu'une fois la façon de comparer changée : la pile
+    // du mode d'avant, encore là, recevrait sinon le geste.
     await surMobile.getByRole('button', { name: 'Rideau', exact: true }).tap();
     await surMobile.locator('.cmp[data-mode="rideau"]').waitFor();
     await glisser(0.5, 0.2);
     const tire = Number(await surMobile.getByLabel('Position du rideau').inputValue());
     assert.ok(tire >= 18 && tire <= 22, 'Le rideau se tire au doigt : ' + tire);
-    await surMobile.getByRole('button', { name: 'Superposition', exact: true }).tap();
+    // Sous Chrome Linux (la CI), un toucher synthétique qui suit un
+    // glissement envoyé par CDP ne devient jamais un clic : la superposition
+    // se choisit donc d'un clic, et se règle toujours au doigt.
+    await surMobile.getByRole('button', { name: 'Superposition', exact: true }).click();
     await surMobile.locator('.cmp[data-mode="superposition"]').waitFor();
     await glisser(0.5, 0.8);
     const opacite = Number(await surMobile.locator('.cmp-dessus').evaluate(n => n.style.opacity));
@@ -1048,7 +1049,10 @@ try {
     assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 390 px');
     const croix = await surMobile.locator('.panneau-fermer').boundingBox();
     assert.ok(croix.x >= 0 && croix.x + croix.width <= 390 && croix.width >= 44, 'La croix reste à l’écran et se touche au doigt');
-    await surMobile.locator('.panneau-fermer').tap();
+    // Même raison qu'à la superposition : après un glissement envoyé par
+    // CDP, la croix se ferme d'un clic ; sa taille au doigt est vérifiée
+    // juste au-dessus.
+    await surMobile.locator('.panneau-fermer').click();
     await surMobile.waitFor({ state: 'detached' });
     // À 320 px, la question « Nouveau fichier » passe devant les avis des
     // dépôts d'avant : sa phrase et ses deux boutons restent visibles. Fermée
