@@ -761,6 +761,14 @@ try {
     // La V3 est validée : un nouveau visuel se joint d'abord, et rouvrir la
     // pièce vient en second ; Entrée ne la rouvre pas par réflexe.
     const avantValidee = await livrableServi();
+    // Une photo que le navigateur ne sait pas ouvrir est refusée avant la
+    // question, sans être lue : son adresse locale suffit pour le savoir.
+    const [choixIlisible] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Déposer un nouveau visuel', exact: true }).click()]);
+    await choixIlisible.setFiles({ name: 'photo.heic', mimeType: 'image/heic', buffer: randomBytes(4096) });
+    await principal.getByText("« photo.heic » ne s'ouvre pas dans ce navigateur", { exact: false }).waitFor();
+    assert.equal(await principal.getByRole('dialog', { name: 'Nouveau fichier' }).count(), 0, 'Aucune question pour une image illisible');
+    assert.equal(await principal.locator('.avis.attente').count(), 0);
     const [choixValidee] = await Promise.all([principal.waitForEvent('filechooser'),
       principal.getByRole('button', { name: 'Déposer un nouveau visuel', exact: true }).click()]);
     await choixValidee.setFiles({ name: 'simulation.png', mimeType: 'image/png', buffer: PNG });
