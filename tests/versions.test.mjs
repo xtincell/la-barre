@@ -927,6 +927,43 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.equal(faits.pop(), fr('« n-v1c.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.'));
 });
 
+/* L'ancien flux : la V2 soumise sans nouveau fichier montre l'image datée de
+ * la V1, et le fichier corrigé arrive ensuite. Il devient le visuel de la V2
+ * sans question, et l'avis le dit, comme un remplacement ; sans date, on ne
+ * sait pas d'où vient l'image de la V2, et la question se pose. */
+test('une V2 soumise sur l’image de la V1 reçoit le fichier qui arrive, et l’avis dit qu’il devient son visuel', async () => {
+  const F1 = { id: 'F1', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/L-f-v1.jpg', version: 1, quand: '2026-10-01T07:00:00.000Z' };
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', motif: 'Logo',
+    juge_le: '2026-10-02T08:00:00.000Z' }], { version: 1, vignette: F1.emplacement, fichiers: [F1] });
+  V.soumettre(p, l);
+  assert.equal(V.choix(l).action, 'poser', 'l’image de la V2 est celle, datée, de la V1 : rien à demander');
+  const nav = navigateur(s);
+  const questions = s.panneaux.length;
+  let issue = null;
+  s.ctx.IMAGE.accueillir(l, { name: 'kv-v2.jpg', type: 'image/jpeg', size: 2048 }, (f, x) => { issue = x; });
+  await attendre();
+  assert.equal(s.panneaux.length, questions, 'aucune question');
+  assert.equal(nav.faits.pop(), fr('« kv-v2.jpg » devient le visuel de la V2 de Livrable L, toujours en attente de décision.'));
+  assert.equal(issue.geste, 'remplacer', 'un lot le compte parmi les visuels remplacés');
+  assert.deepEqual([l.versions.length, V.visuelDe(l, 1).vignette, V.visuelDe(l, 2).vignette], [2, F1.emplacement, nav.envois[0][0]],
+    'la V1 garde son image, la V2 en attente montre la nouvelle');
+  /* Une version en attente sans aucun visuel le reçoit : rien n'est remplacé. */
+  const vide = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], { version: 1 });
+  const nav2 = navigateur(vide.s);
+  vide.s.ctx.IMAGE.accueillir(vide.l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  await attendre();
+  assert.match(plat(nav2.faits.pop()), /^« kv\.jpg » est au dossier de Livrable L\.\s+Il se regarde depuis la carte\.$/);
+  /* Sans date, l'image de la V2 peut être la sienne : la question se pose. */
+  const sans = await installation([{ n: 1, soumis_le: '2026-10-01T08:00:00.000Z', verdict: 'retour', juge_le: '2026-10-02T08:00:00.000Z' }],
+    { version: 1, vignette: 'assets/review/vignettes/vig-v1.jpg' });
+  sans.V.soumettre(sans.p, sans.l);
+  navigateur(sans.s);
+  const avant = sans.s.panneaux.length;
+  sans.s.ctx.IMAGE.accueillir(sans.l, { name: 'kv-v2.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  assert.equal(sans.s.panneaux.length, avant + 1);
+  assert.ok(bouton(sans.s.dernier(), 'Remplacer le visuel de la V2'));
+});
+
 /* L'étage du visuel, une fois franchi, garde un bouton pour un autre
  * fichier : sur une version jugée, il ne promet plus de remplacer ce qui a
  * été regardé, comme le bouton du visuel. */

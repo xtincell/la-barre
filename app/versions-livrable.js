@@ -526,8 +526,13 @@ window.VERSIONS = (function () {
    * sait pas d'où il vient), se voit d'abord proposer de le remplacer : une
    * coquille se corrige avant que la décision tombe, sans laisser derrière
    * une version que personne ne jugera ; la version suivante reste possible,
-   * en second. `parDefaut` est la réponse d'un lot déposé sans question : la
-   * même que le premier bouton de la question. */
+   * en second. Une version soumise sans nouveau fichier, qui montre l'image
+   * datée de la précédente, reçoit le fichier sans question : c'est l'ancien
+   * flux (« Soumettre une version », puis le fichier corrigé), et l'avis dit
+   * qu'il devient son visuel, toujours en attente de décision (IMAGE). Sans
+   * date, on ne sait pas d'où vient l'image : la question se pose.
+   * `parDefaut` est la réponse d'un lot déposé sans question : la même que le
+   * premier bouton de la question. */
   function choix(l) {
     var c = courante(l);
     if (!c) return { action: "poser" };

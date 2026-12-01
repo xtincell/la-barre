@@ -401,6 +401,11 @@ window.IMAGE = (function () {
       var numero = l.version || 1;
       var nouvelle = null;
       var gardait = false;
+      /* Une version soumise qui attend sa décision, en montrant l'image
+       * qu'elle a reçue de la précédente (soumise sans nouveau fichier),
+       * reçoit le fichier sans question : il devient son visuel, et l'avis le
+       * dit comme un remplacement. */
+      var enAttente = null;
       if (visuel) {
         var v = estVideo(chemin) ? { review: chemin } : { vignette: chemin };
         if (geste === "nouvelle" && projet) {
@@ -409,7 +414,11 @@ window.IMAGE = (function () {
           nouvelle = VERSIONS.deposer(projet, l, v);
           gardait = !VERSIONS.visuelDe(l, numero).absent;
         }
-        else if (window.VERSIONS) VERSIONS.poserVisuel(l, v);
+        else if (window.VERSIONS) {
+          var c = projet && geste === "poser" ? VERSIONS.courante(l) : null;
+          if (c && !c.objet.verdict && !VERSIONS.visuelDe(l, c.numero).absent) enAttente = c.numero;
+          VERSIONS.poserVisuel(l, v);
+        }
         else if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
       }
       var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
@@ -424,6 +433,8 @@ window.IMAGE = (function () {
             + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "") + ecart
           : visuel && geste === "remplacer"
           ? "« " + f.name + " » remplace le visuel de la\u00a0V" + numero + " " + titre + ", toujours en attente de décision." + ecart
+          : enAttente
+          ? "« " + f.name + " » devient le visuel de la\u00a0V" + enAttente + " " + titre + ", toujours en attente de décision." + ecart
           : "« " + f.name + " » est au dossier " + titre + "."
           + (visuel ? "  Il se regarde depuis la carte."
             : geste === "joindre" && regardable ? "  Il est joint à la\u00a0V" + numero + ", sans changer son visuel."
@@ -432,7 +443,7 @@ window.IMAGE = (function () {
             : "  Le fichier reste où il est : seul son nom entre à la base.")
           + ecart));
       }
-      apres(fich || true, { geste: visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
+      apres(fich || true, { geste: enAttente ? "remplacer" : visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
         version: nouvelle ? nouvelle.n : null });
     }
 
