@@ -574,6 +574,67 @@ test('une image que le navigateur ne sait pas ouvrir est refusée avant la quest
   assert.deepEqual([nav.envois.length, l.versions.length, (l.fichiers || []).length], [0, 1, 0]);
 });
 
+/* Une photo de 28 Mo prend des secondes à lire et à réduire. La question
+ * s'ouvre dès le choix, sans l'attendre ; rien ne se lit pour une question
+ * qu'on annule ; après la réponse, un avis dit la préparation tant qu'elle
+ * dure, et la pièce n'accepte pas un second fichier en même temps. */
+test('une photo lourde : la question s’ouvre tout de suite, la préparation se dit, et rien ne se lit pour rien', async () => {
+  const { s, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', motif: 'Le logo plus grand',
+    juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/L-v1.jpg' });
+  const nav = navigateur(s);
+  /* Un lecteur qui ne rend la main que quand on le lui dit, comme une vraie
+   * lecture de 28 Mo ; un avis d'attente qu'on voit passer. */
+  const lectures = [];
+  s.ctx.FileReader = class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,AAAA'; lectures.push(this); } };
+  const statuts = [], affiches = new Set();
+  s.ctx.AVIS.attente = t => { const n = { t }; statuts.push(t); affiches.add(n); return n; };
+  s.ctx.AVIS.retirer = n => affiches.delete(n);
+  const lourd = { name: 'kv-lourd.png', type: 'image/png', size: 28 * 1048576 };
+  const avant = s.panneaux.length;
+  s.ctx.IMAGE.accueillir(l, lourd, () => {});
+  assert.equal(s.panneaux.length, avant + 1, 'la question s’ouvre au choix du fichier');
+  assert.deepEqual([lectures.length, statuts.length], [0, 0], 'rien n’est lu avant la réponse');
+  cliquer(bouton(s.dernier(), 'Annuler'));
+  await attendre();
+  assert.deepEqual([lectures.length, nav.envois.length, affiches.size], [0, 0, 0], 'Annuler : rien n’a été lu ni envoyé');
+
+  let fini = null;
+  s.ctx.IMAGE.accueillir(l, lourd, r => { fini = r; });
+  cliquer(bouton(s.dernier(), 'Déposer comme V2'));
+  assert.deepEqual(statuts, ['Préparation de « kv-lourd.png »…'], 'l’avis vient dès la réponse');
+  assert.equal(affiches.size, 1);
+  assert.equal(lectures.length, 1);
+  /* Un second fichier pour la même pièce attend son tour : il ne fait pas
+   * une V3 par réflexe. */
+  const questions = s.panneaux.length;
+  s.ctx.IMAGE.accueillir(l, { name: 'kv-bis.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  assert.equal(s.panneaux.length, questions, 'aucune seconde question');
+  assert.equal(s.refus.pop(), 'Un fichier est encore en préparation pour Livrable L : posez « kv-bis.jpg » quand il sera au dossier.');
+  lectures[0].onload();
+  await attendre();
+  assert.ok(fini, 'la V2 est déposée');
+  assert.equal(affiches.size, 0, 'l’avis d’attente s’efface quand le fichier est posé');
+  assert.deepEqual([nav.envois.length, nav.envois[0][2], l.version], [1, 'data:image/jpeg;base64,UkVEVUlU', 2]);
+  assert.equal(nav.faits.pop(), '« kv-lourd.png » devient la V2 de Livrable L. La V1 garde son visuel.');
+
+  /* Sans question (une pièce jamais soumise), l'avis vient aussitôt le
+   * fichier choisi ; la pièce se libère après un refus. */
+  const neuve = await installation([], { version: 1 });
+  const nav2 = navigateur(neuve.s);
+  const lectures2 = [], statuts2 = [];
+  neuve.s.ctx.FileReader = class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,AAAA'; lectures2.push(this); } };
+  neuve.s.ctx.AVIS.attente = t => { statuts2.push(t); return {}; };
+  neuve.s.ctx.AVIS.retirer = () => {};
+  neuve.s.ctx.IMAGE.accueillir(neuve.l, lourd, () => {});
+  assert.deepEqual(statuts2, ['Préparation de « kv-lourd.png »…']);
+  lectures2[0].onerror();
+  assert.equal(neuve.s.refus.pop(), 'Fichier illisible.');
+  neuve.s.ctx.IMAGE.accueillir(neuve.l, { name: 'kv.jpg', type: 'image/jpeg', size: 2048 }, () => {});
+  lectures2[1].onload();
+  await attendre();
+  assert.deepEqual([nav2.envois.length, neuve.s.refus.length], [1, 0], 'après un refus, la pièce reçoit le fichier suivant');
+});
+
 test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel, et l’avis nomme la pièce', async () => {
   const { s, l } = await installation([], { version: 1, nom: 'Affiche 4×3' });
   const nav = navigateur(s);

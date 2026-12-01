@@ -69,6 +69,16 @@ window.AVIS = (function () {
     return empiler(n, duree === 0 ? 0 : duree || 8000);
   }
 
+  /* Un travail qui prend du temps — une photo lourde qu'on réduit, un film
+   * qu'on envoie : il se dit dès qu'il commence, et reste jusqu'à ce que
+   * celui qui l'a lancé le retire (retirer). */
+  function attente(texte) {
+    var n = el("div.avis.attente", { role: "status" },
+      el("span.avis-t", {}, texte),
+      el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
+    return empiler(n, 0);
+  }
+
   function retirer(n) {
     if (n && n.parentNode) n.parentNode.removeChild(n);
     if (n && n.classList && n.classList.contains("grave")) decaler();
@@ -87,5 +97,5 @@ window.AVIS = (function () {
   function fait(texte) { oublierRefus(); return poser(texte, "fait"); }
   function grave(texte) { return poser(texte, "grave", 0); }
 
-  return { poser: poser, action: action, refus: refus, fait: fait, grave: grave, retirer: retirer };
+  return { poser: poser, action: action, attente: attente, refus: refus, fait: fait, grave: grave, retirer: retirer };
 })();

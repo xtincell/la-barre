@@ -293,8 +293,11 @@ window.IMAGE = (function () {
     return communs * 2 >= Math.min(ma.length, mb.length);
   }
 
+  /* Les pièces dont un fichier est en préparation ou en route. */
+  var EN_COURS = [];
+
   /* Le geste, quel que soit son point d'entrée : le sélecteur, ou un fichier
-   * lâché sur une carte. `apres(fichier)` reçoit l'entrée posée au dossier.
+   * lâché sur une carte. `suite(fichier)` reçoit l'entrée posée au dossier.
    * `type` force l'étage quand l'écran le connaît (« Poser le BAT ») ; sans
    * lui, l'extension le propose. Seul l'asset devient le visuel de la pièce :
    * la photo d'un BAT ou d'une mise en situation se range à côté.
@@ -312,22 +315,28 @@ window.IMAGE = (function () {
    * une photo (JPEG, PNG, WebP) posée sur l'étage du visuel se réduit aussi,
    * quel que soit son poids.
    *
-   * Une image qui doit poser la question est lue et réduite avant : celle que
-   * ce navigateur ne sait pas ouvrir (un HEIC hors de Safari, un TIFF) est
-   * refusée tout de suite, sans faire répondre pour rien ; la réponse envoie
-   * ce qui est déjà prêt.
+   * La question s'ouvre dès le choix du fichier : une photo JPEG, PNG ou
+   * WebP, que tout navigateur lit, n'est lue et réduite qu'après la réponse,
+   * et rien ne se prépare pour une question qu'on annule. Seule une image que
+   * tous les navigateurs ne lisent pas (un HEIC hors de Safari, un TIFF) se
+   * vérifie avant, pour ne pas faire répondre pour rien. Une photo lourde
+   * prend des secondes à réduire, un film à partir : un avis le dit dès que
+   * le travail commence, et la pièce n'accepte pas un second fichier tant
+   * que le premier n'est pas posé.
    *
-   * `apres(fichier, issue)` : issue.geste dit ce qui a été fait (« nouvelle »,
+   * `suite(fichier, issue)` : issue.geste dit ce qui a été fait (« nouvelle »,
    * « joindre », « poser »…), issue.version la version ouverte, s'il y en a. */
-  function accueillir(l, f, apres, muet, type, image) {
-    if (!f) { if (apres) apres(false); return; }
+  function accueillir(l, f, suite, muet, type, image) {
+    var statut = null, occupe = false;
+    function apres(fichier, issue) { patienter(null); if (suite) suite(fichier, issue); }
+    if (!f) { apres(false); return; }
     var ext = extension(f.name);
     var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
     var aReduire = etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
     if (image && !aReduire && !(etage === "asset" && (ext === "mp4" || ext === "webm"))) {
       AVIS.refus("« " + f.name + " » n'est ni une image ni un film MP4 ou WebM : il ne peut pas devenir le visuel "
         + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers ».");
-      if (apres) apres(false);
+      apres(false);
       return;
     }
     var annonce = (l.releve || {}).fichier || null;
@@ -337,6 +346,28 @@ window.IMAGE = (function () {
       : "";
     var projet = window.VERSIONS ? VERSIONS.projetDe(l) : null;
     var geste = "poser";
+    var nomPiece = window.KV && KV.titre ? KV.titre(l) : l.nom;
+    var titre = dePiece(nomPiece);
+    if (EN_COURS.indexOf(l) !== -1) {
+      AVIS.refus("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
+        + " » quand il sera au dossier.");
+      apres(false);
+      return;
+    }
+
+    /* L'avis d'attente, et la pièce occupée tant qu'il est là. `texte` null :
+     * le travail est fini, ou abandonné. */
+    function patienter(texte) {
+      if (statut && AVIS.retirer) AVIS.retirer(statut);
+      statut = null;
+      if (!texte) {
+        if (occupe && EN_COURS.indexOf(l) !== -1) EN_COURS.splice(EN_COURS.indexOf(l), 1);
+        occupe = false;
+        return;
+      }
+      if (!occupe) { EN_COURS.push(l); occupe = true; }
+      statut = AVIS.attente ? AVIS.attente(texte) : null;
+    }
 
     function inscrire(chemin, regardable, nonDepose) {
       var visuel = regardable && etage === "asset" && geste !== "joindre";
@@ -355,9 +386,9 @@ window.IMAGE = (function () {
         else if (estVideo(chemin)) l.review = chemin; else l.vignette = chemin;
       }
       var fich = PRODUCTION.poser(l, etage, f.name, chemin || "", "");
+      patienter(null);
       if (!muet) {
         DEPOT.enregistrer();
-        var titre = dePiece(window.KV && KV.titre ? KV.titre(l) : l.nom);
         AVIS.fait(nouvelle
           ? "« " + f.name + " » devient la V" + nouvelle.n + " " + titre + "."
             + (gardait ? " La V" + numero + " garde son visuel." : "") + ecart
@@ -369,7 +400,7 @@ window.IMAGE = (function () {
             : "  Le fichier reste où il est : seul son nom entre à la base.")
           + ecart);
       }
-      if (apres) apres(fich || true, { geste: visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
+      apres(fich || true, { geste: visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
         version: nouvelle ? nouvelle.n : null });
     }
 
@@ -382,7 +413,7 @@ window.IMAGE = (function () {
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
     if (choix && choix.action === "demander") {
       if (muet) { geste = choix.parDefaut; recevoir(); return; }
-      if (aReduire) preparer(demander); else demander(null);
+      if (aReduire && !PHOTOS[ext]) verifier(demander); else demander(null);
       return;
     }
     recevoir();
@@ -391,28 +422,50 @@ window.IMAGE = (function () {
       var vue = apercu(f, ext);
       VERSIONS.proposer(projet, l, f.name, choix, function (reponse) {
         if (vue) vue.liberer();
-        if (!reponse) { if (apres) apres(false); return; }
+        if (!reponse) { apres(false); return; }
         geste = reponse;
         recevoir(pret);
       }, vue ? vue.noeud : null);
     }
 
-    /* Lire l'image et la réduire ; si elle ne se lit pas, le dire ici. */
-    function preparer(suite) {
-      var lecteur = new FileReader();
-      lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
-      lecteur.onload = function () {
-        reduire(String(lecteur.result), function (reduite) {
-          if (!reduite) {
-            AVIS.refus(aReduire && !REGARDABLES[ext]
-              ? "« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau."
-              : "Image illisible.");
-            if (apres) apres(false);
-            return;
-          }
-          suite(reduite);
-        });
+    function illisible() {
+      patienter(null);
+      AVIS.refus(aReduire && !REGARDABLES[ext]
+        ? "« " + f.name + " » ne s'ouvre pas dans ce navigateur : exportez-le en JPEG ou en PNG, puis posez-le de nouveau."
+        : "Image illisible.");
+      apres(false);
+    }
+
+    /* Une image que tous les navigateurs ne lisent pas : elle s'ouvre, ou
+     * elle est refusée, avant la question. Son adresse locale suffit pour le
+     * savoir, sans la lire ni la réduire ; sans elle, l'image est lue et
+     * réduite, et la réponse envoie ce qui est déjà prêt. */
+    function verifier(suite) {
+      var local = adresse(f);
+      if (!local) { preparer(function (pret) { patienter(null); suite(pret); }); return; }
+      patienter("Ouverture de « " + f.name + " »…");
+      var img = new Image();
+      img.onload = function () {
+        local.liberer();
+        if (!img.width || !img.height) { illisible(); return; }
+        patienter(null);
+        suite(null);
       };
+      img.onerror = function () { local.liberer(); illisible(); };
+      img.src = local.url;
+    }
+
+    /* Lire l'image et la réduire ; si elle ne se lit pas, le dire ici.
+     * L'adresse locale du fichier évite de le recopier en base64 : une photo
+     * de 28 Mo se réduit plus vite. */
+    function preparer(suite) {
+      patienter("Préparation de « " + f.name + " »…");
+      function reduite(r) { if (!r) { illisible(); return; } suite(r); }
+      var local = adresse(f);
+      if (local) { reduire(local.url, function (r) { local.liberer(); reduite(r); }); return; }
+      var lecteur = new FileReader();
+      lecteur.onerror = function () { patienter(null); AVIS.refus("Fichier illisible."); apres(false); };
+      lecteur.onload = function () { reduire(String(lecteur.result), reduite); };
       lecteur.readAsDataURL(f);
     }
 
@@ -425,6 +478,7 @@ window.IMAGE = (function () {
        * entre quand même, comme il entrait toujours avant. */
       if (etage === "bat" && ext === "pdf" && f.size <= PLAFOND_MO * 1024 * 1024 && !demonstration()
           && location.protocol !== "file:" && window.fetch) {
+        patienter("Envoi de « " + f.name + " »…");
         deposerPreuve(f, function (chemin) {
           if (chemin) inscrire(chemin, true); else inscrire("", false, true);
         });
@@ -438,7 +492,7 @@ window.IMAGE = (function () {
         AVIS.refus("« " + f.name + " » pèse " + Math.round(f.size / 1048576) + " Mo. "
           + "Au-delà de " + PLAFOND_MO + " Mo, le fichier ne se dépose pas ici : déposez un rendu "
           + "de revue plus léger, le master reste sur le Drive.");
-        if (apres) apres(false);
+        apres(false);
         return;
       }
 
@@ -447,10 +501,11 @@ window.IMAGE = (function () {
       /* Une image de revue n'a pas à peser dix mégaoctets : on la réduit avant
        * de la poser, comme une vignette. Un film part tel quel — le réduire
        * serait juger le montage sur autre chose que ce qui a été monté. */
-      if (pret) { monter(chemin("jpg"), pret, inscrire, apres); return; }
+      if (pret) { patienter("Envoi de « " + f.name + " »…"); monter(chemin("jpg"), pret, inscrire, apres); return; }
       if (ext === "mp4" || ext === "webm") {
+        patienter("Envoi de « " + f.name + " »…");
         var lecteur = new FileReader();
-        lecteur.onerror = function () { AVIS.refus("Fichier illisible."); if (apres) apres(false); };
+        lecteur.onerror = function () { patienter(null); AVIS.refus("Fichier illisible."); apres(false); };
         lecteur.onload = function () { monter(chemin(ext), String(lecteur.result), inscrire, apres); };
         lecteur.readAsDataURL(f);
         return;
@@ -459,20 +514,28 @@ window.IMAGE = (function () {
     }
   }
 
-  /* Le fichier choisi, vu avant de répondre à la question : une adresse
-   * locale, libérée une fois la réponse donnée. Rien ne part. */
-  function apercu(f, ext) {
+  /* L'adresse locale d'un fichier choisi : il se lit sans être recopié.
+   * Rien ne part. Null là où le navigateur n'en donne pas. */
+  function adresse(f) {
     var url = null;
     try {
       if (typeof Blob !== "undefined" && f instanceof Blob && window.URL && URL.createObjectURL) url = URL.createObjectURL(f);
     } catch (e) { url = null; }
     if (!url) return null;
+    return { url: url, liberer: function () { try { URL.revokeObjectURL(url); } catch (e) { /* déjà libérée */ } } };
+  }
+
+  /* Le fichier choisi, vu avant de répondre à la question, par son adresse
+   * locale, libérée une fois la réponse donnée. */
+  function apercu(f, ext) {
+    var local = adresse(f);
+    if (!local) return null;
     var film = ext === "mp4" || ext === "webm";
     var noeud = film
-      ? O.el("video.vsd-media", { src: url, muted: "muted", preload: "metadata", playsinline: "playsinline", "aria-hidden": "true" })
-      : O.el("img.vsd-media", { src: url, alt: "" });
+      ? O.el("video.vsd-media", { src: local.url, muted: "muted", preload: "metadata", playsinline: "playsinline", "aria-hidden": "true" })
+      : O.el("img.vsd-media", { src: local.url, alt: "" });
     if (!film) noeud.addEventListener("error", function () { if (noeud.parentNode) noeud.parentNode.removeChild(noeud); }, { once: true });
-    return { noeud: noeud, liberer: function () { try { URL.revokeObjectURL(url); } catch (e) { /* déjà libérée */ } } };
+    return { noeud: noeud, liberer: local.liberer };
   }
 
   function monter(chemin, donnee, apres, siRefus) {

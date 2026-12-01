@@ -8,7 +8,29 @@ import { createServer as reserver } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
+// Un PNG lourd, comme l'export d'une affiche : du bruit, que la compression ne
+// réduit pas. Il se lit et se réduit en plusieurs secondes : de quoi vérifier
+// que l'écran répond avant.
+function pngLourd(largeur, hauteur) {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xffffffff; for (const o of b) c = table[(c ^ o) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const bloc = (type, donnees) => {
+    const t = Buffer.concat([Buffer.from(type, 'latin1'), donnees]);
+    const lg = Buffer.alloc(4); lg.writeUInt32BE(donnees.length);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc(t));
+    return Buffer.concat([lg, t, c]);
+  };
+  const tete = Buffer.alloc(13);
+  tete.writeUInt32BE(largeur, 0); tete.writeUInt32BE(hauteur, 4); tete[8] = 8; tete[9] = 2;
+  const brut = randomBytes((largeur * 3 + 1) * hauteur);
+  for (let y = 0; y < hauteur; y++) brut[y * (largeur * 3 + 1)] = 0;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), bloc('IHDR', tete),
+    bloc('IDAT', deflateSync(brut, { level: 0 })), bloc('IEND', Buffer.alloc(0))]);
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixture = await readFile(new URL('./fixtures/studio.json', import.meta.url), 'utf8');
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.woff2':'font/woff2' };
@@ -842,15 +864,49 @@ try {
     await principal.locator('.rvp-etat').getByText('Modifs demandées', { exact: true }).waitFor();
     await principal.getByRole('link', { name: 'Visuels et fichiers', exact: true }).first().click();
     await principal.waitForURL('**/L-demo/poser/4');
+    // La V5 est un export lourd (un PNG de plus de 20 Mo) : la question
+    // s'ouvre dès le choix, et l'avis de préparation dès la réponse, en moins
+    // de 300 ms chacun, alors que la réduction prend des secondes.
+    await principal.evaluate(() => {
+      window.__retour = { debut: null, fin: null, avis: [] };
+      new MutationObserver(() => {
+        const r = window.__retour, attente = document.querySelector('.avis.attente');
+        if (attente && r.avis.indexOf(attente.getAttribute('role') + ' ' + attente.textContent) === -1)
+          r.avis.push(attente.getAttribute('role') + ' ' + attente.textContent);
+        if (r.debut !== null && r.fin === null && document.querySelector('.panneau[role="dialog"], .avis.attente')) r.fin = performance.now();
+      }).observe(document.body, { childList: true, subtree: true });
+      const top = () => { window.__retour.debut = performance.now(); window.__retour.fin = null; };
+      document.addEventListener('click', top, true);
+      // Le sélecteur de fichier n'est pas dans la page : son « change » se
+      // guette dès sa création, avant l'écouteur de l'application.
+      const creer = document.createElement;
+      window.__creer = creer;
+      document.createElement = function (t, o) {
+        const n = creer.call(document, t, o);
+        if (String(t).toLowerCase() === 'input') n.addEventListener('change', top);
+        return n;
+      };
+    });
+    const delai = () => principal.evaluate(() => window.__retour.fin - window.__retour.debut);
     const [choixV5] = await Promise.all([principal.waitForEvent('filechooser'),
       principal.getByRole('button', { name: 'Poser un fichier', exact: true }).click()]);
-    await choixV5.setFiles({ name: 'kv-recette-v5.png', mimeType: 'image/png', buffer: PNG });
+    const lourd = pngLourd(3200, 2200);
+    assert.ok(lourd.length > 20 * 1048576, 'Le fichier pèse ' + lourd.length + ' octets');
+    await choixV5.setFiles({ name: 'kv-recette-v5.png', mimeType: 'image/png', buffer: lourd });
+    await principal.evaluate(() => { document.createElement = window.__creer; });
     const nouveauFichier = principal.getByRole('dialog', { name: 'Nouveau fichier' });
     await nouveauFichier.getByText('La V4 a reçu « Modifs demandées »', { exact: false }).waitFor();
+    const question = await delai();
+    assert.ok(question >= 0 && question < 300, 'La question s’ouvre en ' + question + ' ms');
     await nouveauFichier.getByText('Demandé : « Agrandir le logo »', { exact: true }).waitFor();
     assert.equal(await nouveauFichier.getByRole('button', { name: /^Remplacer/ }).count(), 0, 'Une version jugée ne change pas d’image');
     await nouveauFichier.getByRole('button', { name: 'Déposer comme V5', exact: true }).click();
-    await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor();
+    const preparation = await delai();
+    assert.ok(preparation >= 0 && preparation < 300, 'L’avis de préparation s’affiche en ' + preparation + ' ms');
+    await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor({ timeout: 60000 });
+    assert.deepEqual(await principal.evaluate(() => window.__retour.avis), ['status Préparation de « kv-recette-v5.png »…✕'],
+      'Un avis dit la préparation, lu par les lecteurs d’écran');
+    assert.equal(await principal.locator('.avis.attente').count(), 0, 'L’avis de préparation s’efface quand la V5 est posée');
     await principal.waitForURL('**/L-demo/poser/5');
     const empile = await livrableServi();
     const [v4, v5] = [4, 5].map(n => empile.versions.find(v => v.n === n));
