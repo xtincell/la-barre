@@ -794,7 +794,7 @@ test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son 
   assert.equal(REMISE.etatPiece(ci).cle, 'bat', 'posé sans signataire, le BAT reste à accorder');
   /* Dans un lot apparié, le PDF refusé compte comme posé par son nom, pas comme « à poser ». */
   const bilan = await new Promise(r => IMAGE.poserLot([{ l: ci, f: { name: 'BAT-v2.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' } }], r));
-  assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0 });
+  assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0 });
 });
 
 test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste à poser »', async () => {

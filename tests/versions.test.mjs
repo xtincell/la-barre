@@ -413,3 +413,22 @@ test('la question dit la vérité : une version en attente n’a pas encore de d
   assert.match(t, /« kv-v2\.png » peut devenir la V2\. La V1 restera visible\./);
   assert.doesNotMatch(t, /avec sa décision/);
 });
+
+test('un lot : un refus « hors brief » passe à la version suivante, et le bilan dit ce que devient chaque pièce', async () => {
+  const { s, p, l } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'hors', motif: 'Hors brief' }],
+    { version: 1, review: 'assets/review/livrables/a.mp4' });
+  p.livrables.push(livrable('M', { versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve' }], version: 1,
+    review: 'assets/review/livrables/m.mp4' }));
+  const m = p.livrables[1];
+  televerser(s);
+  const faits = [];
+  s.ctx.AVIS.fait = x => faits.push(x);
+  let bilan = null;
+  s.ctx.IMAGE.poserLot([{ f: { name: 'l-v2.mp4', size: 10 }, l }, { f: { name: 'm-final.mp4', size: 10 }, l: m }], r => { bilan = r; });
+  for (let i = 0; i < 20 && !bilan; i++) await attendre();
+  assert.deepEqual(copie(l.versions.map(v => v.n)), [1, 2], 'le refus ouvre la V2');
+  assert.deepEqual([m.versions.length, m.review], [1, 'assets/review/livrables/m.mp4'], 'la version validée garde son visuel');
+  assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1 });
+  assert.equal(faits.pop(), '2 fichiers sont au dossier. 1 pièce passe à la version suivante. '
+    + '1 fichier est joint à une version validée, sans en changer le visuel.');
+});

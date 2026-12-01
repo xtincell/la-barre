@@ -297,7 +297,10 @@ window.IMAGE = (function () {
    *
    * `image` (le bouton du visuel) : toute image lisible par le navigateur
    * devient le visuel, réduite avant de partir, quel que soit son poids ou
-   * son format ; ce qui n'est ni une image ni un film est refusé. */
+   * son format ; ce qui n'est ni une image ni un film est refusé.
+   *
+   * `apres(fichier, issue)` : issue.geste dit ce qui a été fait (« nouvelle »,
+   * « joindre », « poser »…), issue.version la version ouverte, s'il y en a. */
   function accueillir(l, f, apres, muet, type, image) {
     if (!f) { if (apres) apres(false); return; }
     var ext = extension(f.name);
@@ -346,7 +349,8 @@ window.IMAGE = (function () {
             : "  Le fichier reste où il est : seul son nom entre à la base.")
           + ecart);
       }
-      if (apres) apres(fich || true);
+      if (apres) apres(fich || true, { geste: visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
+        version: nouvelle ? nouvelle.n : null });
     }
 
     /* Un visuel qui monterait sur une pièce déjà jugée, ou qui a le sien :
@@ -599,21 +603,29 @@ window.IMAGE = (function () {
    * séquentielles : le serveur écrit un fichier à la fois, et un compte-rendu
    * faux serait pire que pas de compte-rendu. */
   function poserLot(couples, apres) {
-    var faits = 0, refuses = 0;
+    var faits = 0, refuses = 0, nouvelles = 0, joints = 0;
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
+    /* Le bilan dit aussi ce que le lot a fait des pièces déjà jugées :
+     * lesquelles passent à la version suivante, et quels fichiers ne sont
+     * que joints à une version validée, sans changer son visuel. */
     function suivant() {
       if (!reste.length) {
         DEPOT.enregistrer();
         AVIS.fait(faits + (faits > 1 ? " fichiers sont" : " fichier est") + " au dossier"
           + (refuses > 1 ? ", " + refuses + " ont été refusés — ils restent à poser"
-            : refuses ? ", 1 a été refusé — il reste à poser" : "") + ".");
-        if (apres) apres({ faits: faits, refuses: refuses });
+            : refuses ? ", 1 a été refusé — il reste à poser" : "") + "."
+          + (nouvelles ? " " + (nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante." : "")
+          + (joints ? " " + (joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint")
+            + " à une version validée, sans en changer le visuel." : ""));
+        if (apres) apres({ faits: faits, refuses: refuses, nouvelles: nouvelles, joints: joints });
         return;
       }
       var c = reste.shift();
-      accueillir(c.l, c.f, function (ok) {
+      accueillir(c.l, c.f, function (ok, issue) {
         if (ok) faits++; else refuses++;
+        if (ok && issue && issue.version) nouvelles++;
+        else if (ok && issue && issue.geste === "joindre") joints++;
         suivant();
       }, true);
     }
