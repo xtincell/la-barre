@@ -483,6 +483,30 @@ test('une image que le navigateur ne sait pas ouvrir est refusée avant la quest
   assert.deepEqual([nav.envois.length, l.versions.length, (l.fichiers || []).length], [0, 1, 0]);
 });
 
+test('« Poser un fichier » réduit une photo lourde comme le bouton du visuel, et l’avis nomme la pièce', async () => {
+  const { s, l } = await installation([], { version: 1, nom: 'Affiche 4×3' });
+  const nav = navigateur(s);
+  s.ctx.IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'affiche-print.png', type: 'image/png', size: 27 * 1048576 });
+  await attendre();
+  assert.equal(s.refus.length, 0, 'un PNG de 27 Mo n’est pas refusé par « Poser un fichier » quand le bouton du visuel l’accepte');
+  assert.equal(nav.envois.length, 1);
+  assert.equal(nav.envois[0][2], 'data:image/jpeg;base64,UkVEVUlU', 'ce qui part est l’image réduite');
+  assert.equal(l.vignette, nav.envois[0][0]);
+  assert.match(nav.faits.pop(), /^« affiche-print\.png » est au dossier d’Affiche 4×3\./, '« d’ » devant une voyelle');
+  /* Un film trop lourd reste refusé : il ne se réduit pas. */
+  s.ctx.IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'spot.mp4', type: 'video/mp4', size: 27 * 1048576 });
+  assert.match(s.refus.pop(), /« spot\.mp4 » pèse 27 Mo/);
+  /* La version suivante nomme la pièce de la même façon. */
+  l.versions = [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }];
+  s.ctx.IMAGE.importer(l, () => {});
+  nav.choisir({ name: 'affiche-v2.jpg', type: 'image/jpeg', size: 2048 });
+  cliquer(bouton(s.dernier(), 'Déposer comme V2'));
+  await attendre();
+  assert.equal(nav.faits.pop(), '« affiche-v2.jpg » devient la V2 d’Affiche 4×3. La V1 garde son visuel.');
+});
+
 test('la question dit la vérité : une version en attente n’a pas encore de décision, et se corrige d’abord', async () => {
   const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }],
     { version: 1, vignette: 'assets/review/vignettes/a.jpg' });

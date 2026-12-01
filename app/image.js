@@ -247,6 +247,12 @@ window.IMAGE = (function () {
   var IMAGES = { jpg: 1, jpeg: 1, png: 1, webp: 1, gif: 1, avif: 1, bmp: 1, svg: 1, heic: 1, heif: 1, tif: 1, tiff: 1 };
   function imageLisible(f, ext) { return /^image\//.test(String((f && f.type) || "")) || !!IMAGES[ext]; }
 
+  /* Une photo que tout navigateur lit : posée sur l'étage du visuel par
+   * « Poser un fichier », elle se réduit comme par le bouton du visuel, quel
+   * que soit son poids. Le même PNG ne peut pas être accepté par un bouton
+   * et refusé par l'autre, sur le même écran. */
+  var PHOTOS = { jpg: 1, jpeg: 1, png: 1, webp: 1 };
+
   /* « de Key visual », « d’Affiche 4×3 » : le nom d'une pièce, après « de ». */
   function dePiece(titre) {
     return /^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(String(titre || "")) ? "d’" + titre : "de " + titre;
@@ -302,7 +308,9 @@ window.IMAGE = (function () {
    *
    * `image` (le bouton du visuel) : toute image lisible par le navigateur
    * devient le visuel, réduite avant de partir, quel que soit son poids ou
-   * son format ; ce qui n'est ni une image ni un film est refusé.
+   * son format ; ce qui n'est ni une image ni un film est refusé. Sans lui,
+   * une photo (JPEG, PNG, WebP) posée sur l'étage du visuel se réduit aussi,
+   * quel que soit son poids.
    *
    * Une image qui doit poser la question est lue et réduite avant : celle que
    * ce navigateur ne sait pas ouvrir (un HEIC hors de Safari, un TIFF) est
@@ -315,7 +323,7 @@ window.IMAGE = (function () {
     if (!f) { if (apres) apres(false); return; }
     var ext = extension(f.name);
     var etage = type && PRODUCTION.TYPES[type] ? type : etageDe(ext);
-    var aReduire = !!image && etage === "asset" && imageLisible(f, ext);
+    var aReduire = etage === "asset" && imageLisible(f, ext) && (!!image || !!PHOTOS[ext]);
     if (image && !aReduire && !(etage === "asset" && (ext === "mp4" || ext === "webm"))) {
       AVIS.refus("« " + f.name + " » n'est ni une image ni un film MP4 ou WebM : il ne peut pas devenir le visuel "
         + "de la pièce. Posez-le avec « Poser un fichier », dans « Visuels et fichiers ».");
