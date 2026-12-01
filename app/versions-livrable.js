@@ -483,9 +483,11 @@ window.VERSIONS = (function () {
       ? "La V" + n + " a reçu « " + (verdict || "une décision") + " »"
         + (c.juge_le ? " le " + O.joli(c.juge_le, true) : "") + " : son visuel reste celui qui a été regardé."
       : "La V" + n + " a déjà un visuel, en attente de décision.";
+    /* Les guillemets tiennent à ce qu'ils citent : jamais « seul en fin de
+     * ligne. */
     var motif = !c.motif ? null
-      : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé : « " + c.motif + " »"
-      : c.verdict === "hors" ? "Motif du refus : « " + c.motif + " »" : null;
+      : c.verdict === "retour" || c.verdict === "reserve" ? "Demandé\u00a0: «\u00a0" + c.motif + "\u00a0»"
+      : c.verdict === "hors" ? "Motif du refus\u00a0: «\u00a0" + c.motif + "\u00a0»" : null;
     var deposer = el("button.b" + (c.valide || attente ? "" : ".or"), { type: "button", "data-geste": "deposer-version",
       onclick: repondre("nouvelle") }, (c.valide ? "Rouvrir la pièce en V" : "Déposer comme V") + k);
     var joindre = c.joindre ? el("button.b" + (c.valide ? ".or" : ".nu"), { type: "button", "data-geste": "joindre-version",

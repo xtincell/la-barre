@@ -114,7 +114,7 @@ test('une version écrite avant ce module retrouve son visuel, ou dit qu’il n�
   assert.equal(V.texteAbsent(absent), "Visuel non conservé : La Barre ne gardait alors que le dernier visuel d'une pièce.");
   /* La date dite est celle où la base a commencé à garder chaque visuel. */
   V.deposer(p, l, { vignette: 'assets/review/livrables/L-v3.jpg' }, { quand: '2026-11-27T09:00:00.000Z' });
-  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le 27 nov.) : La Barre ne gardait alors que le dernier visuel d'une pièce.");
+  assert.equal(V.texteAbsent(V.visuelDe(l, 1)), "Visuel non conservé (avant le 27\u00a0nov.) : La Barre ne gardait alors que le dernier visuel d'une pièce.");
   assert.equal(V.visuelDe(l, 2).vignette, 'assets/review/vignettes/v2.jpg', 'la V2 a gardé le sien au dépôt de la V3');
   /* Une version qui n'avait pas de visuel le dit, sans parler de conservation. */
   const sans = await installation([], { version: 1 });
@@ -243,8 +243,8 @@ test('« Déposer comme V2 » : un geste, et la V1 jugée garde son visuel', asy
   s.ctx.IMAGE.accueillir(l, { name: 'kv-v2.mp4', size: 2048 }, r => { fini = r; });
   assert.equal(envois.length, 0, 'rien ne part avant la réponse');
   const question = s.dernier();
-  assert.match(texte(question), /La V1 a reçu « Modifs demandées » le 4 nov\./);
-  assert.match(texte(question), /Demandé : « Agrandir le pack »/);
+  assert.match(texte(question), /La V1 a reçu « Modifs demandées » le 4\u00a0nov\./);
+  assert.match(texte(question), /Demandé\u00a0: «\u00a0Agrandir le pack\u00a0»/, 'les guillemets tiennent à ce qu’ils citent');
   assert.equal(parcourir(question, n => n.tagName === 'BUTTON' && /^Remplacer/.test(n.textContent)).length, 0,
     'une version jugée ne se remplace pas');
   cliquer(bouton(question, 'Déposer comme V2'));
@@ -410,7 +410,7 @@ test('« Poser un visuel » sur une pièce : un PNG lourd et un GIF deviennent u
   cliquer(juge);
   nav.choisir({ name: 'anim.gif', type: 'image/gif', size: 2 * 1048576 });
   const question = s.dernier();
-  assert.match(texte(question), /Demandé : « Le logo plus grand »/);
+  assert.match(texte(question), /Demandé\u00a0: «\u00a0Le logo plus grand\u00a0»/);
   assert.equal(s.focus && s.focus.textContent, 'Déposer comme V2', 'le focus est sur le geste attendu, pas sur la croix');
   assert.equal(nav.envois.length, 1, 'rien ne part avant la réponse');
   cliquer(bouton(question, 'Déposer comme V2'));
@@ -445,7 +445,7 @@ test('« Déposer un nouveau visuel » sur une version validée : joindre d’ab
     'le bouton principal joint le fichier ; rouvrir la pièce vient en second');
   assert.equal(s.focus && s.focus.textContent, 'Joindre à la V1 sans changer son visuel', 'Entrée ne rouvre pas la pièce');
   assert.match(texte(question), /la V1 validée reste visible ; la V2 devra être validée, le BAT et la remise attendront/);
-  assert.match(texte(question), /La V1 a reçu « Validé » le 4 nov\./);
+  assert.match(texte(question), /La V1 a reçu « Validé » le 4\u00a0nov\./);
   cliquer(bouton(question, 'Joindre à la V1 sans changer son visuel'));
   await attendre();
   assert.deepEqual([l.versions.length, l.version, l.vignette], [1, 1, 'assets/review/livrables/L-v1.jpg'], 'la pièce reste validée, avec son visuel');
@@ -532,8 +532,11 @@ test('le panneau de comparaison dit d’abord ce qui avait été demandé sur la
   V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
   cliquer(s.ctx.COMPARER.bouton(p, l, 1, 2, 'Comparer avec la V1'));
   const panneau = s.dernier();
-  assert.match(texte(parcourir(panneau, n => /cmp-demande/.test(n.className))[0]), /^Modifs demandées sur la V1 : « Le logo plus grand »$/);
-  assert.deepEqual(parcourir(panneau, n => /cmp-legende/.test(n.className)).map(texte), ['V1Modifs demandées · 5 nov.', 'V2version actuelle']);
+  /* Les espaces insécables gardent « la V1 », les guillemets et la date
+   * d'un seul tenant, à 320 px comme ailleurs. */
+  assert.equal(texte(parcourir(panneau, n => /cmp-demande/.test(n.className))[0]),
+    'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Le logo plus grand\u00a0»');
+  assert.deepEqual(parcourir(panneau, n => /cmp-legende/.test(n.className)).map(texte), ['V1Modifs demandées · 5\u00a0nov.', 'V2version actuelle']);
   /* Côte à côte, une version s'agrandit d'un clic, et revient. */
   const v2 = parcourir(panneau, n => n.getAttribute && n.getAttribute('data-volet') === 'apres')[0];
   assert.equal(v2.getAttribute('aria-label'), 'Agrandir la V2');

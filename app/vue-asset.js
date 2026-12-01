@@ -186,7 +186,7 @@ window.VUE_ASSET = (function () {
     var ancienne = versions.find(function (v) { return v.verdict; }) || versions[0];
     var ouverture = ongletLien(lien, "juger", "b.rvp-action", "Voir le livrable actuel", null);
     var suite = VERSIONS.suivante(l, numero);
-    var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la V" + suite.numero, "b.rvp-comparer") : null;
+    var comparer = suite ? COMPARER.bouton(p, l, numero, suite.numero, "Comparer avec la\u00a0V" + suite.numero, "b.rvp-comparer") : null;
     if (!ancienne) return el("section.rvp-archive", {}, el("h2", {}, "Version introuvable"), ouverture);
     var motive = versions.find(function (v) { return v.close_le && v.motif; });
     var preuves = (p.preuvesRemise || []).filter(function (r) {
@@ -223,10 +223,10 @@ window.VUE_ASSET = (function () {
     var historique = VERSIONS.numeros(l).filter(function (n) { return n < Number(numero); }).reverse();
     var avant = VERSIONS.precedente(l, numero);
     var demande = avant && avant.decision && /^(retour|reserve)$/.test(avant.decision.verdict) && avant.decision.motif
-      ? el("p.rvp-demande", {}, el("b", {}, nomVerdict(avant.decision.verdict) + " sur la V" + avant.numero + " : "),
-          "« " + avant.decision.motif + " »")
+      ? el("p.rvp-demande", {}, el("b", {}, nomVerdict(avant.decision.verdict) + " sur la\u00a0V" + avant.numero + "\u00a0: "),
+          "«\u00a0" + avant.decision.motif + "\u00a0»")
       : null;
-    var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la V" + avant.numero, "b.rvp-comparer") : null;
+    var comparer = avant ? COMPARER.bouton(p, l, avant.numero, numero, "Comparer avec la\u00a0V" + avant.numero, "b.rvp-comparer") : null;
     var retours = retoursClient(p, l, apres, lecture, numero);
     var ouvrirRetours = retoursAOuvrir(l);
     var documents = fichiersRevue(l, numero);

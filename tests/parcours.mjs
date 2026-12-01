@@ -80,7 +80,7 @@ try {
   // De quoi juger sans ouvrir le dossier : qui en répond, pour quand, le
   // brief en extrait et le critère principal.
   const contexte = await page.locator('.lb-piece .lb-contexte').innerText();
-  for (const attendu of ['Responsable', 'Sacha Martin', 'Échéance', '15 oct.', 'Une maison d’objets', 'Un seul objet au centre de la composition'])
+  for (const attendu of ['Responsable', 'Sacha Martin', 'Échéance', '15\u00a0oct.', 'Une maison d’objets', 'Un seul objet au centre de la composition'])
     assert.ok(contexte.includes(attendu), `Le Bureau dit « ${attendu} » : ${contexte}`);
   // Le 15 octobre est passé : l'échéance le dit, dans le ton qui bloque, avec
   // le même compte de jours que Planning > Livraisons.
@@ -876,7 +876,7 @@ try {
     assert.equal(await pile.nth(0).getByRole('link', { name: 'Voir la V5' }).count(), 0, 'La version actuelle ne renvoie pas à elle-même');
     await principal.locator('.vsp').getByRole('button', { name: 'Comparer la V4 et la V5', exact: true }).waitFor();
     assert.match(await pile.nth(4).locator('.vsp-vide').textContent(),
-      /^Visuel non conservé \(avant le \d+(er)? [a-zéû.]+\) : La Barre ne gardait alors que le dernier visuel d'une pièce\.$/);
+      /^Visuel non conservé \(avant le \d+(er)?\u00a0[a-zéû.]+\) : La Barre ne gardait alors que le dernier visuel d'une pièce\.$/);
     await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
     const archiveV4 = principal.locator('.rvp-archive');
     await archiveV4.getByRole('heading', { name: 'Version 4 · historique' }).waitFor();

@@ -58,6 +58,9 @@ window.COMPARER = (function () {
 
   var compteur = 0;
 
+  /* « la V2 » ne se coupe pas entre l'article et le numéro. */
+  function la(titre) { return "la\u00a0" + titre; }
+
   /* La vue. `avant` et `apres` : {src, titre, legende, vide}. `mode` : cote,
    * superposition ou rideau. `options.quand(mode)` est prévenu d'un changement. */
   function vue(avant, apres, mode, options) {
@@ -159,10 +162,10 @@ window.COMPARER = (function () {
         reglage.regler(v);
       }
       function dire(v) { return v + " % de la " + apres.titre + " par-dessus la " + avant.titre; }
-      var reglage = curseur(id + "-part", "Opacité de la " + apres.titre, etat.part, dire, regler);
+      var reglage = curseur(id + "-part", "Opacité de " + la(apres.titre), etat.part, dire, regler);
       tirer(boite, regler);
       var bloc = el("div.cmp-bloc", {}, reperes(), boite, reglage,
-        el("p.cmp-aide", {}, "Tirez sur l'image ou le curseur : à gauche la " + avant.titre + ", à droite la " + apres.titre + "."));
+        el("p.cmp-aide", {}, "Tirez sur l'image ou le curseur : à gauche " + la(avant.titre) + ", à droite " + la(apres.titre) + "."));
       proportions(bloc, dessus);
       return bloc;
     }
@@ -186,7 +189,7 @@ window.COMPARER = (function () {
       poser(etat.rideau);
       tirer(boite, regler);
       var bloc = el("div.cmp-bloc", {}, reperes(), boite, reglage,
-        el("p.cmp-aide", {}, "Tirez le trait sur l'image, ou réglez le curseur : à gauche la " + avant.titre + ", à droite la " + apres.titre + "."));
+        el("p.cmp-aide", {}, "Tirez le trait sur l'image, ou réglez le curseur : à gauche " + la(avant.titre) + ", à droite " + la(apres.titre) + "."));
       proportions(bloc, dessus);
       return bloc;
     }
@@ -257,7 +260,8 @@ window.COMPARER = (function () {
     function demande(n) {
       var d = VERSIONS.decisionDe(l, n);
       if (!d || !d.motif || !/^(retour|reserve)$/.test(d.verdict)) return null;
-      return el("p.cmp-demande", {}, el("b", {}, (nomVerdict(d.verdict) || "Demandé") + " sur la V" + n + " : "), "« " + d.motif + " »");
+      return el("p.cmp-demande", {}, el("b", {}, (nomVerdict(d.verdict) || "Demandé") + " sur " + la("V" + n) + "\u00a0: "),
+        "«\u00a0" + d.motif + "\u00a0»");
     }
 
     /* Deux versions seulement : il n'y a rien à choisir. */
@@ -288,7 +292,7 @@ window.COMPARER = (function () {
     if (nums.indexOf(Number(avant)) === -1 || nums.indexOf(Number(apres)) === -1 || Number(avant) === Number(apres)) return null;
     if (IMAGE.source(VERSIONS.visuelDe(l, avant)) === IMAGE.source(VERSIONS.visuelDe(l, apres))) return null;
     return el("button." + (classe || "b"), { type: "button", "data-geste": "comparer",
-      onclick: function () { ouvrir(p, l, avant, apres); } }, libelle || "Comparer la V" + avant + " et la V" + apres);
+      onclick: function () { ouvrir(p, l, avant, apres); } }, libelle || "Comparer " + la("V" + avant) + " et " + la("V" + apres));
   }
 
   return { MODES: MODES, vue: vue, ouvrir: ouvrir, bouton: bouton };

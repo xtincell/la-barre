@@ -28,9 +28,19 @@ test('O.pluriel accorde au singulier jusqu’à un, au pluriel à partir de deux
   assert.equal(O.pluriel(undefined, 'marché'), '0 marché');
 });
 
+test('O.joli écrit « 1er », garde le jour et le mois ensemble, et l’année d’une date ancienne quand on la demande', async () => {
+  const { O } = await bac();
+  assert.equal(O.joli('2026-12-01T10:00:00'), '1er\u00a0déc.');
+  assert.equal(O.joli('2026-10-24T10:00:00'), '24\u00a0oct.');
+  assert.equal(O.joli('2025-10-24T10:00:00'), '24\u00a0oct.', 'sans la demander, pas d’année');
+  assert.equal(O.joli('2025-10-24T10:00:00', true), '24\u00a0oct.\u00a02025');
+  assert.equal(O.joli(new Date(), true).split('\u00a0').length, 2, 'l’année en cours ne s’écrit pas');
+  assert.equal(O.joli(null), '—');
+});
+
 test('O.finir clôt une phrase sans doubler le point d’une date abrégée', async () => {
   const { O } = await bac();
-  assert.equal(O.finir('Accepté le ' + O.joli('2026-10-03T10:00:00')), 'Accepté le 3 oct.');
+  assert.equal(O.finir('Accepté le ' + O.joli('2026-10-03T10:00:00')), 'Accepté le 3\u00a0oct.');
   assert.equal(O.finir('Accepté le 3 mai'), 'Accepté le 3 mai.');
   assert.equal(O.finir('Prêt !'), 'Prêt !');
 });
@@ -468,7 +478,7 @@ test('la validation d’un document : des boutons qui disent le geste, des refus
   assert.equal(p.sections.brief.validation.verdict, 'approuve');
   const bandeApres = s.ctx.VALIDATION.bande(p, 'brief', p.sections.brief, () => {});
   const apres = textes(bandeApres);
-  assert.match(apres, /Validé le \d+ [a-zé]+\. Le travail créatif peut commencer\./);
+  assert.match(apres, /Validé le \d+(er)?\u00a0[a-zé]+\. Le travail créatif peut commencer\./);
   assert.doesNotMatch(apres, /\.\./, 'un seul point après la date');
   assert.ok(!boutons(bandeApres).includes('✓ Valider'), 'une version validée ne se repropose pas à valider');
   assert.ok(boutons(bandeApres).includes('↩ Demander des modifs'));
@@ -843,7 +853,7 @@ test('la version précédente ne dit pas « Fermée par : undefined » quand ell
   const t = texteDe(s.interne['vue-asset'].precedente(projet('PR'), l));
   assert.doesNotMatch(t, /undefined|Fermée par/, t);
   const close = livrable('L-cl', { versions: [{ n: 1, origine: 'client', motif: 'Le logo plus grand', close_le: '2026-11-03T08:00:00.000Z' }] });
-  assert.match(texteDe(s.interne['vue-asset'].precedente(projet('PR'), close)), /Fermée par : Retour client\|Le logo plus grand\|3 nov\./);
+  assert.match(texteDe(s.interne['vue-asset'].precedente(projet('PR'), close)), /Fermée par : Retour client\|Le logo plus grand\|3\u00a0nov\./);
 });
 
 test('un BAT se nomme « BAT · » parmi les documents d’une version, sauf si son nom le dit déjà', async () => {
