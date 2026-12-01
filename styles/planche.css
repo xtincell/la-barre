@@ -1257,6 +1257,7 @@
  * la revue, et le message doit se lire dans les deux. */
 .v-illisible { margin: 0; padding: 1rem; background: var(--surface-1); color: var(--clair); border-radius: 4px; font-size: var(--t-meta); line-height: 1.45; }
 .v-illisible a { color: inherit; }
+.v-illisible .b { margin-top: .5rem; }
 
 .dt-media { margin-bottom: .7rem; }
 .dt-fichiers { display: flex; gap: .8rem; flex-wrap: wrap; margin-bottom: .8rem; }

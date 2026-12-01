@@ -88,6 +88,7 @@ test('le rendu HD passe devant la vignette, seulement s’il est le sien', async
   for (const f of coupe.video.ecouteurs.error) f();
   assert.match(coupe.textContent, /^Ce film n'a pas pu être chargé : la connexion a manqué, ou il n'est plus à cette adresse\. Réessayer$/);
   assert.equal(coupe.video.parentNode, null);
+  assert.equal(bouton(coupe, 'Réessayer').className, 'b', 'un vrai bouton, bordé, de la hauteur d’un doigt (.b : 44 px)');
   cliquer(bouton(coupe, 'Réessayer'));
   assert.equal(coupe.video.parentNode, coupe, 'le lecteur revient');
   assert.doesNotMatch(coupe.textContent, /pas pu être chargé/);

@@ -453,10 +453,12 @@ window.IMAGE = (function () {
         dire(O.el("p.v-illisible", {}, "Ce film ne se lit pas dans ce navigateur. ",
           O.el("a", { href: src, target: "_blank", rel: "noopener", download: true }, "Télécharger le fichier")));
       };
+      /* « Réessayer » est l'action à faire : un vrai bouton, bordé, de la
+       * hauteur d'un doigt, pas un texte gris. */
       var injoignable = function () {
         var p = O.el("p.v-illisible", {}, "Ce film n'a pas pu être chargé : la connexion a manqué, "
           + "ou il n'est plus à cette adresse. ",
-          O.el("button.b.nu", { type: "button", onclick: function () {
+          O.el("button.b", { type: "button", onclick: function () {
             if (p.parentNode !== boite) return;
             boite.removeChild(p);
             boite.appendChild(v);
