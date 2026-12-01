@@ -982,11 +982,41 @@ try {
     mobile.on('pageerror', e => { errors.push(e.message); console.error('Erreur navigateur (doigt):', e.stack); });
     mobile.setDefaultTimeout(10000);
     await mobile.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/5', { waitUntil: 'networkidle' });
+    // Les avis des gestes d'avant, comme après des dépôts enchaînés au
+    // téléphone : ils passent sous la comparaison et sous la question. Ceux
+    // d'ici restent jusqu'à ce qu'on les retire, pour que l'attente du
+    // navigateur ne les efface pas avant la mesure.
+    await mobile.evaluate(() => {
+      AVIS.attente('« kv-recette-v5.png » devient la V5 de Key visual. La V4 garde son visuel, et reste visible dans l’historique de la pièce.');
+      AVIS.action('Un geste qu’on peut encore reprendre pendant un moment.', 'Annuler', () => {}, 0);
+    });
+    // Ce qui se voit au centre d'un nœud, avis compris : sur la page d'une
+    // pièce, les avis laissent passer le clic, et elementFromPoint les
+    // ignorerait sans qu'on leur rende la main un instant.
+    const enVue = sel => mobile.evaluate(sel => {
+      const n = document.querySelector(sel);
+      const avis = [...document.querySelectorAll('.avis-pile .avis')];
+      avis.forEach(a => { a.style.pointerEvents = 'auto'; });
+      n.scrollIntoView({ block: 'nearest' });
+      const r = n.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      avis.forEach(a => { a.style.pointerEvents = ''; });
+      return !!e && (n === e || n.contains(e) || e.contains(n));
+    }, sel);
+    const avisDessus = () => mobile.evaluate(() => [...document.querySelectorAll('.avis-pile .avis')].map(a => {
+      a.style.pointerEvents = 'auto';
+      const r = a.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      a.style.pointerEvents = '';
+      return a.classList.contains('grave') ? 'grave ' + a.contains(e) : a.contains(e);
+    }));
     await mobile.getByRole('button', { name: 'Comparer avec la V4', exact: true }).tap();
     const surMobile = mobile.getByRole('dialog', { name: 'Comparer les versions' });
     await surMobile.locator('.cmp-cote img').first().waitFor();
     const debordeMobile = () => mobile.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.equal(await debordeMobile(), 0, 'Côte à côte tient dans 390 px');
+    assert.deepEqual(await avisDessus(), [false, false], 'Les avis d’avant passent sous la comparaison');
+    assert.ok(await enVue('.cmp-panneau .cmp-cote img'), 'La V4 reste visible, sous aucun avis');
     const cdp = await doigt.newCDPSession(mobile);
     const glisser = async (de, vers) => {
       const r = await surMobile.locator('.cmp-pile').boundingBox();
@@ -1004,9 +1034,35 @@ try {
     await glisser(0.5, 0.8);
     const opacite = Number(await surMobile.locator('.cmp-dessus').evaluate(n => n.style.opacity));
     assert.ok(opacite >= 0.78 && opacite <= 0.82, 'La superposition se règle au doigt : ' + opacite);
+    assert.ok(await enVue('.cmp-panneau .cmp-curseur'), 'Le réglage d’opacité reste visible, sous aucun avis');
+    // Un avis grave, lui, reste au-dessus de la comparaison.
+    await mobile.evaluate(() => { window.__grave = AVIS.grave('Avis grave de recette : il doit se lire par-dessus la comparaison.'); });
+    assert.ok((await avisDessus()).includes('grave true'), 'Un avis grave reste au-dessus de la comparaison');
+    await mobile.evaluate(() => AVIS.retirer(window.__grave));
     assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 390 px');
     const croix = await surMobile.locator('.panneau-fermer').boundingBox();
     assert.ok(croix.x >= 0 && croix.x + croix.width <= 390 && croix.width >= 44, 'La croix reste à l’écran et se touche au doigt');
+    await surMobile.locator('.panneau-fermer').tap();
+    await surMobile.waitFor({ state: 'detached' });
+    // À 320 px, la question « Nouveau fichier » passe devant les avis des
+    // dépôts d'avant : sa phrase et ses deux boutons restent visibles. Fermée
+    // par Échap, elle vaut « Annuler ».
+    await mobile.setViewportSize({ width: 320, height: 700 });
+    await mobile.evaluate(() => {
+      AVIS.action('« kv-recette-v6.jpg » remplace le visuel de la V5 de Key visual, toujours en attente de décision.', 'Annuler', () => {}, 0);
+      AVIS.action('2 fichiers sont au dossier. 2 visuels sont remplacés sur des versions en attente de décision.', 'Annuler', () => {}, 0);
+      const p = DEPOT.trouve('projets', 'PRJ-demo'), l = p.livrables[0];
+      window.__reponse = 'aucune';
+      VERSIONS.proposer(p, l, 'kv-recette-v6.jpg', VERSIONS.choix(l), r => { window.__reponse = r; }, null);
+    });
+    const questionMobile = mobile.getByRole('dialog', { name: 'Nouveau fichier' });
+    await questionMobile.waitFor();
+    assert.deepEqual(await avisDessus(), [false, false, false], 'Les avis d’avant passent sous la question');
+    assert.ok(await enVue('.vsd [data-geste="remplacer-visuel"]'), '« Remplacer le visuel de la V5 » reste visible à 320 px');
+    assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » reste visible à 320 px');
+    await mobile.keyboard.press('Escape');
+    await questionMobile.waitFor({ state: 'detached' });
+    assert.equal(await mobile.evaluate(() => window.__reponse), null, 'Refermée par Échap, la question vaut « Annuler »');
     await doigt.close();
     // « Nouvelle version » depuis la page de la version en cours : la V6
     // s'ouvre, et la page la suit, au lieu de rester sur l'historique de la V5.
