@@ -148,8 +148,15 @@ Le serveur :
 - sert en lecture tout fichier situé sous son dossier, sans authentification ;
 - n'accepte d'écriture (`PUT` ou `POST`) que pour les `.json` d'un dossier
   `depots/`, les paquets `assets/review/partage/<24 caractères hexadécimaux>.json`
-  et les médias de `assets/review/` (images, vidéos et PDF envoyés en `data:`
-  base64), dans la limite de 24 Mo ;
+  et les médias de `assets/review/` (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`,
+  `.mp4`, `.webm`, `.mov`, `.m4v`, `.pdf`). Un JSON se lit dans la limite de
+  24 Mo. Un média arrive en binaire, reçu en flux vers un fichier provisoire
+  puis renommé : jusqu'à `LA_BARRE_PLAFOND_MO` (200 Mo par défaut) sous
+  `assets/review/originaux/`, 24 Mo ailleurs ; au-delà, `413` avec le plafond
+  (`plafond_mo`), et rien n'est écrit. L'en-tête facultatif `X-La-Barre-Taille`
+  fait refuser (`400`) un corps qui n'a pas la taille annoncée. Une donnée
+  `data:…;base64,…` est encore reçue, dans la limite de 24 Mo. La réception
+  d'une requête peut durer une heure ;
 - réserve trois routes à la machine locale : `/disque/…` lit les exports,
   `/disque-ouvrir` les ouvre avec la commande `open` de macOS, `/partage-pdf`
   imprime la présentation en PDF avec Chrome puis l'envoie à l'instance en ligne ;
@@ -278,6 +285,7 @@ tourne sous l'utilisateur `node` et crée au premier démarrage
 | `LA_BARRE_EXPORT_MATANGA`, `LA_BARRE_EXPORT_UPGRADERS` | Dossiers lus par `/disque/`. Défaut : les deux exports rangés dans `~/Downloads`. |
 | `LA_BARRE_CHROME` | Chrome utilisé par `/partage-pdf`. Défaut : le chemin de Google Chrome sous macOS. |
 | `LA_BARRE_EN_LIGNE` | Instance où `/partage-pdf` envoie le PDF et la base. Défaut : `https://labarre.powerupgraders.com/`. |
+| `LA_BARRE_PLAFOND_MO` | Plafond, en mégaoctets, d'un original déposé sous `assets/review/originaux/` (film, GIF, PDF). Défaut : `200`. Le poste lit le sien dans `doctrine.fichiers.plafondMo` de la maison. |
 | `BARRE_RADAR_TOKEN` | Jeton machine de `GET /radar/decisions`, au moins 32 caractères (par exemple `openssl rand -hex 32`). Absent ou trop court : la route reste fermée (`503`). Le même jeton se pose côté Radar. |
 
 ## Où vivent les données
