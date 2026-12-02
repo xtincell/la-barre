@@ -193,10 +193,11 @@ async function croiser(geste) {
   assert.equal(ecrit.status, 200);
   const fin = (await lirePoste(s)).valeur;
   const l = fin.projets[0].livrables[0];
-  assert.equal(l.reponsesClient.length, 1, 'la réponse du client a survécu');
-  assert.equal(l.reponsesClient[0].reponseId, corps.reponseId);
+  const rangees = l.versions[0].reponsesClient || [];
+  assert.equal(rangees.length, 1, 'la réponse du client a survécu, sur la V1 qu’il a vue');
+  assert.equal(rangees[0].reponseId, corps.reponseId);
   assert.equal(fin.feedbacks.length, 1);
-  assert.equal(fin.attentes.find(a => a.id === 'AT-1').resolu_le, l.reponsesClient[0].recu_le);
+  assert.equal(fin.attentes.find(a => a.id === 'AT-1').resolu_le, rangees[0].recu_le);
   assert.equal(fin.journal.filter(j => j.action === 'réponse du client').length, 1);
   return { fin, l };
 }
@@ -219,15 +220,19 @@ test('une décision prise au poste sur la même version, au même moment, se rap
     b.decisions.push({ id: 'DEC-ICI', type: 'livrable', objet: 'L-1', projet: 'PRJ-1', verdict: 'retour', motif: 'Le pack plus grand',
       quand: '2026-11-26T08:00:00.000Z', qui: 'direction-creation', titre: 'Affiche', version: 1 });
   });
-  assert.equal(l.versions[0].verdict, 'retour', 'la décision du poste est là');
+  /* La même version porte la décision du poste et la réponse du client : les
+   * versions se rapprochent rang par rang. */
+  assert.deepEqual([l.versions.length, l.versions[0].verdict, l.versions[0].motif], [1, 'retour', 'Le pack plus grand'],
+    'la décision du poste est là');
   assert.equal(fin.decisions.length, 1);
-  assert.equal(l.reponsesClient[0].version, 1, 'la réponse du client aussi, sur la version qu’il a vue');
-  /* Écrite dans la version elle-même, la même réponse serait tombée en
-   * conflit avec cette décision : les entrées de l.versions n'ont pas
-   * d'identifiant, le rapprochement ne sait pas les réunir. D'où
-   * l.reponsesClient, sur la pièce, chaque réponse portant sa version. */
-  const base = { versions: [{ n: 1, verdict: null }] };
-  const poste = { versions: [{ n: 1, verdict: 'retour' }] };
-  const serveur = { versions: [{ n: 1, verdict: null, reponsesClient: [{ id: 'RC-1' }] }] };
-  assert.deepEqual(plain(merge(base, poste, serveur).conflits.map(c => c.chemin)), [['versions']]);
+  assert.equal(l.versions[0].reponsesClient[0].version, 1, 'la réponse du client aussi, sur la version qu’il a vue');
+});
+
+test('une V2 soumise au poste pendant que le client répond sur la V1 : les deux restent, chacune à sa place', async () => {
+  const { l } = await croiser(b => {
+    b.projets[0].livrables[0].versions.push({ n: 2, soumis_le: '2026-11-26T08:00:00.000Z', verdict: null });
+    b.projets[0].livrables[0].version = 2;
+  });
+  assert.deepEqual(l.versions.map(v => [v.n, (v.reponsesClient || []).length]), [[1, 1], [2, 0]]);
+  assert.equal(l.version, 2);
 });

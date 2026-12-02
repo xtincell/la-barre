@@ -742,11 +742,10 @@ window.VUE_ASSET = (function () {
   }
 
   /* Ce que le client a répondu par son lien, tel qu'il l'a dit, avec son nom
-   * et sa date (servir.mjs l'écrit à la réception, dans l.reponsesClient). */
+   * et sa date (servir.mjs l'écrit à la réception, sur la version qu'il a
+   * vue : version.reponsesClient), du plus récent au plus ancien. */
   function reponsesParLien(l, numero) {
-    return (Array.isArray(l.reponsesClient) ? l.reponsesClient : []).filter(function (r) {
-      return r && typeof r === "object" && (!numero || Number(r.version || 1) === Number(numero));
-    }).sort(function (a, b) { return String(b.recu_le || "").localeCompare(String(a.recu_le || "")); });
+    return window.LIEN_REVUE ? LIEN_REVUE.reponses(l, numero) : [];
   }
 
   function carteReponse(r, f, apres, lecture) {

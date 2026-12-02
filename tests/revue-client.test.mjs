@@ -8,8 +8,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { JETON_MACHINE, AUTRE, ACTIF, REVOQUE, EXPIRE, DOUBLE, ANCIEN, lancer, fermer, baseRevue, semer, lireBase, reponse, envoyer }
-  from './revue-serveur.mjs';
+import { JETON_MACHINE, AUTRE, ACTIF, REVOQUE, EXPIRE, DOUBLE, ANCIEN, NON_SOUMISE, PERDUE, lancer, fermer, baseRevue, semer, lireBase,
+  reponse, envoyer } from './revue-serveur.mjs';
 
 after(fermer);
 
@@ -65,9 +65,10 @@ test('une réponse illisible est refusée (400), sans rien écrire', async () =>
   assert.equal(JSON.stringify(await lireBase(ouvert), null, 1), avant);
 });
 
-test('un lien inconnu (404), révoqué ou expiré (410), ou écrit deux fois (409) ne reçoit rien', async () => {
+test('un lien inconnu (404), révoqué ou expiré (410), écrit deux fois ou sans sa version (409) ne reçoit rien', async () => {
   const avant = JSON.stringify(await semer(ouvert), null, 1);
-  const attendus = [['f6'.repeat(12), 404, 'LIEN_INCONNU'], [REVOQUE, 410, 'LIEN_REVOQUE'], [EXPIRE, 410, 'LIEN_EXPIRE'], [DOUBLE, 409, 'LIEN_AMBIGU']];
+  const attendus = [['f6'.repeat(12), 404, 'LIEN_INCONNU'], [REVOQUE, 410, 'LIEN_REVOQUE'], [EXPIRE, 410, 'LIEN_EXPIRE'], [DOUBLE, 409, 'LIEN_AMBIGU'],
+    [PERDUE, 409, 'VERSION_INTROUVABLE']];
   for (const [jeton, statut, code] of attendus) {
     const r = await envoyer(ouvert, reponse({ jeton }));
     assert.equal(r.status, statut, code);
@@ -114,12 +115,17 @@ test('une demande de modification : retour, points, réponse, attente close, jou
   assert.deepEqual([f.canal, f.issue, f.auteur, f.auteurLibre, f.texte, f.projet, f.cibles, f.niveau, f.version, f.lienRevue, f.decisionClient,
     f.reponseId, f.quand], ['lien', 'ouvert', null, 'Awa Ndiaye', 'Le logo est trop petit.', 'PRJ-1', ['L-1'], 'declinaison', 1, ACTIF, 'modifs',
     corps.reponseId, recu.recu_le.slice(0, 10)]);
-  // La réponse elle-même, sur la pièce.
-  assert.deepEqual(l.reponsesClient.map(x => ({ ...x, id: undefined })), [{ id: undefined, reponseId: corps.reponseId, lienRevue: ACTIF, version: 1,
+  // La réponse elle-même, rangée sur la version que le client a vue.
+  assert.equal(l.versions.length, 1, 'aucune version ajoutée');
+  const v1 = l.versions[0];
+  assert.deepEqual(v1.reponsesClient.map(x => ({ ...x, id: undefined })), [{ id: undefined, reponseId: corps.reponseId, lienRevue: ACTIF, version: 1,
     decision: 'modifs', texte: 'Le logo est trop petit.', auteurLibre: 'Awa Ndiaye', recu_le: recu.recu_le, feedback: f.id,
     annotations: [a1.id, a2.id], versionDepassee: false }]);
-  assert.equal(l.versions.length, 1, 'aucune version n’est touchée');
-  assert.equal(l.versions[0].verdict, null, 'la réponse n’est pas une décision');
+  assert.match(v1.reponsesClient[0].id, /^RC-[0-9a-f]{10}$/);
+  assert.deepEqual({ ...v1, reponsesClient: undefined }, { ...baseRevue().projets[0].livrables[0].versions[0], reponsesClient: undefined },
+    'la version ne change que par sa réponse');
+  assert.equal(v1.verdict, null, 'la réponse n’est pas une décision');
+  assert.equal('reponsesClient' in l, false, 'rien sur la pièce elle-même');
   assert.deepEqual(b.decisions, [], 'Radar ne lit rien de neuf');
   // L'attente du lien se ferme ; l'autre reste ouverte.
   assert.deepEqual(b.attentes.map(a => [a.id, a.resolu_le, a.resolu_par || null]), [['AT-1', recu.recu_le, 'lien'], ['AT-2', null, null]]);
@@ -157,7 +163,7 @@ test('une même réponse rejouée n’écrit rien de plus', async () => {
   const [x, y] = await Promise.all([envoyer(ouvert, reponse({ decision: 'valide', texte: '', points: [] })), envoyer(ouvert, reponse())]);
   assert.deepEqual([x.status, y.status], [200, 200]);
   const b = await lireBase(ouvert);
-  assert.equal(b.projets[0].livrables[0].reponsesClient.length, 3);
+  assert.equal(b.projets[0].livrables[0].versions[0].reponsesClient.length, 3);
   assert.equal(b.feedbacks.length, 3);
   assert.equal(new Set(b.feedbacks.map(f => f.id)).size, 3);
 });
@@ -177,8 +183,25 @@ test('« Je valide » : un accord daté, sans décision ; une réponse sur une v
   assert.equal(vieux.versionDepassee, true);
   b = await lireBase(ouvert);
   const l2 = b.projets[0].livrables[1];
-  assert.deepEqual([l2.reponsesClient[0].version, l2.reponsesClient[0].versionDepassee, l2.annotations[0].version, l2.annotations[0].instant,
-    l2.annotations[0].x], [1, true, 1, 12.3, null]);
+  assert.deepEqual(l2.versions.map(v => (v.reponsesClient || []).length), [1, 0], 'rangée sur la V1, pas sur la V2 en cours');
+  const r1 = l2.versions[0].reponsesClient[0];
+  assert.deepEqual([r1.version, r1.versionDepassee, l2.annotations[0].version, l2.annotations[0].instant, l2.annotations[0].x], [1, true, 1, 12.3, null]);
+  assert.equal(l2.versions[0].verdict, 'retour', 'la décision de la V1 reste telle quelle');
+});
+
+test('une version en cours jamais soumise reçoit sa soumission avec la réponse', async () => {
+  await semer(ouvert);
+  const corps = reponse({ jeton: NON_SOUMISE, decision: 'valide', texte: 'Parfait.', points: [] });
+  const r = await (await envoyer(ouvert, corps)).json();
+  assert.equal(r.versionDepassee, false);
+  const l3 = (await lireBase(ouvert)).projets[0].livrables[2];
+  assert.equal(l3.versions.length, 1);
+  assert.deepEqual({ ...l3.versions[0], reponsesClient: undefined },
+    { n: 1, soumis_le: '2026-11-20T08:00:00.000Z', verdict: null, reponsesClient: undefined }, 'soumise à la création du lien, sans décision');
+  assert.deepEqual(l3.versions[0].reponsesClient.map(x => [x.reponseId, x.decision, x.texte]), [[corps.reponseId, 'valide', 'Parfait.']]);
+  // Rejouée, elle est retrouvée sur sa version.
+  assert.equal((await (await envoyer(ouvert, corps)).json()).dejaRecu, true);
+  assert.equal((await lireBase(ouvert)).projets[0].livrables[2].versions.length, 1);
 });
 
 test('la page de revue publiée par La Fusée s’écrit sous assets/review/revue/<jeton>.json, et seulement là', async () => {

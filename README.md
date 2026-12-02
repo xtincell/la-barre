@@ -251,6 +251,9 @@ Fusée qui sert la page :
 - **Le droit.** `l.liensRevue[]` dans la base : `{ id, jeton (24 hex), version,
   cree_le, cree_par, expire_le (30 jours), revoque_le, destinataire: { nom,
   canal }, portee: "revue" }`. Un seul lien actif par pièce et par version.
+  La version envoyée est une version soumise : si elle ne l'est pas encore,
+  le lien la soumet en se créant (une entrée `{ n, soumis_le, verdict: null }`
+  dans `l.versions`), et elle attend la décision comme toute version soumise.
 - **La page.** Une coquille HTML portant `<main id="revue-client">`, puis
   exactement `app/epingle.js`, `app/revue-client.js`, `styles/revue-client.css`
   et `styles/polices/asap-normal-latin*.woff2`. Elle lit `donnees.json` — le
@@ -268,17 +271,22 @@ Fusée qui sert la page :
   1, instant positif ; une demande de modification dit ce qui ne va pas) :
   `400 REPONSE_ILLISIBLE` ; plus de 64 Ko : `413`. Lien inconnu : `404
   LIEN_INCONNU` ; écrit sur deux pièces : `409 LIEN_AMBIGU` ; révoqué ou
-  expiré : `410 LIEN_REVOQUE`, `410 LIEN_EXPIRE`. Base illisible : `503`.
+  expiré : `410 LIEN_REVOQUE`, `410 LIEN_EXPIRE` ; lien d'une version passée
+  dont `l.versions` n'a plus trace : `409 VERSION_INTROUVABLE`. Base
+  illisible : `503`.
 - **Écriture.** Sous le même verrou qu'un `PUT`, après la garde des
   identifiants : un retour dans `feedbacks` (canal `lien`, signé
   `auteurLibre` ; « Je valide » a l'issue `accord`, sans décision lue par
   Radar), un point par remarque dans `l.annotations` (`source: "lien"`), la
-  réponse dans `l.reponsesClient` (avec la version vue et `versionDepassee`),
-  les attentes du lien fermées, une ligne de journal, et `enregistre_le`
-  changé. Un poste qui écrit ensuite avec une version lue avant reçoit `409`
-  et rapproche, sans rien à arbitrer. Les réponses vivent sur la pièce et non
-  dans `l.versions`, dont les entrées sans identifiant tomberaient en conflit
-  avec une décision prise au même moment.
+  réponse sur la version qu'il a vue, dans `reponsesClient` de l'entrée de
+  `l.versions` qui l'a soumise (avec `versionDepassee` si une version plus
+  récente existe déjà ; l'entrée se crée, datée du lien, pour une version
+  courante jamais soumise), les attentes du lien fermées, une ligne de
+  journal, et `enregistre_le` changé. Un poste qui écrit ensuite avec une
+  version lue avant reçoit `409` et rapproche sans rien à arbitrer : les
+  entrées de `l.versions` se rapprochent rang par rang, si bien qu'une réponse
+  du client et une décision prise au même moment sur la même version se
+  gardent toutes deux.
 - **Rejeu.** Un `reponseId` déjà reçu rend `200 { ok, dejaRecu: true, recu_le,
   versionDepassee }` sans rien écrire. Sinon : `200 { ok, recu_le,
   versionDepassee, attentesCloses, revision }`.

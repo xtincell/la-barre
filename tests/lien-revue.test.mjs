@@ -58,6 +58,38 @@ test('créer : un jeton de 96 bits, la version en cours, trente jours, et l’at
   assert.equal(R.actif(l, 2), null);
 });
 
+test('une version pas encore soumise l’est avec son lien ; une version soumise ne l’est pas deux fois', async () => {
+  const { s, p, l, R } = await installation({ extra: { versions: [] } });
+  assert.equal(R.soumise(l, 1), false);
+  assert.match(R.bloc(p, l, () => {}).textContent, /La V1 n'est pas encore soumise : le lien la soumet/);
+  const x = R.creer(p, l, { nom: 'Awa' });
+  assert.equal(x.version, 1);
+  assert.deepEqual(copie(l.versions.map(v => [v.n, v.verdict, v.visuel && v.visuel.vignette])), [[1, null, 'assets/review/livrables/L-v1.jpg']],
+    'soumise, en attente de décision, avec le visuel que le client verra');
+  assert.ok(s.ctx.DEPOT.journal().some(j => j.action === 'soumission par le lien client'));
+  R.revoquer(p, l, x.jeton);
+  R.creer(p, l, { nom: 'Awa' });
+  assert.equal(l.versions.length, 1, 'un nouveau lien sur la même version ne la soumet pas deux fois');
+  // Une V2 ouverte par « Nouvelle version » (la V1 fermée), pas encore soumise.
+  const v2 = await installation({ extra: { version: 2, versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
+    juge_le: '2026-11-04T08:00:00.000Z' }, { n: 1, close_le: '2026-11-05T08:00:00.000Z', origine: 'client' }] } });
+  assert.equal(v2.R.creer(v2.p, v2.l, { nom: 'Awa' }).version, 2);
+  assert.deepEqual(copie(v2.l.versions.map(v => [v.n, !!v.close_le])), [[1, false], [1, true], [2, false]]);
+  assert.equal(v2.l.version, 2);
+});
+
+test('les réponses du client se lisent sur les versions qu’il a vues', async () => {
+  const { l, R } = await installation({ extra: { version: 2, versions: [
+    { n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', reponsesClient: [{ id: 'RC-1', recu_le: '2026-11-04T08:00:00.000Z' }] },
+    { n: 1, close_le: '2026-11-05T08:00:00.000Z' },
+    { n: 2, soumis_le: '2026-11-06T08:00:00.000Z', verdict: null, reponsesClient: [{ id: 'RC-2', version: 2, recu_le: '2026-11-07T08:00:00.000Z' },
+      'illisible', { id: 'RC-3', version: 2, recu_le: '2026-11-08T08:00:00.000Z' }] }] } });
+  assert.deepEqual(copie(R.reponses(l).map(r => [r.id, r.version])), [['RC-3', 2], ['RC-2', 2], ['RC-1', 1]], 'du plus récent au plus ancien');
+  assert.deepEqual(copie(R.reponses(l, 1).map(r => r.id)), ['RC-1']);
+  assert.deepEqual(copie(R.reponses(l, 3)), []);
+  assert.deepEqual(copie(R.reponses({})), []);
+});
+
 test('un nom est exigé, court ; un canal inconnu devient « autre »', async () => {
   const { p, l, R } = await installation();
   assert.throws(() => R.creer(p, l, { nom: '   ' }), /Écrivez le nom du client/);

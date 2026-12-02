@@ -484,16 +484,21 @@ async function servirDecisionsRadar(requete, reponse) {
 //                   « Je valide » est un accord (issue « accord »), sans
 //                   décision lue par Radar ; une demande est un retour ouvert
 //   l.annotations   un point par remarque posée (source « lien »)
-//   l.reponsesClient  la réponse elle-même, sur la version vue par le client
+//   version.reponsesClient  la réponse elle-même, rangée sur la version que
+//                   le client a vue : l'entrée de l.versions qui l'a soumise
+//                   (lien-revue.js la soumet en créant le lien), sinon la
+//                   dernière de ce numéro ; une version en cours jamais
+//                   soumise reçoit ici sa soumission, comme le poste l'aurait
+//                   écrite ; une version passée introuvable refuse (409)
 //   attentes        celles du lien se ferment
 //   journal         une ligne
 //
 // `enregistre_le` change : un poste qui écrit ensuite avec une version lue
-// avant reçoit 409, et rapproche (app/reconciliation.js). Les réponses vivent
-// sur la pièce, pas dans l.versions : ces entrées n'ont pas d'identifiant, et
-// une réponse écrite dans une version tomberait en conflit avec une décision
-// prise au même moment sur le poste. Un `reponseId` déjà reçu est rendu tel
-// quel (dejaRecu) : un relais qui rejoue n'écrit pas deux fois.
+// avant reçoit 409, et rapproche (app/reconciliation.js) ; les versions d'une
+// pièce s'y réunissent rang par rang, une décision prise au même moment sur
+// la même version comprise. Un `reponseId` déjà reçu, sur l'une des versions
+// de la pièce, est rendu tel quel (dejaRecu) : un relais qui rejoue n'écrit
+// pas deux fois.
 const JETON_REVUE = process.env.BARRE_REVUE_TOKEN || "";
 const JETON_REVUE_MIN = 32;
 const CORPS_REVUE_MAX = 64 * 1024;
@@ -548,15 +553,33 @@ function droitsRevue(base, jeton) {
   return out;
 }
 
+// Le numéro d'une entrée de l.versions, comme VERSIONS (n, ou numero).
+function numeroEntree(v) {
+  const k = Number(v && (v.n || v.numero));
+  return Number.isSafeInteger(k) && k > 0 ? k : null;
+}
+const entreesVersions = (l) => listeDe(l, "versions").filter((v) => v && typeof v === "object" && !Array.isArray(v));
+
 // La version en cours d'une pièce, comme VERSIONS.numero (versions-livrable.js).
 function versionPiece(l) {
   let n = Number(l.version) || 1;
-  for (const v of listeDe(l, "versions")) {
-    const k = Number(v && (v.n || v.numero));
-    if (Number.isSafeInteger(k) && k > 0 && v.close_le && k + 1 > n) n = k + 1;
+  for (const v of entreesVersions(l)) {
+    const k = numeroEntree(v);
+    if (k && v.close_le && k + 1 > n) n = k + 1;
   }
   return n;
 }
+
+// L'entrée où se range une réponse sur la version n : celle qui l'a soumise
+// (la dernière soumission de ce numéro), sinon la dernière entrée de ce
+// numéro (sa fermeture). Null si la version n'en a aucune.
+function entreeDeVersion(l, n) {
+  const es = entreesVersions(l).filter((v) => numeroEntree(v) === n);
+  return es.filter((v) => !v.close_le).pop() || es.pop() || null;
+}
+
+// Les réponses déjà rangées sur les versions d'une pièce.
+const reponsesRangees = (l) => entreesVersions(l).flatMap((v) => listeDe(v, "reponsesClient"));
 
 function identifiantLibre(prefixe, pris) {
   for (;;) {
@@ -593,7 +616,7 @@ function inscrireReponseClient(base, droit, r) {
   const pris = new Set();
   for (const a of listeDe(l, "annotations")) if (objetLisible(a)) pris.add(a.id);
   for (const f of listeDe(base, "feedbacks")) if (objetLisible(f)) pris.add(f.id);
-  for (const y of listeDe(l, "reponsesClient")) if (objetLisible(y)) pris.add(y.id);
+  for (const y of reponsesRangees(l)) if (objetLisible(y)) pris.add(y.id);
 
   const annotations = r.points.map((pt) => {
     const a = { id: identifiantLibre("AN", pris), x: pt.x, y: pt.y, texte: pt.texte, auteur: null,
@@ -615,8 +638,18 @@ function inscrireReponseClient(base, droit, r) {
 
   if (!Array.isArray(l.annotations)) l.annotations = [];
   l.annotations.push(...annotations);
-  if (!Array.isArray(l.reponsesClient)) l.reponsesClient = [];
-  l.reponsesClient.push(reponseClient);
+  /* La version que le client a vue. En cours et jamais soumise (un lien créé
+   * avant que le poste ne soumette la version avec lui), elle reçoit sa
+   * soumission, datée de la création du lien, comme le poste l'aurait
+   * écrite : en attente de décision. */
+  let version = entreeDeVersion(l, versionLien);
+  if (!version) {
+    version = { n: versionLien, soumis_le: Date.parse(x.cree_le) ? x.cree_le : recu_le, verdict: null };
+    if (!Array.isArray(l.versions)) l.versions = [];
+    l.versions.push(version);
+  }
+  if (!Array.isArray(version.reponsesClient)) version.reponsesClient = [];
+  version.reponsesClient.push(reponseClient);
   if (!Array.isArray(base.feedbacks)) base.feedbacks = [];
   base.feedbacks.push(retour);
   let closes = 0;
@@ -680,10 +713,15 @@ async function recevoirReponseClient(requete, reponse) {
     if (x.revoque_le) { refus(410, "LIEN_REVOQUE", "Ce lien de revue a été révoqué par l'agence."); return; }
     const fin = Date.parse(x.expire_le);
     if (!Number.isFinite(fin) || fin <= Date.now()) { refus(410, "LIEN_EXPIRE", "Ce lien de revue a expiré."); return; }
-    const deja = listeDe(l, "reponsesClient").find((y) => y && y.reponseId === lu.reponseId);
+    const deja = reponsesRangees(l).find((y) => y && y.reponseId === lu.reponseId);
     if (deja) {
       json(reponse, 200, { ok: true, dejaRecu: true, recu_le: deja.recu_le || null, versionDepassee: !!deja.versionDepassee });
       return;
+    }
+    // Une version passée dont la base n'a plus trace : rien où ranger la réponse.
+    const versionLien = Number(x.version) || 1;
+    if (!entreeDeVersion(l, versionLien) && versionLien !== versionPiece(l)) {
+      refus(409, "VERSION_INTROUVABLE", "La V" + versionLien + " de ce lien n'est plus écrite dans la pièce : rien n'a été écrit."); return;
     }
     const ecrit = inscrireReponseClient(base, droits[0], lu);
     // La garde des identifiants, comme pour un PUT : ce que la réponse

@@ -11,6 +11,8 @@ import { once } from 'node:events';
 export const JETON_MACHINE = 'revue-recette-'.padEnd(64, '5');
 export const AUTRE = 'revue-recette-'.padEnd(64, '6');
 export const ACTIF = 'a1'.repeat(12), REVOQUE = 'b2'.repeat(12), EXPIRE = 'c3'.repeat(12), DOUBLE = 'd4'.repeat(12), ANCIEN = 'e5'.repeat(12);
+// Une pièce jamais soumise, et une pièce dont la version du lien n'est plus écrite.
+export const NON_SOUMISE = 'f7'.repeat(12), PERDUE = '08'.repeat(12);
 const serveurs = [];
 
 export async function lancer(env = {}) {
@@ -63,6 +65,10 @@ export function baseRevue() {
         versions: [{ n: 1, soumis_le: '2026-11-10T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-11T08:00:00.000Z' },
           { n: 2, soumis_le: '2026-11-19T08:00:00.000Z', verdict: null }],
         liensRevue: [lien(ANCIEN, { version: 1 }), lien(DOUBLE)] },
+      { id: 'L-3', nom: 'Dépliant', cree_le: '2026-11-02T10:00:00.000Z', version: 1, vignette: 'assets/review/livrables/L-3.jpg',
+        liensRevue: [lien(NON_SOUMISE)] },
+      { id: 'L-4', nom: 'Kakémono', cree_le: '2026-11-02T11:00:00.000Z', version: 2, vignette: 'assets/review/livrables/L-4.jpg', versions: [],
+        liensRevue: [lien(PERDUE, { version: 1 })] },
     ] }],
   };
 }

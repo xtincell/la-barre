@@ -496,12 +496,12 @@ try {
   }, kvCI);
   assert.deepEqual(repere, [22, true, true, true, true], 'Cible d’un repère d’annotation');
   await page.keyboard.press('Escape');
-  // La réponse du client par son lien se lit dans la pièce, avec son nom et
-  // l'étiquette de sa décision ; hors de La Fusée, « Envoyer au client » dit
-  // pourquoi aucun lien ne se crée.
+  // La réponse du client par son lien, rangée sur la version qu'il a vue, se
+  // lit dans la pièce, avec son nom et l'étiquette de sa décision ; hors de
+  // La Fusée, « Envoyer au client » dit pourquoi aucun lien ne se crée.
   await page.evaluate(id => {
     const p = DEPOT.trouve('projets', 'PRJ-demo'), l = p.livrables.find(x => x.id === id);
-    l.reponsesClient = [{ id: 'RC-parcours', reponseId: 'parcours-reponse-1', lienRevue: 'ab'.repeat(12), version: 1, decision: 'modifs',
+    l.versions[0].reponsesClient = [{ id: 'RC-parcours', reponseId: 'parcours-reponse-1', lienRevue: 'ab'.repeat(12), version: 1, decision: 'modifs',
       texte: 'Le logo plus grand', auteurLibre: 'Client du parcours', recu_le: '2026-11-26T10:00:00.000Z', feedback: 'FB-parcours',
       annotations: [], versionDepassee: false }];
     DEPOT.ajoute('feedbacks', { id: 'FB-parcours', projet: p.id, niveau: 'declinaison', portee: 'declinaison', cibles: [id], marches: [],

@@ -10,13 +10,19 @@
  * Un lien par pièce et par version : le client répond sur ce qu'il a vu, pas
  * sur ce qui a changé depuis. Il vaut trente jours, se révoque, et la
  * révocation ne supprime rien : le jeton reste écrit, daté, et ne mène plus
- * nulle part. Rien de nouveau à la racine de la base :
+ * nulle part. La version envoyée est une version soumise : celle qui ne l'est
+ * pas encore l'est en même temps que le lien se crée, en attente de
+ * décision, avec le visuel que le client va voir (VERSIONS.soumettre). Rien
+ * de nouveau à la racine de la base :
  *
  *   l.liensRevue = [{ id, jeton (24 hex), version, cree_le, cree_par,
  *                     expire_le, revoque_le, destinataire: { nom, canal },
  *                     portee: "revue" }]
  *   attente      = { …, objet: l.id, destinataire: null,
  *                     destinataireLibre, lienRevue: jeton }
+ *   version.reponsesClient = [{ id, reponseId, lienRevue, version, decision,
+ *                     texte, auteurLibre, recu_le, feedback, annotations,
+ *                     versionDepassee }]   écrites par le serveur (servir.mjs)
  *
  * La page du client est publiée par La Fusée (POST revue), qui la sert sur
  * sa route publique et relaie la réponse. Hors de La Fusée, il n'y a pas de
@@ -64,6 +70,29 @@ window.LIEN_REVUE = (function () {
       .sort(function (a, b) { return String(b.cree_le || "").localeCompare(String(a.cree_le || "")); });
   }
 
+  /* Les réponses du client par ses liens, rangées sur les versions qu'il a
+   * vues (version.reponsesClient) ; d'une version si on la donne. Du plus
+   * récent au plus ancien. */
+  function reponses(l, version) {
+    var out = [];
+    (l && Array.isArray(l.versions) ? l.versions : []).forEach(function (v) {
+      if (!objet(v)) return;
+      var n = Number(v.n || v.numero) || 1;
+      if (version !== undefined && version !== null && n !== Number(version)) return;
+      (Array.isArray(v.reponsesClient) ? v.reponsesClient : []).forEach(function (r) {
+        if (objet(r)) out.push(r.version ? r : Object.assign({ version: n }, r));
+      });
+    });
+    return out.sort(function (a, b) { return String(b.recu_le || "").localeCompare(String(a.recu_le || "")); });
+  }
+
+  /* La version en cours a-t-elle été soumise ? */
+  function soumise(l, version) {
+    return (l && Array.isArray(l.versions) ? l.versions : []).some(function (v) {
+      return objet(v) && !v.close_le && Number(v.n || v.numero) === Number(version);
+    });
+  }
+
   /* Le lien en cours d'une version : il n'y en a qu'un. */
   function actif(l, version) {
     var v = version === undefined || version === null ? versionDe(l) : version;
@@ -91,7 +120,9 @@ window.LIEN_REVUE = (function () {
   /* ————————————————————— Créer, révoquer ————————————————————— */
 
   /* Créer le lien de la version en cours pour un destinataire, et l'attente
-   * de sa réponse. Une version qui a déjà son lien le garde : on le rend. */
+   * de sa réponse. Une version qui a déjà son lien le garde : on le rend.
+   * Une version pas encore soumise l'est d'abord : la réponse du client se
+   * range sur elle (servir.mjs). */
   function creer(p, l, destinataire) {
     var version = versionDe(l);
     var deja = actif(l, version);
@@ -101,6 +132,10 @@ window.LIEN_REVUE = (function () {
     if (nom.length > NOM_MAX) throw new Error("Le nom tient en " + NOM_MAX + " caractères au plus.");
     var canal = destinataire && CANAUX[destinataire.canal] ? destinataire.canal : "autre";
     var j = jeton();
+    if (!soumise(l, version) && window.VERSIONS && VERSIONS.soumettre) {
+      VERSIONS.soumettre(p, l, { trace: "soumission par le lien client" });
+      version = versionDe(l);
+    }
     var maintenant = new Date();
     var x = {
       id: "LR-" + j, jeton: j, version: version,
@@ -209,6 +244,7 @@ window.LIEN_REVUE = (function () {
     } else if (refus) {
       corps = el("p.lr-hors", {}, refus);
     } else {
+      var aSoumettre = !soumise(l, version);
       var champNom = el("input", { id: "lr-nom-" + l.id, type: "text", maxlength: String(NOM_MAX), autocomplete: "off" });
       var selCanal = el("select", { id: "lr-canal-" + l.id });
       Object.keys(CANAUX).forEach(function (k) { selCanal.appendChild(el("option", { value: k }, CANAUX[k])); });
@@ -219,6 +255,8 @@ window.LIEN_REVUE = (function () {
         el("div.form", {},
           el("div.champ", {}, el("label", { for: "lr-nom-" + l.id }, "Nom du client"), champNom, manque),
           el("div.champ", {}, el("label", { for: "lr-canal-" + l.id }, "Par où vous l'envoyez"), selCanal)),
+        aSoumettre ? el("p.lr-q", {}, "La\u00a0V" + version + " n'est pas encore soumise : le lien la soumet, et elle attend ensuite "
+          + "la décision, comme toute version soumise.") : null,
         el("div.lr-g", {},
           el("button.b.or", { type: "button", onclick: function (e) {
             manque.textContent = "";
@@ -239,5 +277,5 @@ window.LIEN_REVUE = (function () {
   }
 
   return { DUREE_JOURS: DUREE_JOURS, CANAUX: CANAUX, jeton: jeton, etat: etat, liste: liste, actif: actif,
-    creer: creer, revoquer: revoquer, publier: publier, adresse: adresse, empechement: empechement, bloc: bloc };
+    reponses: reponses, soumise: soumise, creer: creer, revoquer: revoquer, publier: publier, adresse: adresse, empechement: empechement, bloc: bloc };
 })();
