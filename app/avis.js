@@ -20,9 +20,15 @@ window.AVIS = (function () {
     return pile;
   }
 
+  /* Le texte d'un avis suit la typographie française, comme le reste de
+   * l'outil : une espace insécable avant « : ; ? ! » et dans les guillemets.
+   * À 390 px, « : la pièce a changé depuis » commençait une ligne de l'avis
+   * grave. */
+  function dit(texte) { return typeof texte === "string" ? O.typo(texte) : texte; }
+
   function poser(texte, ton, duree) {
     var n = el("div.avis." + (ton || "neutre"), {},
-      el("span.avis-t", {}, texte),
+      el("span.avis-t", {}, dit(texte)),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, duree || 5200);
   }
@@ -69,7 +75,7 @@ window.AVIS = (function () {
    * geste peut se reprendre ; le fermer ne reprend rien. */
   function action(texte, libelle, quand, duree) {
     var n = el("div.avis.action", { role: "status" },
-      el("span.avis-t", {}, texte),
+      el("span.avis-t", {}, dit(texte)),
       el("button.avis-a", { type: "button", onclick: function () { retirer(n); if (quand) quand(); } }, libelle || "Annuler"),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, duree === 0 ? 0 : duree || 8000);
@@ -80,7 +86,7 @@ window.AVIS = (function () {
    * celui qui l'a lancé le retire (retirer). */
   function attente(texte) {
     var n = el("div.avis.attente", { role: "status" },
-      el("span.avis-t", {}, texte),
+      el("span.avis-t", {}, dit(texte)),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, 0);
   }

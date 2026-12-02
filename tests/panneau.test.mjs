@@ -213,3 +213,17 @@ test('AVIS.grave sur un téléphone : la comparaison descend sous lui, et remont
   large.A.grave('Grave.');
   assert.equal('--avis-graves' in large.document.body.style.proprietes, false);
 });
+
+/* À 390 px, « : la pièce a changé depuis » commençait une ligne de l'avis
+ * grave. Le texte des avis suit la typographie française. */
+test('AVIS : le texte suit la typographie française, quel que soit l’avis', async () => {
+  const d = await dom();
+  const texte = n => n.querySelector('.avis-t').textContent;
+  assert.equal(texte(d.A.grave('La validation de la V1 n’a pas été enregistrée : la pièce a changé depuis.')),
+    'La validation de la V1 n’a pas été enregistrée\u00a0: la pièce a changé depuis.');
+  assert.equal(texte(d.A.refus('« photo.heic » : illisible ici ?')), '«\u00a0photo.heic\u00a0»\u00a0: illisible ici\u00a0?');
+  assert.equal(texte(d.A.fait('Fait : 12:30, https://exemple.test')), 'Fait\u00a0: 12:30, https://exemple.test',
+    'sans espace avant, rien ne change');
+  assert.equal(texte(d.A.action('« kv.jpg » est au dossier.', 'Annuler', null, 0)), '«\u00a0kv.jpg\u00a0» est au dossier.');
+  assert.equal(texte(d.A.attente('Préparation de « kv.png »…')), 'Préparation de «\u00a0kv.png\u00a0»…');
+});
