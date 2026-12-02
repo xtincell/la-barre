@@ -56,8 +56,16 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.evaluate(data => { DEPOT.importer(data); APP.rendre(); }, fixture);
   await page.getByRole('heading', { name: "À valider aujourd’hui" }).waitFor();
+  // Sous « Réduire les animations », la feuille commune donne 1 ms de
+  // transition à toute propriété : après un changement de taille, chaque
+  // marge passe par une image intermédiaire. La mise en page se mesure une
+  // fois ces transitions finies, sinon deux mesures prises de part et d'autre
+  // d'une image ne se comparent pas.
+  const transitionsFinies = p => p.evaluate(() =>
+    Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))));
   // Un écran de studio très large doit commencer au même endroit que sur un portable.
   await page.setViewportSize({width: 3200, height: 1694});
+  await transitionsFinies(page);
   const bureau = await page.locator('#contenu h1').boundingBox();
   const rail = await page.locator('.lb-rail').boundingBox();
   assert.ok(bureau.y < 150 && bureau.x < rail.width + 100, 'Le travail commence en haut, près de la navigation');
@@ -66,6 +74,7 @@ try {
   assert.ok(dossiersBureau.x >= pieceBureau.x + pieceBureau.width && dossiersBureau.y < pieceBureau.y + 10,
     'Les dossiers sont accessibles à côté de la pièce sur un grand écran');
   await page.setViewportSize({width: 1440, height: 1050});
+  await transitionsFinies(page);
   // La file de revue est dépliée : chaque pièce se voit sans un clic, en
   // vignette d'au moins 160 px. « + Nouveau projet » est sur le Bureau.
   assert.equal(await page.locator('.studio-piece').count(), 3);
