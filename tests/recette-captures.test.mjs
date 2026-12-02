@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { routesDe, lireArguments, planche, comparer, restreindre, problemes, preparerSortie, pluriel, dateLisible,
   sortieParDefaut, typographie, aLOeil, versionMesure, causes, remede, heureDuPoste, texteDeLaPage, ouChange, decrireNuance,
-  changement, precisionEcran, couper, MODES_ATTENDUS, LARGEURS, MARQUE, OUTIL, ECART, ONGLETS_PIECE, lancement } from '../outils/recette-captures.mjs';
+  changement, precisionEcran, couper, MODES_ATTENDUS, LARGEURS, MARQUE, OUTIL, ECART, ONGLETS_PIECE, PAGE_CLIENT, lancement } from '../outils/recette-captures.mjs';
 import { relever, extrait, VALEURS_TECHNIQUES } from '../outils/termes-interdits.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -26,6 +26,7 @@ const INVENTAIRE = {
   dossiers: { campagne: 'PRJ-a' }, temoins: { pitch: 'PRO-t' },
   pieces: { attente: { p: 'PRJ-a', l: 'L-1' }, approuvee: { p: 'PRJ-a', l: 'L-2' }, historique: { p: 'PRJ-a', l: 'L-3', n: 1 }, piste: { p: 'PRJ-a', id: 'PI-1' } },
   marque: 'MQ-x', campagne: 'CMP-x', jeton: 'c0ffee', recherche: 'Nacre',
+  revue: { jeton: 'ab'.repeat(12), paquet: { schema: 1, titre: 'KV', version: 1, media: { type: 'image', src: 'visuels/kv.jpg' } } },
 };
 
 test('les routes couvrent chaque espace, chaque mode et chaque rubrique de chaque nature', () => {
@@ -34,7 +35,7 @@ test('les routes couvrent chaque espace, chaque mode et chaque rubrique de chaqu
   assert.deepEqual(manquantes, []);
   for (const id of ['bureau', 'projets/en-cours', 'projets/archives', 'projets/par-marque', 'projets/galerie', 'projets/marque', 'projets/campagne',
     'piece/poser', 'piece/juger', 'piece/origine', 'piece/remise', 'piece/version-historique', 'piece/piste',
-    'plus', 'recherche', 'nouveau-projet', 'demande', 'partage',
+    'plus', 'recherche', 'nouveau-projet', 'demande', 'partage', 'revue-client',
     'dossier/campagne', 'dossier/campagne/identite', 'dossier/campagne/brief', 'dossier/campagne/livrables', 'dossier/pitch', 'dossier/pitch/pistes'])
     assert.ok(ids.includes(id), id);
   for (const [vue, modes] of Object.entries(MODES_ATTENDUS)) for (const m of modes) assert.ok(ids.includes(vue + '/' + m), vue + '/' + m);
@@ -43,6 +44,9 @@ test('les routes couvrent chaque espace, chaque mode et chaque rubrique de chaqu
   assert.equal(new Set(ids).size, ids.length, 'aucune route en double');
   assert.equal(routes.find(r => r.id === 'piece/version-historique').hash, '#/projets/PRJ-a/livrables/L-3/juger/1');
   assert.equal(routes.find(r => r.id === 'partage').hash, '#/partage/c0ffee');
+  // La page du client n'est pas dans l'application : l'adresse que La Fusée lui donne.
+  assert.deepEqual(routes.find(r => r.id === 'revue-client'), { id: 'revue-client', espace: 'revue-client',
+    hash: '/la-barre/revue/' + 'ab'.repeat(12) + '/piece', nom: 'Page client de revue', action: 'page-client' });
   assert.equal(routes.find(r => r.id === 'recherche').action, 'recherche');
   // Le formulaire de demande s'ouvre depuis les pistes : ici, le projet témoin du pitch.
   assert.deepEqual(routes.find(r => r.id === 'demande'), { id: 'demande', espace: 'demande', hash: '#/projets/PRO-t/pistes',
@@ -75,6 +79,22 @@ test('les modes lus dans l’application l’emportent, et ce qui manque à la b
   assert.equal(routes.find(r => r.id === 'referentiel/doctrine').nom, 'Ressources · Doctrine');
   assert.ok(manquantes.includes('projets/marque') && manquantes.includes('partage') && manquantes.includes('piece/juger') && manquantes.includes('dossier/pitch'));
   assert.ok(manquantes.includes('demande'), 'aucun dossier n’a de pistes : la demande n’est pas inventée');
+});
+
+test('la page du client : un lien actif de la base, sinon un lien témoin, ajouté avec les témoins', () => {
+  const temoin = { jeton: 'c11e47'.repeat(4), paquet: { schema: 1, titre: 'KV', version: 2, media: { type: 'image', src: 'visuels/kv.jpg' } } };
+  const sansLien = { ...INVENTAIRE, revue: null, revueTemoin: temoin };
+  // Avant les témoins, rien n'est inventé.
+  const avant = routesDe({ ...sansLien, temoins: undefined });
+  assert.ok(!avant.routes.some(r => r.id === 'revue-client') && avant.manquantes.includes('revue-client'));
+  const apres = routesDe(sansLien).routes.find(r => r.id === 'revue-client');
+  assert.deepEqual([apres.hash, apres.nom], ['/la-barre/revue/c11e47c11e47c11e47c11e47/piece', 'Page client de revue (lien témoin)']);
+  // Aucune pièce avec un visuel : la page n'a rien à montrer, elle est dite absente.
+  assert.ok(routesDe({ ...INVENTAIRE, revue: null, revueTemoin: null }).manquantes.includes('revue-client'));
+  assert.deepEqual(Object.keys(PAGE_CLIENT.fichiers), ['app/epingle.js', 'app/revue-client.js', 'styles/revue-client.css',
+    'styles/polices/asap-normal-latin.woff2', 'styles/polices/asap-normal-latin-ext.woff2'], 'la liste exacte des fichiers que La Fusée sert');
+  for (const f of Object.keys(PAGE_CLIENT.fichiers)) assert.ok(existsSync(join(RACINE, f)), f);
+  assert.match(PAGE_CLIENT.coquille, /<main id="revue-client"><\/main><script src="app\/epingle\.js"><\/script><script src="app\/revue-client\.js"><\/script>/);
 });
 
 test('les termes interdits sont relevés avec les accents, sans faux positifs', () => {

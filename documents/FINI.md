@@ -38,8 +38,9 @@ dans le même commit.
 une campagne) ; chaque rubrique de chaque nature ; une pièce (poser, juger,
 origine, remise, version historique) et une piste ; Décisions, Planning (4 vues),
 Bilan (5 vues), Ressources (8 vues) ; Plus ; la recherche ouverte ; Nouveau
-projet ouvert ; la demande de proposition ouverte ; la page partagée. Sous
-768 px, la page est vue comme sur un téléphone : écran tactile, densité 2,
+projet ouvert ; la demande de proposition ouverte ; la page partagée ; la page
+que le client ouvre depuis son lien de revue, servie comme La Fusée la sert
+(un lien actif de la base, sinon un lien témoin). Sous 768 px, la page est vue comme sur un téléphone : écran tactile, densité 2,
 `(hover: none)` et `(pointer: coarse)` vrais.
 
 Chaque photo prend **la page entière**, de haut en bas, pas seulement le
