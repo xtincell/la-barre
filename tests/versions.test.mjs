@@ -325,12 +325,14 @@ test('un visuel sans date sur une version jugée ne s’écrit pas sur elle comm
   assert.equal(e.V.visuelDe(e.l, 2).vignette, X);
   assert.equal(e.s.ctx.COMPARER.bouton(e.p, e.l, 1, 2), null);
   assert.doesNotMatch(await avantDe(e), /Même visuel/);
+  assert.equal(e.V.memeQue(e.l, 2), null, 'ni la pile');
   /* Le même enchaînement sur une image datée d'avant la décision : là, c'est
    * sûr, et l'écran le dit. */
   const f = await installation(copie(V1), { version: 1, vignette: F1.emplacement, fichiers: copie([F1]) });
   f.s.ctx.VERSION.ouvrir(f.l, 'client', 'Le prix change', null);
   f.V.soumettre(f.p, f.l);
   assert.match(await avantDe(f), /Même visuel que la V1 : aucun nouveau fichier déposé\.$/);
+  assert.equal(f.V.memeQue(f.l, 2), 1, 'la pile aussi');
 });
 
 /* Avant tout geste, une pièce de l'ancien flux : la version en cours a reçu
@@ -1037,6 +1039,33 @@ test('une version soumise sans nouveau fichier le dit avant la décision : « M�
   /* Un nouveau fichier posé sur la V2 : la comparaison remplace la phrase. */
   V.poserVisuel(l, { vignette: 'assets/review/livrables/v2.jpg' });
   assert.equal(avant(), 'Modifs demandées sur la\u00a0V1\u00a0: «\u00a0Remonter le prix de deux lignes\u00a0»Comparer avec la\u00a0V1');
+});
+
+/* « Nouvelle version » sans fichier : la V3 montre le visuel de la V2. Sa
+ * carte, dans la pile, le dit comme l'écran de décision, pour qu'on
+ * n'attende pas un nouveau visuel qui n'existe pas. */
+test('la pile dit « Même visuel que la V2 » sur une version ouverte ou soumise sans nouveau fichier', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
+    motif: 'Agrandir le pack', juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/v1.jpg',
+    fichiers: [{ id: 'F', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/v1.jpg', version: 1, quand: '2026-11-02T08:00:00.000Z' }] });
+  for (const nom of ['kv-modele', 'feedback', 'annotation']) await s.charger(nom);
+  await s.charger('vue-asset', ['precedente']);
+  const el = s.ctx.O.el;
+  s.ctx.UI = new Proxy({ banniere: (ton, t) => el('div', {}, t), eti: t => el('span', {}, t) }, { get: (t, k) => t[k] || (() => el('div')) });
+  const memes = () => Object.fromEntries(parcourir(s.interne['vue-asset'].precedente(p, l, (c, n) => '#' + c + n),
+    n => n.getAttribute && n.getAttribute('data-version')).map(c => [c.getAttribute('data-version'),
+    parcourir(c, n => /vsp-meme/.test(n.className || '')).map(texte)]));
+  const meme = 'Même visuel que la V2 : aucun nouveau fichier déposé.';
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  assert.deepEqual(memes(), { 2: [], 1: [] }, 'un nouveau fichier : rien à dire');
+  Object.assign(l.versions[1], { verdict: 'retour', motif: 'Le prix plus bas', juge_le: '2026-11-12T08:00:00.000Z' });
+  s.ctx.VERSION.ouvrir(l, 'client', 'Le prix change', null);
+  assert.equal(V.numero(l), 3);
+  assert.deepEqual(memes(), { 3: [meme], 2: [], 1: [] }, 'la V3 ouverte sans fichier montre le visuel de la V2, et le dit');
+  V.soumettre(p, l);
+  assert.deepEqual(memes(), { 3: [meme], 2: [], 1: [] }, 'soumise sans nouveau fichier, de même');
+  V.poserVisuel(l, { vignette: 'assets/review/livrables/v3.jpg' });
+  assert.deepEqual(memes(), { 3: [], 2: [], 1: [] }, 'un fichier posé sur la V3 : la mention s’en va');
 });
 
 /* La pile des versions et le fil : ce qui reste à décider, ce qui compte

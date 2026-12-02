@@ -261,10 +261,7 @@ window.VUE_ASSET = (function () {
      * identique à la V1 sans s'en apercevoir. Pas quand le visuel de l'une
      * des deux a été déduit d'une image déposée sans date (avant que La
      * Barre garde chaque visuel) : il peut être déjà celui de la V2. */
-    var ici = avant && !comparer ? VERSIONS.visuelDe(l, numero) : null;
-    var meme = ici && !ici.absent && !avant.visuel.absent && !ici.deduit && !avant.visuel.deduit
-      && IMAGE.source(ici) === IMAGE.source(avant.visuel)
-      ? el("p.rvp-meme", {}, "Même visuel que la\u00a0V" + avant.numero + "\u00a0: aucun nouveau fichier déposé.") : null;
+    var meme = avant && !comparer && VERSIONS.memeQue(l, numero) ? el("p.rvp-meme", {}, memeVisuel(avant.numero)) : null;
     /* La version en cours, jugée, dont la pièce montre un fichier posé après
      * sa décision (l'ancien flux) : l'écran montre ce qui a été jugé, et dit
      * ce qui attend. */
@@ -777,6 +774,11 @@ window.VUE_ASSET = (function () {
       el("ol.vsp-liste", {}, pile.map(function (x) { return carteVersion(l, x, lien); })));
   }
 
+  /* Une version soumise, ou ouverte, sans nouveau fichier montre le visuel
+   * de celle d'avant : l'écran de décision et la pile le disent de la même
+   * façon, pour qu'on n'attende pas un nouveau visuel qui n'existe pas. */
+  function memeVisuel(n) { return "Même visuel que la\u00a0V" + n + "\u00a0: aucun nouveau fichier déposé."; }
+
   /* Une fermeture d'origine client ou périmètre compte dans les
    * allers-retours vendus : la carte le dit, comme le faisait le fil. Une
    * version soumise puis laissée derrière la suivante (« Déposer comme V2 »
@@ -786,6 +788,7 @@ window.VUE_ASSET = (function () {
     var d = x.decision, f = x.fermeture, s = x.soumission;
     var o = f && f.origine ? VERSION.ORIGINES[f.origine] || { nom: f.origine } : null;
     var accroche = f && f.etat && f.etat.kv && f.etat.kv.copy;
+    var meme = VERSIONS.memeQue(l, x.numero);
     return el("li.vsp-v" + (x.courante ? ".actuelle" : ""), { "data-version": String(x.numero) },
       el("div.vsp-visuel", {}, x.visuel.absent
         ? el("span.vsp-vide", {}, VERSIONS.texteAbsent(x.visuel))
@@ -796,6 +799,7 @@ window.VUE_ASSET = (function () {
           d ? UI.eti(nomVerdict(d.verdict), d.verdict === "approuve" ? "vert" : "attente")
             : VERSIONS.laissee(l, x.numero) ? UI.eti("Sans décision", "terne") : null,
           o && o.cout ? UI.eti("comptée", "alerte") : null),
+        meme ? el("div.vsp-q.vsp-meme", {}, memeVisuel(meme)) : null,
         s && s.soumis_le ? el("div.vsp-q", {}, "Soumise le " + O.joli(s.soumis_le, true)
           + (d && d.juge_le ? " · décision le " + O.joli(d.juge_le, true) : "")) : null,
         d && d.motif ? el("div.vsp-m", {}, O.typo(d.motif)) : null,

@@ -385,6 +385,19 @@ window.VERSIONS = (function () {
     return s ? s.numero : null;
   }
 
+  /* La version n montre le même visuel que celle d'avant : soumise, ou
+   * ouverte par « Nouvelle version », sans nouveau fichier. Rend le numéro
+   * de celle d'avant, sinon null. Rien ne s'affirme d'après un visuel déduit
+   * d'une image posée sans date : il peut être déjà celui de la version n. */
+  function memeQue(l, n) {
+    var avant = precedente(l, n);
+    if (!avant) return null;
+    var ici = visuelDe(l, n), la = avant.visuel;
+    if (ici.absent || la.absent || ici.deduit || la.deduit) return null;
+    var s = source(ici);
+    return s && s === source(la) ? avant.numero : null;
+  }
+
   /* Les versions qui ont un visuel à comparer. */
   function comparables(l) {
     return numeros(l).filter(function (n) { return !visuelDe(l, n).absent; });
@@ -635,7 +648,7 @@ window.VERSIONS = (function () {
   return {
     numero: numero, courante: courante, numeros: numeros, de: de, decisionDe: decisionDe,
     visuelDe: visuelDe, texteAbsent: texteAbsent, precedente: precedente, suivante: suivante,
-    comparables: comparables, pile: pile, laissee: laissee, proprietaire: proprietaire, prochain: prochain,
+    comparables: comparables, pile: pile, laissee: laissee, memeQue: memeQue, proprietaire: proprietaire, prochain: prochain,
     normaliser: normaliser, soumettre: soumettre, deposer: deposer, poserVisuel: poserVisuel,
     figer: figer, choix: choix, projetDe: projetDe, proposer: proposer,
     posteApres: posteApres, recu: recu,
