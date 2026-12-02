@@ -594,6 +594,85 @@ test('« Comparer » ne s’offre que si les deux versions ont un visuel', async
   assert.equal(parcourir(panneau, n => n.tagName === 'SELECT').length, 0, 'deux versions : rien à choisir');
 });
 
+/* Plus de deux versions qui ont un visuel : on choisit lesquelles comparer.
+ * Une version ne se compare pas à elle-même. La façon de comparer choisie
+ * est retenue d'une ouverture à l'autre ; un stockage refusé ne casse rien. */
+test('trois versions : choisir l’avant et l’après, et retrouver la façon de comparer à l’ouverture suivante', async () => {
+  const { s, p, l, V } = await installation([{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour',
+    motif: 'Agrandir le pack', juge_le: '2026-11-04T08:00:00.000Z' }], { version: 1, vignette: 'assets/review/livrables/v1.jpg',
+    fichiers: [{ id: 'F', type: 'asset', nom: 'v1.jpg', emplacement: 'assets/review/livrables/v1.jpg', version: 1, quand: '2026-11-02T08:00:00.000Z' }] });
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v2.jpg' });
+  Object.assign(l.versions[1], { verdict: 'reserve', motif: 'Le prix plus bas', juge_le: '2026-11-12T08:00:00.000Z' });
+  V.deposer(p, l, { vignette: 'assets/review/livrables/v3.jpg' });
+  assert.deepEqual(copie(V.comparables(l)), [1, 2, 3]);
+  const C = s.ctx.COMPARER;
+  const nom = cle => s.ctx.MAISON.verdicts.find(v => v.cle === cle).nom;
+  const choix = (panneau, id) => parcourir(panneau, n => n.tagName === 'SELECT' && n.getAttribute('id') === id)[0];
+  const options = sel => parcourir(sel, n => n.tagName === 'OPTION')
+    .map(o => o.textContent + (o.getAttribute('selected') !== null ? ' choisie' : ''));
+  const changer = (sel, v) => { sel.value = String(v); for (const f of sel.ecouteurs.change) f.call(sel, {}); };
+  const vu = panneau => ({
+    avant: options(choix(panneau, 'cmp-avant')), apres: options(choix(panneau, 'cmp-apres')),
+    legendes: parcourir(panneau, n => /cmp-legende/.test(n.className || '')).map(texte),
+    images: images(panneau), demande: texte(parcourir(panneau, n => /cmp-demande/.test(n.className || ''))[0]),
+  });
+  const presse = panneau => parcourir(panneau, n => n.tagName === 'BUTTON' && n.getAttribute('aria-pressed') === 'true').map(texte);
+  const livrables = 'assets/review/livrables/';
+
+  /* Sans numéros : la version en cours contre celle d'avant. Chaque liste
+   * écarte la version choisie dans l'autre. */
+  C.ouvrir(p, l);
+  const panneau = s.dernier();
+  assert.deepEqual(vu(panneau), {
+    avant: ['V1', 'V2 choisie'], apres: ['V1', 'V3 choisie'],
+    legendes: ['V2' + nom('reserve') + ' · 12 nov.', 'V3version actuelle'],
+    images: [livrables + 'v2.jpg', livrables + 'v3.jpg'],
+    demande: nom('reserve') + ' sur la V2 : « Le prix plus bas »',
+  });
+  /* Changer « Avant » change la légende, l'image et ce qui avait été demandé. */
+  changer(choix(panneau, 'cmp-avant'), 1);
+  assert.deepEqual(vu(panneau), {
+    avant: ['V1 choisie', 'V2'], apres: ['V2', 'V3 choisie'],
+    legendes: ['V1' + nom('retour') + ' · 4 nov.', 'V3version actuelle'],
+    images: [livrables + 'v1.jpg', livrables + 'v3.jpg'],
+    demande: nom('retour') + ' sur la V1 : « Agrandir le pack »',
+  });
+  changer(choix(panneau, 'cmp-apres'), 2);
+  assert.deepEqual([vu(panneau).avant, vu(panneau).apres, vu(panneau).images],
+    [['V1 choisie', 'V3'], ['V2 choisie', 'V3'], [livrables + 'v1.jpg', livrables + 'v2.jpg']]);
+  /* Demandée deux fois, la même version n'est pas comparée à elle-même :
+   * l'avant revient à celle qui la précède. */
+  C.ouvrir(p, l, 2, 2);
+  assert.deepEqual(images(s.dernier()), [livrables + 'v1.jpg', livrables + 'v2.jpg']);
+
+  /* La façon de comparer : « Côte à côte » la première fois ; le rideau
+   * choisi reste quand on change de version, et à l'ouverture suivante. */
+  assert.deepEqual(presse(panneau), ['Côte à côte']);
+  cliquer(bouton(panneau, 'Rideau'));
+  assert.equal(s.ctx.localStorage.getItem('la-barre-comparer'), 'rideau');
+  changer(choix(panneau, 'cmp-avant'), 3);
+  assert.deepEqual(presse(panneau), ['Rideau'], 'changer de version garde le rideau');
+  C.ouvrir(p, l);
+  assert.deepEqual(presse(s.dernier()), ['Rideau'], 'le rideau est relu à l’ouverture suivante');
+  assert.equal(parcourir(s.dernier(), n => n.className === 'cmp')[0].getAttribute('data-mode'), 'rideau');
+  /* Une valeur que l'outil ne connaît pas : on revient au côte à côte. */
+  s.ctx.localStorage.setItem('la-barre-comparer', 'loupe');
+  C.ouvrir(p, l);
+  assert.deepEqual(presse(s.dernier()), ['Côte à côte']);
+  /* Un stockage refusé (navigation privée, données de site bloquées) : rien
+   * ne casse, la façon choisie vaut pour cette fois, et rien n'est retenu. */
+  Object.defineProperty(s.ctx, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+  C.ouvrir(p, l);
+  const refuse = s.dernier();
+  assert.deepEqual(presse(refuse), ['Côte à côte']);
+  cliquer(bouton(refuse, 'Superposition'));
+  assert.deepEqual(presse(refuse), ['Superposition']);
+  changer(choix(refuse, 'cmp-avant'), 1);
+  assert.deepEqual(presse(refuse), ['Superposition'], 'elle vaut pour cette fois');
+  C.ouvrir(p, l);
+  assert.deepEqual(presse(s.dernier()), ['Côte à côte'], 'et n’est pas retenue');
+});
+
 /* Le bouton du visuel, rejoué jusqu'au serveur : un faux sélecteur de
  * fichier, un faux lecteur, une fausse image que le navigateur décode, un
  * faux canevas qui la réduit, un faux serveur. `casse` : l'image ne se lit
