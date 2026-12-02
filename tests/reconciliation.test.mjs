@@ -116,6 +116,51 @@ test('une attestation posée par le serveur se réunit sans arbitrage, journal c
   assert.equal(merge(base, local2, autre).conflits.length, 1);
 });
 
+/* Les versions d'une pièce n'ont pas d'identifiant ; elles ne font que
+ * s'ajouter. Elles se rapprochent rang par rang. */
+const pieceAvec = versions => ({ projets: [{ id: 'P1', livrables: [{ id: 'L1', version: versions.length || 1, versions }] }] });
+const versionsDe = r => plain(r.valeur.projets[0].livrables[0].versions);
+test('les versions d’une pièce se rapprochent rang par rang : un champ du serveur, une décision ou une version du poste', () => {
+  const base = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }]);
+  const serveur = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null, reponsesClient: [{ id: 'RC-1', decision: 'modifs' }] }]);
+  // Une décision prise au poste sur la même V1.
+  const decide = pieceAvec([{ n: 1, soumis_le: 'a', verdict: 'retour', juge_le: 'b' }]);
+  let r = merge(base, decide, serveur);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r), [{ n: 1, soumis_le: 'a', verdict: 'retour', juge_le: 'b', reponsesClient: [{ id: 'RC-1', decision: 'modifs' }] }]);
+  // Une V2 soumise au poste, pendant que le serveur écrit sur la V1.
+  const v2 = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }, { n: 2, soumis_le: 'c', verdict: null }]);
+  r = merge(base, v2, serveur);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r).map(v => [v.n, (v.reponsesClient || []).length]), [[1, 1], [2, 0]]);
+  // Et dans l'autre sens : la V2 venue d'ailleurs, la réponse écrite ici.
+  r = merge(base, serveur, v2);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r).map(v => [v.n, (v.reponsesClient || []).length]), [[1, 1], [2, 0]]);
+  // Deux réponses rangées de part et d'autre sur la même version : les deux restent.
+  const autre = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null, reponsesClient: [{ id: 'RC-2', decision: 'valide' }] }]);
+  r = merge(base, autre, serveur);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r)[0].reponsesClient.map(x => x.id).sort(), ['RC-1', 'RC-2']);
+});
+
+test('deux versions ajoutées de part et d’autre, ou deux décisions sur la même, restent à choisir', () => {
+  const base = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }]);
+  const ici = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }, { n: 2, soumis_le: 'c', verdict: null }]);
+  const la = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }, { n: 2, soumis_le: 'd', verdict: null }]);
+  assert.deepEqual(plain(merge(base, ici, la).conflits.map(c => c.chemin)), [['projets', 'P1', 'livrables', 'L1', 'versions']]);
+  // La même V2 des deux côtés n'est pas un conflit.
+  assert.deepEqual(plain(merge(base, ici, structuredClone(ici)).conflits), []);
+  const retour = pieceAvec([{ n: 1, soumis_le: 'a', verdict: 'retour' }]);
+  const approuve = pieceAvec([{ n: 1, soumis_le: 'a', verdict: 'approuve' }]);
+  const r = merge(base, retour, approuve);
+  assert.deepEqual(plain(r.conflits.map(c => c.chemin)), [['projets', 'P1', 'livrables', 'L1', 'versions', 0, 'verdict']]);
+  assert.equal(versionsDe(merge(base, retour, approuve, { [r.conflits[0].cle]: 'distant' }))[0].verdict, 'approuve');
+  // Hors d'une pièce, une liste sans identifiant reste entière.
+  assert.deepEqual(plain(merge({ versions: [{ n: 1 }] }, { versions: [{ n: 1, a: 1 }] }, { versions: [{ n: 1, b: 2 }] }).conflits.map(c => c.chemin)),
+    [['versions']]);
+});
+
 /* S2a : la réponse d'un client arrive par son lien de revue et s'écrit sur le
  * serveur (servir.mjs, POST /revue-client/reponse) pendant que le poste
  * travaille. Le poste écrit avec la version qu'il avait lue : 409. Il relit,
