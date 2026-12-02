@@ -1051,10 +1051,29 @@ try {
     const opacite = Number(await surMobile.locator('.cmp-dessus').evaluate(n => n.style.opacity));
     assert.ok(opacite >= 0.78 && opacite <= 0.82, 'La superposition se règle au doigt : ' + opacite);
     assert.ok(await enVue('.cmp-panneau .cmp-curseur'), 'Le réglage d’opacité reste visible, sous aucun avis');
-    // Un avis grave, lui, reste au-dessus de la comparaison.
+    // Un avis grave, lui, reste au-dessus de la comparaison, et seul : les
+    // avis d'avant ne remontent pas avec lui. Sur un téléphone, il se tient
+    // en haut de l'écran, et la comparaison descend sous lui : son titre, sa
+    // croix et l'image restent visibles.
+    const visibles = () => mobile.evaluate(() => [...document.querySelectorAll('.avis-pile .avis')]
+      .filter(a => getComputedStyle(a).display !== 'none').map(a => a.className));
+    const hauts = () => mobile.evaluate(() => {
+      const g = document.querySelector('.avis-graves'), p = document.querySelector('.panneau[role="dialog"]');
+      return { panneau: Math.round(p.getBoundingClientRect().top),
+        graves: g && g.children.length ? Math.round(g.getBoundingClientRect().bottom) : null };
+    });
+    const sansGrave = await hauts();
     await mobile.evaluate(() => { window.__grave = AVIS.grave('Avis grave de recette : il doit se lire par-dessus la comparaison.'); });
-    assert.ok((await avisDessus()).includes('grave true'), 'Un avis grave reste au-dessus de la comparaison');
+    assert.deepEqual(await avisDessus(), ['grave true', false, false], 'Un avis grave reste au-dessus de la comparaison');
+    assert.deepEqual(await visibles(), ['avis grave'], 'Les avis d’avant ne remontent pas avec lui');
+    const avecGrave = await hauts();
+    assert.ok(avecGrave.graves > 0 && avecGrave.panneau >= avecGrave.graves, 'La comparaison descend sous l’avis grave : ' + JSON.stringify(avecGrave));
+    assert.ok(await enVue('.cmp-panneau .panneau-fermer'), 'La croix de la comparaison reste visible sous un avis grave');
+    assert.ok(await enVue('.cmp-panneau .panneau-tete h2'), 'Son titre aussi');
+    assert.ok(await enVue('.cmp-panneau .cmp-pile'), 'L’image reste visible, sous aucun avis');
     await mobile.evaluate(() => AVIS.retirer(window.__grave));
+    assert.deepEqual(await hauts(), sansGrave, 'L’avis grave retiré, la comparaison remonte');
+    assert.equal((await visibles()).length, 2, 'et les avis d’avant reprennent leur place, sous elle');
     assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 390 px');
     const croix = await surMobile.locator('.panneau-fermer').boundingBox();
     assert.ok(croix.x >= 0 && croix.x + croix.width <= 390 && croix.width >= 44, 'La croix reste à l’écran et se touche au doigt');
@@ -1079,6 +1098,15 @@ try {
     assert.deepEqual(await avisDessus(), [false, false, false], 'Les avis d’avant passent sous la question');
     assert.ok(await enVue('.vsd [data-geste="remplacer-visuel"]'), '« Remplacer le visuel de la V5 » reste visible à 320 px');
     assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » reste visible à 320 px');
+    // Un avis grave arrivé pendant la question : seul au-dessus d'elle, et la
+    // question descend sous lui, sa croix et ses boutons à portée du doigt.
+    await mobile.evaluate(() => { window.__grave = AVIS.grave('Avis grave de recette : il doit se lire par-dessus la question.'); });
+    assert.deepEqual(await visibles(), ['avis grave'], 'Les avis d’avant restent sous la question');
+    const surQuestion = await hauts();
+    assert.ok(surQuestion.graves > 0 && surQuestion.panneau >= surQuestion.graves, 'La question descend sous l’avis grave : ' + JSON.stringify(surQuestion));
+    assert.ok(await enVue('.panneau:has(.vsd) .panneau-fermer'), 'La croix de la question reste visible à 320 px');
+    assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » aussi');
+    await mobile.evaluate(() => AVIS.retirer(window.__grave));
     await mobile.keyboard.press('Escape');
     await questionMobile.waitFor({ state: 'detached' });
     assert.equal(await mobile.evaluate(() => window.__reponse), null, 'Refermée par Échap, la question vaut « Annuler »');

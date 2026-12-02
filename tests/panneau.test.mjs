@@ -25,13 +25,14 @@ function correspond(n, sel) {
   return classes.every(c => n.classList.contains(c));
 }
 
-async function dom() {
+async function dom(o = {}) {
   const ecoute = {}, minuteries = [];
   class Noeud {
     constructor(nom) {
       this.tagName = String(nom).toUpperCase(); this.nodeName = this.tagName;
       this.childNodes = []; this.parentNode = null; this.attributs = {}; this.ecouteurs = {};
-      this.className = ''; this.disabled = false; this.style = { setProperty() {}, removeProperty() {} };
+      this.className = ''; this.disabled = false;
+      this.style = { proprietes: {}, setProperty(k, v) { this.proprietes[k] = v; }, removeProperty(k) { delete this.proprietes[k]; } };
     }
     get classList() {
       const n = this, liste = () => n.className.split(/\s+/).filter(Boolean);
@@ -81,7 +82,8 @@ async function dom() {
     removeEventListener(t, f) { if (ecoute[t]) ecoute[t].delete(f); },
   };
   document.body = new Noeud('body');
-  const sandbox = { console, document, Node: Noeud, matchMedia: () => ({ matches: false }),
+  /* `telephone` : la page est vue sous 800 px. */
+  const sandbox = { console, document, Node: Noeud, matchMedia: () => ({ matches: !!o.telephone }),
     setTimeout: (f, ms) => { minuteries.push([f, ms]); return minuteries.length; }, clearTimeout() {} };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
@@ -191,4 +193,23 @@ test('AVIS.attente : un statut qui reste jusqu’à ce qu’on le retire, et qu�
   const m = d.A.attente('Envoi de « spot.mp4 »…');
   d.cliquer(m.querySelector('.avis-x'));
   assert.equal(m.isConnected, false);
+});
+
+/* Sur un téléphone, les avis graves se tiennent en haut de l'écran : la
+ * comparaison et la question descendent sous eux (revue-remise.css), pour
+ * que leur titre et leur croix restent visibles. */
+test('AVIS.grave sur un téléphone : la comparaison descend sous lui, et remonte quand il part', async () => {
+  const d = await dom({ telephone: true });
+  const corps = d.document.body.style;
+  const g = d.A.grave('Avis grave.');
+  /* Le faux DOM donne 40 px à la colonne des avis graves : 14 de plus. */
+  assert.equal(corps.paddingTop, '54px');
+  assert.equal(corps.proprietes['--avis-graves'], 'calc(54px + env(safe-area-inset-top, 0px))');
+  d.A.retirer(g);
+  assert.equal(corps.paddingTop, '');
+  assert.equal('--avis-graves' in corps.proprietes, false, 'l’avis retiré, la comparaison remonte');
+  /* Au-dessus de 800 px, les avis graves restent dans la pile : rien ne bouge. */
+  const large = await dom();
+  large.A.grave('Grave.');
+  assert.equal('--avis-graves' in large.document.body.style.proprietes, false);
 });

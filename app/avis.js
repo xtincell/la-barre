@@ -40,7 +40,13 @@ window.AVIS = (function () {
   function decaler() {
     var g = pile && pile.querySelector(".avis-graves");
     var haut = g && g.children.length && window.matchMedia && matchMedia(TELEPHONE).matches;
-    document.body.style.paddingTop = haut ? Math.ceil(g.getBoundingClientRect().height) + 14 + "px" : "";
+    var h = haut ? Math.ceil(g.getBoundingClientRect().height) + 14 : 0;
+    document.body.style.paddingTop = haut ? h + "px" : "";
+    /* La comparaison et la question « Nouveau fichier », qui passent devant
+     * les autres avis, descendent sous ceux-ci : leur titre et leur croix
+     * restent visibles (revue-remise.css). */
+    if (haut) document.body.style.setProperty("--avis-graves", "calc(" + h + "px + env(safe-area-inset-top, 0px))");
+    else document.body.style.removeProperty("--avis-graves");
     /* Sans cela, le navigateur garderait la page où elle était (ancrage du
      * défilement) et l'avis recouvrirait encore le titre. */
     document.body.style.overflowAnchor = haut ? "none" : "";
