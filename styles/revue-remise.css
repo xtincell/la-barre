@@ -112,6 +112,11 @@
  * remonte avec lui. Les autres panneaux gardent les avis au-dessus d'eux :
  * un refus y répond souvent à ce qu'on vient d'y saisir. */
 body:has(.cmp-panneau, .vsd) .avis-pile:not(:has(.avis.grave, .avis.refus)) { z-index: 50; }
+/* La pile change de plan d'un coup. Sous « Réduire les animations », la
+ * règle commune donne 1 ms de transition à toute propriété, plan compris :
+ * l'avis grave arrivé sur une comparaison restait dessous à la première
+ * image affichée, et les avis d'avant restaient dessus. */
+.avis-pile { transition-property: none; }
 .cmp-zone, .cmp, .cmp-bloc { display: grid; gap: 12px; min-width: 0; }
 .cmp-demande { margin: 0; padding: 8px 12px; line-height: 1.45; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
 .cmp-versions, .cmp-modes { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
