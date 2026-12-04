@@ -910,10 +910,12 @@ window.IMAGE = (function () {
      * L'emplacement est le fichier servi (la vignette, pour une photo devenue
      * visuel) ; le visuel, ses rendus ({vignette, hd}, {review, original}…). */
     function inscrire(d) {
-      var revu = d.visuel ? revoir() : null;
+      /* Un fichier joint se relit comme un visuel : photo, film ou GIF, l'avis
+       * dit de même ce qui a changé pendant l'envoi. */
+      var revu = d.visuel || geste === "joindre" ? revoir() : null;
       /* Une photo qui devait devenir le visuel et n'est plus que jointe : le
        * fichier joint est son plus grand rendu, comme pour une photo jointe. */
-      if (revu && geste === "joindre" && d.visuel.hd && d.emplacement === d.visuel.vignette) d.emplacement = d.visuel.hd;
+      if (revu && geste === "joindre" && d.visuel && d.visuel.hd && d.emplacement === d.visuel.vignette) d.emplacement = d.visuel.hd;
       var chemin = d.emplacement || "";
       var regardable = !!chemin;
       var visuel = !!d.visuel && etage === "asset" && geste !== "joindre";
@@ -1034,13 +1036,20 @@ window.IMAGE = (function () {
      * d'un lot posé sans question (VERSIONS.choix), joint à une version
      * validée, version suivante après des modifs. Jamais le visuel d'une
      * version jugée ne change à l'insu de qui l'a jugée. Rend ce qui a
-     * changé, ou null. */
+     * changé, ou null ; relu deux fois, il rend la même chose.
+     *
+     * Un fichier qu'on a choisi de joindre reste joint, photo, film ou GIF :
+     * joindre ne change aucun visuel, et ne va donc contre aucune décision.
+     * Une validation retirée pendant l'envoi n'en fait pas le visuel de la
+     * version redevenue en attente. */
     function revoir() {
       if (!depart) return null;
       var maintenant = etatVersion();
       if (maintenant.numero === depart.numero && maintenant.verdict === depart.verdict) return null;
-      choix = VERSIONS.choix(l);
-      geste = choix.action === "demander" ? choix.parDefaut : "poser";
+      if (depart.geste !== "joindre") {
+        choix = VERSIONS.choix(l);
+        geste = choix.action === "demander" ? choix.parDefaut : "poser";
+      }
       return { avant: depart, apres: maintenant };
     }
 
@@ -1113,7 +1122,9 @@ window.IMAGE = (function () {
         : droitRefuse(e) ? e.texte : REFUSE);
     }
 
+    /* Le geste choisi au départ, que revoir() relit à l'arrivée. */
     function recevoir(pret) {
+      if (depart) depart.geste = geste;
       try { traiter(pret); } catch (e) { echec(e); }
     }
 
@@ -1180,6 +1191,10 @@ window.IMAGE = (function () {
       envoyer(chemin, f, f.name, function (e) {
         if (e) { repli(e); return; }
         if (pdf) { inscrire({ emplacement: chemin }); return; }
+        /* Le fichier arrivé suit la décision prise pendant son envoi avant
+         * qu'on en tire une affiche ou une image fixe : joint à une version
+         * validée, il n'en a pas besoin, et rien ne part pour rien. */
+        revoir();
         if (FILMS[ext]) {
           afficheFilm(function (affiche) {
             inscrire({ emplacement: chemin, visuel: affiche ? { vignette: affiche, review: chemin, original: chemin }

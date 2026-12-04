@@ -1103,3 +1103,70 @@ test('le bloc de partage ne parle de l’iMac, pour le PowerPoint, que sur le po
   s.ctx.DISQUE = { local: true };
   assert.equal(phrase(), 'Le PowerPoint sort les mêmes diapositives en objets éditables, avec les images originales du disque de l\'iMac.');
 });
+
+/* Une validation retirée pendant l'envoi d'un fichier qu'on avait choisi
+ * de joindre à la V1 validée : il reste joint, photo, film ou GIF, et ne
+ * devient pas le visuel de la V1 redevenue en attente. Joindre ne change
+ * aucun visuel : la réponse donnée ne va contre aucune décision. */
+test('une validation retirée pendant l’envoi : le fichier qu’on joignait reste joint, photo, film ou GIF', async () => {
+  for (const f of [{ name: 'kv-gh-retouche.jpg', type: 'image/jpeg', size: 3 * Mo },
+    { name: 'spot-kv-gh.mp4', type: 'video/mp4', size: 12 * Mo },
+    { name: 'kv-gh-anime.gif', type: 'image/gif', size: 3 * Mo }]) {
+    const x = await installation([livrable('L', { nom: 'Key visual — Ghana · Orvelle', version: 1, vignette: 'assets/review/livrables/L-v1.jpg',
+      versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'approuve', juge_le: '2026-11-04T08:00:00.000Z' }] })]);
+    let lacher = null;
+    const nav = navigateur(x.s, { reponse: () => lacher ? null
+      : new Promise(r => { lacher = () => r({ ok: true, json: () => Promise.resolve({ ok: true }) }); }) });
+    const durees = [];
+    x.s.ctx.AVIS.poser = (m, ton, duree) => { nav.faits.push(m); nav.tons.push(ton); durees.push(duree); };
+    let issue = null;
+    x.IMAGE.importer(x.l, (fiche, i) => { issue = i; }, 'asset', undefined, true);
+    nav.choisir(f);
+    cliquer(bouton(x.s.dernier(), 'Joindre à la V1 sans changer son visuel'));
+    for (let i = 0; i < 20 && !lacher; i++) await attendre();
+    assert.ok(lacher, f.name + ' part');
+    delete x.l.versions[0].verdict;
+    delete x.l.versions[0].juge_le;
+    lacher();
+    for (let i = 0; i < 20 && !issue; i++) await attendre();
+    assert.equal(issue.geste, 'joindre', f.name);
+    assert.deepEqual([x.l.vignette, x.l.review, x.l.hd], ['assets/review/livrables/L-v1.jpg', undefined, undefined],
+      f.name + ' : le visuel de la V1 ne change pas');
+    assert.equal(nav.envois.length, 1, f.name + ' : un seul envoi, ni affiche ni image fixe');
+    assert.equal(x.l.fichiers.at(-1).emplacement, nav.envois[0].chemin, f.name + ' : il est joint');
+    assert.equal(plat(nav.faits.pop()), 'La décision de la V1 de Key visual — Ghana · Orvelle a été retirée pendant l\'envoi : « '
+      + f.name + ' » y est joint, sans changer son visuel.', f.name);
+    assert.equal(durees.pop(), 0, f.name + ' : l’avis reste jusqu’à ce qu’on le ferme');
+  }
+});
+
+/* La version validée pendant l'envoi d'un GIF qui devait remplacer son
+ * visuel : à l'arrivée, il est joint, et son image fixe ne part pas pour
+ * rien (elle restait orpheline sous livrables/). Sans décision prise
+ * pendant l'envoi, elle part, et devient la vignette. */
+test('une version validée pendant l’envoi d’un GIF : son image fixe ne part pas pour rien', async () => {
+  const essai = async verdict => {
+    const x = await installation([livrable('L', { nom: 'Post social 1:1 — Côte d’Ivoire', version: 1, vignette: 'assets/review/livrables/L-v1.jpg',
+      versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z' }] })]);
+    let lacher = null;
+    const nav = navigateur(x.s, { reponse: chemin => /originaux\//.test(chemin)
+      ? new Promise(r => { lacher = () => r({ ok: true, json: () => Promise.resolve({ ok: true }) }); }) : null });
+    let issue = null;
+    x.IMAGE.importer(x.l, (fiche, i) => { issue = i; }, 'asset', undefined, true);
+    nav.choisir({ name: 'post-social-CI-anime.gif', type: 'image/gif', size: 3 * Mo });
+    cliquer(bouton(x.s.dernier(), 'Remplacer le visuel de la V1'));
+    for (let i = 0; i < 20 && !lacher; i++) await attendre();
+    if (verdict) Object.assign(x.l.versions[0], { verdict, juge_le: '2026-11-04T08:00:00.000Z' });
+    lacher();
+    for (let i = 0; i < 20 && !issue; i++) await attendre();
+    return { ...x, nav, issue };
+  };
+  const validee = await essai('approuve');
+  assert.equal(validee.issue.geste, 'joindre');
+  assert.deepEqual(validee.nav.envois.map(e => extensionDe(e.chemin)), ['gif'], 'seul le GIF part');
+  assert.deepEqual([validee.l.vignette, validee.l.review], ['assets/review/livrables/L-v1.jpg', undefined]);
+  const tel = await essai(null);
+  assert.equal(tel.issue.geste, 'remplacer');
+  assert.deepEqual(tel.nav.envois.map(e => extensionDe(e.chemin)), ['gif', 'jpg'], 'l’image fixe part après le GIF');
+  assert.deepEqual([tel.l.vignette, tel.l.review], [tel.nav.envois[1].chemin, tel.nav.envois[0].chemin]);
+});
