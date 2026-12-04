@@ -857,6 +857,15 @@ window.REMISE = (function () {
      * .psd) n'y entre que par son nom : on le dit, au lieu de « sans pièce
      * jointe ». */
     var nomSeul = !!bat && !batPiece && /\.[a-z0-9]{2,5}$/i.test(texte(bat.nom));
+    /* Un BAT déposé après celui qui a été signé (le nouveau PDF de
+     * l'imprimeur, posé avec un lot de fichiers), ou avant toute signature :
+     * il se montre ici, non signé, et pas seulement dans « Visuels et
+     * fichiers », où personne ne cherche le BAT. */
+    var tous = l.fichiers || [];
+    var nouveau = etat.version ? batEnAttente(l, etat.version) : null;
+    if (nouveau && bat && tous.indexOf(nouveau) < tous.indexOf(bat)) nouveau = null;
+    var ouvrirNouveau = nouveau ? (urlPreuve(nouveau.emplacement) ? lienExterne(nouveau.emplacement, "Ouvrir ce BAT")
+      : fichierServi(nouveau.emplacement) ? lienFichier(nouveau.emplacement, "Ouvrir ce BAT") : null) : null;
     return el("section.remise-suivi", { "aria-label": "BAT et remise" },
       el("header.remise-tete", {}, el("h3", {}, "BAT et remise"),
         UI.eti(recu ? "Remise justifiée" : etat.nom, recu ? "vert" : "attente")),
@@ -869,6 +878,12 @@ window.REMISE = (function () {
         motJoint(preuveBat),
         preuveBat && preuveBat.type === "declaration" && (preuveBat.texte || (!ouvrirBat && !nomSeul)) ? lienPreuve(preuveBat) : null,
         nomSeul ? el("span", {}, "Fichier noté par son nom : il n’est pas déposé ici") : null) : null,
+      nouveau ? el("div.remise-preuve", { "data-bat": "non-signe" },
+        el("strong", {}, (bat ? "BAT plus récent, non signé" : "BAT déposé, non signé") + " · V" + etat.version),
+        el("span", {}, nouveau.nom + (nouveau.quand ? " · déposé le " + O.joli(nouveau.quand) : "")
+          + (bat ? " · le BAT signé reste celui ci-dessus" : "")),
+        ouvrirNouveau,
+        !ouvrirNouveau && !texte(nouveau.emplacement) ? el("span", {}, "Fichier noté par son nom : il n’est pas déposé ici") : null) : null,
       recu ? cartePreuve(recu) : null,
       recu ? sauvegarde() : null,
       etat.fichiers ? el("details", {}, el("summary", {}, recu ? "Fichiers remis" : "Fichiers à remettre"),

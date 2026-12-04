@@ -840,3 +840,23 @@ test('des fichiers remis déclarés disent par où ils sont partis, « Autre » 
   assert.equal(R.envoi('Autre'), 'Fichiers envoyés par un autre moyen');
   assert.equal(R.envoi(''), '');
 });
+
+/* Un BAT posé après celui qui a été signé (le nouveau PDF de l'imprimeur,
+ * déposé avec un lot de fichiers) se voit dans « BAT et remise », non signé,
+ * à côté du BAT signé qui reste celui de la remise. */
+test('un BAT déposé après celui qui a été signé se montre, non signé, dans « BAT et remise »', async () => {
+  const { p, ci, R } = await installation();
+  ci.fichiers = [fichier({ id: 'BAT-signe', type: 'bat', emplacement: 'https://documents.example.test/bat/signe.pdf', signataire: 'Imprimerie' })];
+  assert.doesNotMatch(R.suiviPiece(p, ci, () => {}).textContent, /non signé/);
+  ci.fichiers.push({ id: 'BAT-nouveau', type: 'bat', version: 2, nom: 'BAT-affiche-4x3-CI.pdf',
+    emplacement: 'assets/review/originaux/L-ci-f-1.pdf', signataire: null, quand: '2026-11-10T09:00:00.000Z' });
+  const suivi = R.suiviPiece(p, ci, () => {});
+  assert.match(plat(suivi.textContent),
+    /BAT signé · V2.*BAT plus récent, non signé · V2BAT-affiche-4x3-CI\.pdf · déposé le 10 nov\. · le BAT signé reste celui ci-dessusOuvrir ce BAT/);
+  const lien = noeuds(suivi, n => n.tagName === 'A' && n.textContent === 'Ouvrir ce BAT')[0];
+  assert.equal(lien.getAttribute('href'), 'assets/review/originaux/L-ci-f-1.pdf');
+  assert.equal(R.etatPiece(ci).bat.id, 'BAT-signe', 'le BAT signé reste celui de la remise');
+  /* Un BAT non signé plus ancien que le BAT signé ne se redit pas. */
+  ci.fichiers.reverse();
+  assert.doesNotMatch(R.suiviPiece(p, ci, () => {}).textContent, /non signé/);
+});
