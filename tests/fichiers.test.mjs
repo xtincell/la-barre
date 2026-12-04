@@ -994,3 +994,19 @@ test('hors d’une pièce, un GIF posé en image fixe le dit', async () => {
   await attendre();
   assert.equal(nav.faits.length, 0);
 });
+
+/* La présentation partagée : la phrase du PowerPoint ne nomme l'iMac que sur
+ * le poste de l'agence, comme l'avis de l'export. */
+test('le bloc de partage ne parle de l’iMac, pour le PowerPoint, que sur le poste de l’agence', async () => {
+  const { s, p } = await installation();
+  await s.charger('partage');
+  s.ctx.COMPILATEUR = { DOCS: new Proxy({}, { get: (o, k) => ({ nom: String(k) }) }) };
+  const phrase = () => {
+    const t = s.ctx.PARTAGE.bloc(p, () => {}).textContent;
+    return t.slice(t.indexOf('Le PowerPoint'));
+  };
+  s.ctx.DISQUE = { local: false };
+  assert.equal(phrase(), 'Le PowerPoint sort les mêmes diapositives en objets éditables, avec les visuels en haute définition déposés dans La Barre, et l\'aperçu des plus anciens.');
+  s.ctx.DISQUE = { local: true };
+  assert.equal(phrase(), 'Le PowerPoint sort les mêmes diapositives en objets éditables, avec les images originales du disque de l\'iMac.');
+});

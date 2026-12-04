@@ -131,7 +131,11 @@ window.PARTAGE = (function () {
         ? "Un lien publié ouvre seulement son document et les médias qu'il montre. Renouvelez les anciens liens exposés avec le dépôt. Copier le lien à jour publie l'édition courante ; révoquer le lien ferme aussi ses médias. "
         : "Les liens de travail nécessitent une session autorisée. Le partage limité au document se prépare dans La Barre ouverte depuis La Fusée. ")
         + "Le PDF conserve sa date de génération. "
-        + "Le PowerPoint sort les mêmes diapositives en objets éditables ; sur l'iMac, avec les images originales du disque ; en ligne, avec les visuels en haute définition déposés dans La Barre, et l'aperçu des plus anciens."));
+        /* L'iMac ne se nomme que sur le poste de l'agence : en ligne, il ne
+         * dit rien à qui lit (comme l'avis de l'export, EXPORT_PPTX.bilan). */
+        + "Le PowerPoint sort les mêmes diapositives en objets éditables, "
+        + (local ? "avec les images originales du disque de l'iMac."
+          : "avec les visuels en haute définition déposés dans La Barre, et l'aperçu des plus anciens.")));
   }
 
   function nomPdf(p) {
