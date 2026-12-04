@@ -262,6 +262,15 @@ Fusée qui sert la page :
   `pages` ou `pdf`, `points` déjà envoyés), ses médias sous `media/`, et poste
   `reponse` : `{ reponseId, decision: "valide" | "modifs", nom, texte, version,
   points: [{ x, y, page, instant, texte }] }`.
+- **Le média.** Le paquet montre le visuel que le poste montre pour cette
+  version (`VERSIONS.visuelDe(l, n)`) : les champs de la pièce pour la version
+  courante ; pour une version passée, le `visuel` de son entrée dans
+  `l.versions`, ou à défaut sa photo `etat`. La source se choisit comme dans la
+  revue (`IMAGE.source`) : un film en `review`, sous `assets/review/originaux/`,
+  avec `vignette` pour affiche ; sinon `hd` quand il vaut exactement
+  `<vignette>-hd.jpg` ; sinon `review` (un GIF animé) ; sinon `vignette`.
+  `pages` donne `{ type: "pages" }`. Les originaux se servent sous `media/`
+  avec `Range`. Un visuel non conservé (`nonGarde`) ne se publie pas.
 - **Jeton.** La Fusée ajoute le `jeton` du lien au corps et présente
   `Authorization: Bearer <BARRE_REVUE_TOKEN>`, comparé en temps constant. Sans
   jeton d'au moins 32 caractères, la route répond `503 ROUTE_FERMEE` ; un jeton
