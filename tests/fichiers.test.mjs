@@ -25,16 +25,18 @@ async function installation(livrables = [livrable('L', { nom: 'Affiche lancement
 }
 
 /* Un navigateur juste assez réel : un sélecteur qu'on remplit, une image de
- * `largeur` px, un canevas qui rend « REDUIT-<largeur> » en binaire, un faux
- * serveur dont `reponse(chemin)` peut changer la réponse, ou la faire
- * attendre (une promesse). */
+ * `largeur` px, un canevas qui rend « REDUIT-<largeur> » en binaire (ou
+ * `octets(largeur)` octets), un faux serveur dont `reponse(chemin)` peut
+ * changer la réponse, ou la faire attendre (une promesse). */
 function navigateur(s, o = {}) {
   const envois = [], faits = [], entrees = [];
   const creer = s.ctx.document.createElement;
   if (o.blob !== false) s.ctx.Blob = Blob;
   s.ctx.document.createElement = t => {
     if (t === 'canvas') return { width: 0, height: 0, getContext: () => ({ drawImage() {} }),
-      ...(o.blob !== false ? { toBlob(rendre, type) { rendre(new Blob(['REDUIT-' + this.width], { type })); } } : {}),
+      ...(o.blob !== false ? { toBlob(rendre, type) {
+        rendre(new Blob([o.octets ? new Uint8Array(o.octets(this.width)) : 'REDUIT-' + this.width], { type }));
+      } } : {}),
       toDataURL: () => 'data:image/jpeg;base64,UkVEVUlU' };
     const n = creer(t);
     if (t === 'input') { n.click = () => {}; entrees.push(n); }
@@ -698,6 +700,35 @@ test('un lot attend son tour sur une pièce, et garde la raison d’un refus cro
   assert.deepEqual([bilan.faits, bilan.refuses], [2, 0], 'le PDF passe après le film, sans refus');
   assert.equal(plat(nav.faits.pop()), '2 fichiers sont au dossier.');
   assert.deepEqual(copie(l.fichiers.map(f => f.nom)), ['spot.mov', 'Maquette-print-GH.pdf']);
+});
+
+/* Une photo dont le rendu HD pèse 2 Mo ou plus : l'avis d'attente laisse la
+ * place à la progression de ce rendu, un seul avis à la fois, et la pièce
+ * reste occupée jusqu'à sa réception. */
+test('le rendu HD lourd d’une photo se suit par sa progression, et la pièce reste occupée jusqu’à sa réception', async () => {
+  const { s, l, IMAGE } = await installation();
+  let lacher = null;
+  const nav = navigateur(s, { octets: largeur => largeur > 900 ? 3 * Mo : 200 * 1024,
+    reponse: chemin => /-hd\.jpg$/.test(chemin)
+      ? new Promise(r => { lacher = () => r({ ok: true, json: () => Promise.resolve({ ok: true }) }); }) : null });
+  const attentes = [], suivis = [], affiches = new Set();
+  s.ctx.AVIS.attente = t => { const n = { t }; attentes.push(t); affiches.add(n); return n; };
+  s.ctx.AVIS.suivi = t => { const n = { t, querySelector: () => null }; suivis.push(t); affiches.add(n); return n; };
+  s.ctx.AVIS.retirer = n => affiches.delete(n);
+  let fini = null;
+  IMAGE.accueillir(l, { name: 'kv.jpg', type: 'image/jpeg', size: 6 * Mo }, x => { fini = x; });
+  for (let i = 0; i < 10 && !lacher; i++) await attendre();
+  assert.ok(lacher, 'le rendu HD part');
+  assert.deepEqual([attentes.map(plat), suivis.map(plat)],
+    [['Préparation de « kv.jpg »…', 'Envoi de « kv.jpg »…'], ['Envoi de « kv.jpg » (3 Mo)…']]);
+  assert.deepEqual([...affiches].map(n => plat(n.t)), ['Envoi de « kv.jpg » (3 Mo)…'], 'un seul avis à la fois : la progression');
+  IMAGE.accueillir(l, { name: 'kv-bis.jpg', type: 'image/jpeg', size: Mo }, () => {});
+  assert.equal(plat(s.refus.pop()), 'Un fichier est encore en route vers Affiche lancement : posez « kv-bis.jpg » quand il sera au dossier.');
+  lacher();
+  for (let i = 0; i < 10 && !fini; i++) await attendre();
+  assert.ok(fini);
+  assert.equal(affiches.size, 0, 'tout avis d’envoi est retiré à la réception');
+  assert.deepEqual([l.vignette, l.hd], [nav.envois[0].chemin, nav.envois[1].chemin]);
 });
 
 /* Un lot dont un fichier n'est noté que par son nom : le bilan ne le compte

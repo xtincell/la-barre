@@ -1000,8 +1000,11 @@ window.IMAGE = (function () {
         Object.keys(plus || {}).forEach(function (k) { d[k] = plus[k]; });
         inscrire(d);
       }
+      /* Un rendu de 2 Mo ou plus a son propre avis de progression : l'avis
+       * d'attente lui laisse la place, la pièce reste occupée. */
+      function lourd(corps) { return !!corps && typeof corps.size === "number" && corps.size >= SUIVI_OCTETS; }
       function suite(r) {
-        partir();
+        partir(lourd(visuelVoulu ? r.vignette : r.hd || r.vignette));
         if (!visuelVoulu) {
           envoyer(base + ".jpg", r.hd || r.vignette, f.name, function (e) {
             if (e) { refuser(e); return; }
@@ -1012,6 +1015,7 @@ window.IMAGE = (function () {
         envoyer(base + ".jpg", r.vignette, f.name, function (e) {
           if (e) { refuser(e); return; }
           if (!r.hd) { poser({ emplacement: base + ".jpg", visuel: { vignette: base + ".jpg" } }); return; }
+          if (lourd(r.hd)) partir(true);
           envoyer(base + "-hd.jpg", r.hd, f.name, function (e2) {
             poser({ emplacement: base + ".jpg", horsHd: !!e2,
               visuel: e2 ? { vignette: base + ".jpg" } : { vignette: base + ".jpg", hd: base + "-hd.jpg" } });
