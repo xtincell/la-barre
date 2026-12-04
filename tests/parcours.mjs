@@ -922,8 +922,11 @@ try {
     const preparation = await delai();
     assert.ok(preparation >= 0 && preparation < 300, 'L’avis de préparation s’affiche en ' + preparation + ' ms');
     await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor({ timeout: 60000 });
-    assert.deepEqual(await principal.evaluate(() => window.__retour.avis), ['status Préparation de «\u00a0kv-recette-v5.png\u00a0»…✕'],
-      'Un avis dit la préparation, lu par les lecteurs d’écran');
+    // Puis l'envoi de ses rendus, en binaire : un seul avis à la fois, lu
+    // par les lecteurs d'écran (un rendu de 2 Mo ou plus a sa progression).
+    assert.deepEqual(await principal.evaluate(() => window.__retour.avis),
+      ['status Préparation de «\u00a0kv-recette-v5.png\u00a0»…✕', 'status Envoi de «\u00a0kv-recette-v5.png\u00a0»…✕'],
+      'Un avis dit la préparation, puis l’envoi, lus par les lecteurs d’écran');
     assert.equal(await principal.locator('.avis.attente').count(), 0, 'L’avis de préparation s’efface quand la V5 est posée');
     await principal.waitForURL('**/L-demo/poser/5');
     const empile = await livrableServi();
@@ -963,8 +966,11 @@ try {
     await principal.keyboard.press('Enter');
     const comparaison = principal.getByRole('dialog', { name: 'Comparer les versions' });
     await comparaison.locator('.cmp-cote img').first().waitFor();
+    // La V5, image de plus de 2 400 px, se compare dans son rendu haute
+    // définition ; la V4, posée sans, dans sa vignette.
+    assert.equal(v5.visuel.hd, v5.visuel.vignette.replace(/\.jpg$/, '-hd.jpg'), 'La V5 garde son rendu HD');
     assert.deepEqual(await comparaison.locator('.cmp-cote img').evaluateAll(ns => ns.map(n => n.getAttribute('src'))),
-      [visuel, v5.visuel.vignette], 'Côte à côte : la V4 puis la V5');
+      [visuel, v5.visuel.hd], 'Côte à côte : la V4 puis la V5');
     const rideau = comparaison.getByRole('button', { name: 'Rideau', exact: true });
     for (let i = 0; i < 10 && !(await rideau.evaluate(n => n === document.activeElement)); i++) await principal.keyboard.press('Tab');
     await principal.keyboard.press('Space');
@@ -1096,7 +1102,9 @@ try {
     });
     const questionMobile = mobile.getByRole('dialog', { name: 'Nouveau fichier' });
     await questionMobile.waitFor();
-    assert.deepEqual(await avisDessus(), [false, false, false], 'Les avis d’avant passent sous la question');
+    // L'attente posée plus haut reste avec les trois actions : un travail
+    // qui n'est pas fini ne sort pas de la pile.
+    assert.deepEqual(await avisDessus(), [false, false, false, false], 'Les avis d’avant passent sous la question');
     assert.ok(await enVue('.vsd [data-geste="remplacer-visuel"]'), '« Remplacer le visuel de la V5 » reste visible à 320 px');
     assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » reste visible à 320 px');
     // Un avis grave arrivé pendant la question : seul au-dessus d'elle, et la
