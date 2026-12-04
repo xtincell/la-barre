@@ -1119,6 +1119,45 @@ try {
     await mobile.keyboard.press('Escape');
     await questionMobile.waitFor({ state: 'detached' });
     assert.equal(await mobile.evaluate(() => window.__reponse), null, 'Refermée par Échap, la question vaut « Annuler »');
+    // Pendant l'envoi d'un film, à 320 px : l'avis qui le suit tient sur une
+    // ligne et sa barre, et la page réserve sa hauteur sous son contenu.
+    // « Valider » et « Demander des modifs » se font défiler au-dessus de lui.
+    await mobile.evaluate(() => document.querySelectorAll('.avis-pile .avis').forEach(n => AVIS.retirer(n)));
+    await mobile.evaluate(() => {
+      const n = AVIS.suivi('Envoi de « animatique-kv-gh.mov » (150\u00a0Mo)…');
+      const barre = document.createElement('progress');
+      barre.className = 'avis-p'; barre.max = 100; barre.value = 40;
+      n.querySelector('.avis-t').appendChild(barre);
+      AVIS.reserver();
+      window.__suivi = n;
+    });
+    const suiviHaut = await mobile.evaluate(() => Math.round(window.__suivi.getBoundingClientRect().height));
+    assert.ok(suiviHaut <= 72, 'L’avis d’envoi tient sur une ligne et sa barre à 320 px : ' + suiviHaut + ' px');
+    assert.ok(await enVue('.rvp-decision [data-geste="valider"]'), '« Valider la V5 » se fait défiler au-dessus de l’avis d’envoi');
+    assert.ok(await enVue('.rvp-decision [data-geste="modifs"]'), '« Demander des modifs » aussi');
+    // Un lot de quatre fichiers, à 320 px : le panneau passe devant les avis
+    // (un bilan resté à l'écran, l'envoi en cours), et sa dernière ligne comme
+    // « Poser ce qui est apparié » s'atteignent en le faisant défiler.
+    await mobile.evaluate(() => {
+      AVIS.fait('4 fichiers sont au dossier.\n« story-9x16-GH.mp4 » devient le visuel de Story 9:16 — Ghana.', 0, 'bilan');
+      const p = DEPOT.trouve('projets', 'PRJ-demo'), l = p.livrables[0];
+      const fs = ['KV-GH-Orvelle-V1-retouche.jpg', 'story-9x16-GH.mp4', 'post-social-CI-anime.gif', 'BAT-affiche-4x3-CI.pdf']
+        .map(n => new File(['x'], n));
+      VUE_LIVRAISON.arbitrer(p, p.livrables.filter(x => !x.annule), fs, () => {}, null, l);
+    });
+    const lot4 = mobile.getByRole('dialog', { name: 'Déposer 4 fichiers' });
+    await lot4.waitFor();
+    assert.equal(await lot4.locator('.arb-l').count(), 4);
+    assert.deepEqual(await avisDessus(), [false, false], 'Les avis passent sous le panneau du lot');
+    assert.ok(await enVue('.panneau.dessus .arb-l:last-child select'), 'La dernière ligne du lot s’atteint à 320 px');
+    assert.ok(await enVue('.panneau.dessus .form-actions .b.or'), '« Poser ce qui est apparié » aussi');
+    assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 320 px');
+    await lot4.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await lot4.waitFor({ state: 'detached' });
+    await mobile.evaluate(() => AVIS.retirer(window.__suivi));
+    await mobile.evaluate(() => document.querySelectorAll('.avis-pile .avis').forEach(n => AVIS.retirer(n)));
+    assert.deepEqual(await mobile.evaluate(() => [document.body.style.paddingBottom, document.documentElement.style.scrollPaddingBottom]), ['', ''],
+      'Les avis retirés, la place réservée se libère');
     await doigt.close();
     // « Nouvelle version » depuis la page de la version en cours : la V6
     // s'ouvre, et la page la suit, au lieu de rester sur l'historique de la V5.

@@ -382,6 +382,8 @@ window.IMAGE = (function () {
     var t = n && n.querySelector ? n.querySelector(".avis-t") : null;
     var barre = O.el("progress.avis-p", { max: "100", value: "0", "aria-label": dire });
     if (t) t.appendChild(barre);
+    /* La barre grandit l'avis : la place réservée sous la page le suit. */
+    if (AVIS.reserver) AVIS.reserver();
     var palier = 0;
     function retenir(e) { e.preventDefault(); e.returnValue = ""; return ""; }
     if (window.addEventListener) window.addEventListener("beforeunload", retenir);

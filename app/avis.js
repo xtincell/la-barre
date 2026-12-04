@@ -52,9 +52,10 @@ window.AVIS = (function () {
     return g;
   }
   var TELEPHONE = "(max-width: 800px)";
+  function telephone() { return !!(window.matchMedia && matchMedia(TELEPHONE).matches); }
   function decaler() {
     var g = pile && pile.querySelector(".avis-graves");
-    var haut = g && g.children.length && window.matchMedia && matchMedia(TELEPHONE).matches;
+    var haut = g && g.children.length && telephone();
     var h = haut ? Math.ceil(g.getBoundingClientRect().height) + 14 : 0;
     document.body.style.paddingTop = haut ? h + "px" : "";
     /* La comparaison et la question « Nouveau fichier », qui passent devant
@@ -67,8 +68,31 @@ window.AVIS = (function () {
     document.body.style.overflowAnchor = haut ? "none" : "";
   }
 
+  /* Sur un téléphone, un avis qui reste (le suivi d'un envoi, une attente,
+   * le bilan d'un lot) se tient en bas de l'écran, sur ce qui s'y trouve :
+   * les boutons de la revue, « Valider » et « Demander des modifs », pendant
+   * tout l'envoi d'un film. La page réserve sa hauteur sous son contenu, pour
+   * que le dernier bouton se fasse défiler au-dessus de lui, et ce que le
+   * clavier ou un lien amène à l'écran s'arrête au-dessus de lui aussi. La
+   * mesure se reprend à chaque avis posé, récrit ou retiré. */
+  var rembourrage = null;
+  function reserver() {
+    var b = document.body, r = document.documentElement;
+    if (!b || !b.style || !r || !r.style) return;
+    var restent = pile ? [].some.call(pile.children, function (x) { return x.classList && x.classList.contains("reste"); }) : false;
+    var h = restent && telephone() && pile.getBoundingClientRect ? Math.ceil(pile.getBoundingClientRect().height) + 8 : 0;
+    b.style.paddingBottom = h ? h + "px" : "";
+    if (!h) { r.style.scrollPaddingBottom = ""; rembourrage = null; return; }
+    if (rembourrage === null) {
+      r.style.scrollPaddingBottom = "";
+      rembourrage = window.getComputedStyle ? parseFloat(getComputedStyle(r).scrollPaddingBottom) || 0 : 0;
+    }
+    r.style.scrollPaddingBottom = (rembourrage + h) + "px";
+  }
+
   function empiler(n, duree) {
     var z = zone(), grave = n.classList.contains("grave"), cible = grave ? graves() : z;
+    if (duree === 0 && !grave) n.classList.add("reste");
     cible.appendChild(n);
     /* Une pile qui s'allonge indéfiniment devient un mur : trois au plus,
      * de chaque sorte. Le suivi d'un envoi en cours, ou l'attente d'un
@@ -77,7 +101,7 @@ window.AVIS = (function () {
       return !x.classList.contains("avis-graves") && !x.classList.contains("suivi") && !x.classList.contains("attente");
     });
     while (autres.length > 3) cible.removeChild(autres.shift());
-    if (grave) decaler();
+    if (grave) decaler(); else reserver();
     if (duree !== 0) setTimeout(function () { retirer(n); }, duree);
     return n;
   }
@@ -119,12 +143,14 @@ window.AVIS = (function () {
     if (!l) return false;
     [].slice.call(l.childNodes).forEach(function (c) { l.removeChild(c); });
     [].slice.call(el("span", {}, dit(texte)).childNodes).forEach(function (c) { l.appendChild(c); });
+    reserver();
     return true;
   }
 
   function retirer(n) {
     if (n && n.parentNode) n.parentNode.removeChild(n);
     if (n && n.classList && n.classList.contains("grave")) decaler();
+    else reserver();
   }
 
   /* Un refus corrigé ne reste pas à l'écran : un nouveau refus, ou ce qui a
@@ -141,5 +167,8 @@ window.AVIS = (function () {
   function fait(texte, duree, classe) { oublierRefus(); return poser(texte, "fait", duree, classe); }
   function grave(texte) { return poser(texte, "grave", 0); }
 
-  return { poser: poser, action: action, attente: attente, suivi: suivi, redire: redire, refus: refus, fait: fait, grave: grave, retirer: retirer };
+  /* `reserver` : à rappeler quand un avis change de hauteur sans être
+   * récrit (la barre ajoutée sous un suivi). */
+  return { poser: poser, action: action, attente: attente, suivi: suivi, redire: redire, refus: refus, fait: fait, grave: grave, retirer: retirer,
+    reserver: reserver };
 })();

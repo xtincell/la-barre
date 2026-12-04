@@ -710,6 +710,14 @@
 .avis-p { display: block; width: 100%; height: .4rem; margin-top: .4rem; accent-color: var(--vert); }
 /* Le bilan d'un lot : une phrase par ligne (IMAGE.poserLot). */
 .avis.bilan .avis-t { white-space: pre-line; }
+/* Sur un téléphone, l'envoi d'un film reste des minutes en bas de l'écran,
+ * sur les boutons de la revue : une ligne et sa barre. Le nom entier est
+ * dans la revue (« … est en route vers cette pièce ») et sur la barre. */
+@media (max-width: 800px) {
+  .avis.suivi .avis-t { min-width: 0; }
+  .avis.suivi .avis-l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .avis.suivi .avis-l .nom-cite { display: inline; }
+}
 /* Le ✕ se touche au doigt : 44 px de côté, repris sur la marge de l'avis
  * pour ne pas le grandir, et assez loin d'« Annuler ». */
 .avis-x { background: none; border: 0; color: var(--clair-terne); font: inherit;
