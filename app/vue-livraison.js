@@ -351,7 +351,7 @@ window.VUE_LIVRAISON = (function () {
           DEPOT.tracer("fichier", "livraison", p.id,
             O.pluriel(couples.length, "fichier") + (couples.length > 1 ? " posés" : " posé")
             + (ici ? " depuis la pièce " + cite(nomIci) : " depuis la planche"));
-          IMAGE.poserLot(couples, function () { rafraichir(); });
+          IMAGE.poserLot(couples, function () { rafraichir(); }, ici);
         } }, "Poser ce qui est apparié"),
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermerSur }, "Annuler"))
     ));

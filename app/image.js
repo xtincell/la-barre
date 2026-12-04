@@ -1292,7 +1292,7 @@ window.IMAGE = (function () {
     }
     poserLot(apparier(ls, fichiers).map(function (r) {
       return { f: r.f, l: r.etat === "sur" && r.l ? r.l : l };
-    }), function (bilan) { if (apres) apres(!!(bilan && bilan.faits)); });
+    }), function (bilan) { if (apres) apres(!!(bilan && bilan.faits)); }, l);
   }
 
   /* Rendre un nœud capable de recevoir un fichier lâché dessus.
@@ -1394,10 +1394,12 @@ window.IMAGE = (function () {
 
   /* Poser un lot déjà tranché. `couples` = [{f, l}]. Les poses sont
    * séquentielles : le serveur écrit un fichier à la fois, et un compte-rendu
-   * faux serait pire que pas de compte-rendu. */
-  function poserLot(couples, apres) {
+   * faux serait pire que pas de compte-rendu. `ici` : la pièce d'où le lot
+   * est parti, quand il vient d'une pièce (le bilan nomme celles où les
+   * fichiers sont allés). */
+  function poserLot(couples, apres, ici) {
     var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = [];
-    var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [];
+    var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [], poses = [];
     function titreDe(l) { return dePiece(nomDe(l)); }
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
@@ -1443,25 +1445,58 @@ window.IMAGE = (function () {
         }
         if (raisons.length) dit.push(raisons.join(" "));
         if (parNom.length) dit.push(parNom.join(", ") + (parNom.length > 1 ? " sont notés sans le fichier." : " est noté sans le fichier."));
-        if (nouvelles) dit.push((nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante.");
+        /* Où sont allés les fichiers : la pièce dont un fichier devient le
+         * visuel ou la version suivante, et, pour un lot parti d'une pièce,
+         * celle où un fichier est allé sans en changer le visuel. Ce qui se
+         * nomme plus bas (un visuel remplacé sur une version en attente,
+         * deux visuels sur une pièce) ne se redit pas ici. Au-delà de trois
+         * pièces, la planche de livraison les montre. */
+        var dernierRemplace = {};
+        remplaces.forEach(function (r) { dernierRemplace[r.l.id] = r; });
+        var remplacesVus = remplaces.filter(function (r) { return dernierRemplace[r.l.id] === r; });
+        var multiples = pieces.filter(function (id) {
+          return visuels[id].noms.length > 1 && !(remplacesVus.length <= 2 && dernierRemplace[id]);
+        });
+        var nommes = {};
+        multiples.forEach(function (id) { nommes[id] = 1; });
+        if (remplacesVus.length <= 2) remplacesVus.forEach(function (r) { nommes[r.l.id] = 1; });
+        var lieux = [], parLieu = {};
+        poses.forEach(function (x) {
+          var i = x.issue || {}, ailleurs = !!ici && x.l.id !== ici.id;
+          if (nommes[x.l.id] || i.geste === "remplacer" || (!i.visuel && !ailleurs)) return;
+          var z = parLieu[x.l.id];
+          if (!z) { z = parLieu[x.l.id] = { l: x.l, version: null, visuel: null, noms: [] }; lieux.push(z); }
+          if (i.version) z.version = { nom: x.nom, n: i.version };
+          else if (i.visuel) z.visuel = x.nom;
+          else z.noms.push(x.nom);
+        });
+        var versionsNommees = 0;
+        if (lieux.length > 3) dit.push(lieux.length + " pièces changent : " + (ici ? "voyez la planche de livraison." : "la planche de livraison les montre."));
+        else if (lieux.length) {
+          dit.push(lieux.map(function (z) {
+            var t = [];
+            if (z.version) { versionsNommees++; t.push(cite(z.version.nom) + " devient la\u00a0V" + z.version.n + " " + titreDe(z.l)); }
+            if (z.visuel) t.push(cite(z.visuel) + " devient le visuel " + titreDe(z.l));
+            if (z.noms.length) t.push(z.noms.map(cite).join(", ") + (z.noms.length > 1 ? " vont" : " va") + " au dossier " + titreDe(z.l));
+            return t.join(" ; ");
+          }).join(" ; ") + ".");
+        }
+        var autresVersions = nouvelles - versionsNommees;
+        if (autresVersions) dit.push((autresVersions > 1 ? autresVersions + (versionsNommees ? " autres pièces passent" : " pièces passent")
+          : versionsNommees ? "1 autre pièce passe" : "1 pièce passe") + " à la version suivante.");
         if (joints) dit.push((joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint") + " à une version validée, sans en changer le visuel.");
         /* Un visuel remplacé sur une version qui attend sa décision se nomme,
          * comme pour un fichier déposé seul ; au-delà de deux, il se compte.
          * Deux fichiers du lot sur la même pièce : seul le dernier en reste
          * le visuel, et c'est lui qui se nomme ; l'autre reste parmi ses
          * fichiers (plus bas), sans se dire remplaçant. */
-        var dernierRemplace = {};
-        remplaces.forEach(function (r) { dernierRemplace[r.l.id] = r; });
-        var remplacesVus = remplaces.filter(function (r) { return dernierRemplace[r.l.id] === r; });
         if (remplacesVus.length > 2) dit.push(remplacesVus.length + " visuels sont remplacés sur des versions en attente de décision.");
         else remplacesVus.forEach(function (r) {
           var autres = visuels[r.l.id] ? visuels[r.l.id].noms.filter(function (n) { return n !== r.nom; }).map(cite) : [];
           dit.push(cite(r.nom) + " remplace le visuel de la\u00a0V" + r.numero + " " + titreDe(r.l) + ", toujours en attente de décision"
             + (autres.length ? " ; " + autres.join(", ") + (autres.length > 1 ? " restent" : " reste") + " parmi ses fichiers." : "."));
         });
-        pieces.filter(function (id) {
-          return visuels[id].noms.length > 1 && !(remplacesVus.length <= 2 && dernierRemplace[id]);
-        }).forEach(function (id) {
+        multiples.forEach(function (id) {
           var v = visuels[id], noms = v.noms.map(cite), dernier = noms.pop();
           dit.push(dernier + " devient le visuel " + titreDe(v.l) + " ; "
             + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.");
@@ -1477,6 +1512,7 @@ window.IMAGE = (function () {
         (ok ? entres : ecartes).push(c.f.name);
         if (!ok && issue && issue.raison && raisons.indexOf(issue.raison) === -1) raisons.push(issue.raison);
         if (ok && issue && issue.nonDepose) parNom.push(cite(c.f.name) + (issue.pourquoi ? " (" + issue.pourquoi + ")" : ""));
+        else if (ok) poses.push({ nom: c.f.name, l: c.l, issue: issue });
         if (ok && issue && issue.visuel) {
           if (!visuels[c.l.id]) { visuels[c.l.id] = { l: c.l, noms: [] }; pieces.push(c.l.id); }
           visuels[c.l.id].noms.push(c.f.name);

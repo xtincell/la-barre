@@ -1022,8 +1022,8 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.deepEqual(copie(l.versions.map(v => v.n)), [1, 2], 'le refus ouvre la V2');
   assert.deepEqual([m.versions.length, m.review], [1, 'assets/review/livrables/m.mp4'], 'la version validée garde son visuel');
   assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1, remplaces: 0, nonDeposes: 0 });
-  assert.equal(faits.pop(), '2 fichiers sont au dossier. 1 pièce passe à la version suivante. '
-    + '1 fichier est joint à une version validée, sans en changer le visuel.');
+  assert.equal(faits.pop(), '2 fichiers sont au dossier. «\u00a0l-v2.mp4\u00a0» devient la\u00a0V2 de Livrable L. '
+    + '1 fichier est joint à une version validée, sans en changer le visuel.', 'la pièce qui passe à la version suivante se nomme');
   /* Deux pièces dont la V1 attend sa décision : le lot remplace leurs
    * visuels, et le bilan le dit au lieu de le taire. */
   p.livrables.push(livrable('N', { versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], version: 1,

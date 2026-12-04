@@ -774,11 +774,12 @@ test('un lot attend son tour sur une pièce, et garde la raison d’un refus cro
   for (let i = 0; i < 10 && !croise; i++) await attendre();
   assert.deepEqual([croise.faits, croise.refuses], [1, 1]);
   assert.equal(plat(nav.faits.pop()), '1 fichier est au dossier, 1 a été refusé — il reste à poser. '
-    + 'Un fichier est encore en route vers KV GH : posez « kv-gh-v2.jpg » quand il sera au dossier.');
+    + 'Un fichier est encore en route vers KV GH : posez « kv-gh-v2.jpg » quand il sera au dossier. '
+    + '« post-gh.jpg » devient le visuel de Post social GH.');
   attente.shift()();
   for (let i = 0; i < 10 && !bilan; i++) await attendre();
   assert.deepEqual([bilan.faits, bilan.refuses], [2, 0], 'le PDF passe après le film, sans refus');
-  assert.equal(plat(nav.faits.pop()), '2 fichiers sont au dossier.');
+  assert.equal(plat(nav.faits.pop()), '2 fichiers sont au dossier. « spot.mov » devient le visuel de KV GH.');
   assert.deepEqual(copie(l.fichiers.map(f => f.nom)), ['spot.mov', 'Maquette-print-GH.pdf']);
 });
 
@@ -822,11 +823,45 @@ test('le bilan d’un lot compte à part ce qui est noté sans le fichier, sur u
     { f: { name: 'kv-gh.jpg', type: 'image/jpeg', size: 2 * Mo }, l },
     { f: { name: 'post-social-gh-film.mp4', type: 'video/mp4', size: 250 * Mo }, l: m }], r));
   assert.deepEqual([bilan.faits, bilan.nonDeposes], [2, 1]);
-  assert.equal(plat(nav.faits.pop()), '1 fichier est au dossier. « post-social-gh-film.mp4 » (trop lourd pour être déposé ici) est noté sans le fichier.');
+  assert.equal(plat(nav.faits.pop()), '1 fichier est au dossier. « post-social-gh-film.mp4 » (trop lourd pour être déposé ici) est noté sans le fichier. '
+    + '« kv-gh.jpg » devient le visuel de KV GH.');
   assert.equal(nav.tons.pop(), 'neutre');
   /* Tout déposé : le bilan reste en vert. */
   await new Promise(r => IMAGE.poserLot([{ f: { name: 'kv-gh-v2.jpg', type: 'image/jpeg', size: 2 * Mo }, l }], r));
   assert.equal(nav.tons.pop(), 'fait');
+});
+
+/* Un lot parti d'une pièce : le bilan nomme les pièces où ses fichiers sont
+ * allés, et celles dont ils ont changé le visuel ou ouvert la version
+ * suivante. Au-delà de trois pièces, il renvoie à la planche. */
+test('le bilan d’un lot nomme les pièces où ses fichiers sont allés', async () => {
+  const { s, p, IMAGE } = await installation([
+    livrable('S', { nom: 'Story 9:16 — Ghana', version: 1, versions: [] }),
+    livrable('A', { nom: 'Affiche 4×3 — Côte d’Ivoire', version: 1, versions: [] }),
+    livrable('P', { nom: 'Post social 1:1 — Ghana', version: 1, versions: [] }),
+    livrable('K', { nom: 'Key visual — Ghana', version: 1, vignette: 'assets/review/livrables/K-v1.jpg',
+      versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: 'retour', juge_le: '2026-11-04T08:00:00.000Z' }] }),
+    livrable('B', { nom: 'Bannière — Ghana', version: 1, versions: [] })]);
+  const [S, A, P, K, B] = p.livrables;
+  const nav = navigateur(s);
+  const pdf = { name: 'Maquette-print-CI.pdf', type: 'application/pdf', size: Mo };
+  /* Le PDF est parti sur l'affiche : le bilan le dit. */
+  await new Promise(r => IMAGE.poserLot([{ f: pdf, l: A }], r, S));
+  assert.equal(plat(nav.faits.pop()), '1 fichier est au dossier. « Maquette-print-CI.pdf » va au dossier d’Affiche 4×3 — Côte d’Ivoire.');
+  /* Un visuel posé sur la pièce d'où part le lot, un autre ailleurs, une version suivante. */
+  await new Promise(r => IMAGE.poserLot([
+    { f: { name: 'story-gh.mp4', type: 'video/mp4', size: 3 * Mo }, l: S },
+    { f: { name: 'post-gh.jpg', type: 'image/jpeg', size: Mo }, l: P },
+    { f: { name: 'kv-gh-v2.jpg', type: 'image/jpeg', size: Mo }, l: K }], r, S));
+  assert.equal(plat(nav.faits.pop()), '3 fichiers sont au dossier. « story-gh.mp4 » devient le visuel de Story 9:16 — Ghana ; '
+    + '« post-gh.jpg » devient le visuel de Post social 1:1 — Ghana ; « kv-gh-v2.jpg » devient la V2 de Key visual — Ghana.');
+  /* Quatre pièces : la planche les montre. */
+  await new Promise(r => IMAGE.poserLot([
+    { f: { name: 'story-gh-2.jpg', type: 'image/jpeg', size: Mo }, l: S },
+    { f: { name: 'post-gh-2.jpg', type: 'image/jpeg', size: Mo }, l: P },
+    { f: pdf, l: A },
+    { f: { name: 'banniere-gh.jpg', type: 'image/jpeg', size: Mo }, l: B }], r, S));
+  assert.match(plat(nav.faits.pop()), /^4 fichiers sont au dossier\. 4 pièces changent : voyez la planche de livraison\.$/);
 });
 
 /* Deux variantes posées dans un même lot sur une pièce dont la V1 attend
