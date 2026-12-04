@@ -1133,6 +1133,14 @@ try {
     });
     const suiviHaut = await mobile.evaluate(() => Math.round(window.__suivi.getBoundingClientRect().height));
     assert.ok(suiviHaut <= 72, 'L’avis d’envoi tient sur une ligne et sa barre à 320 px : ' + suiviHaut + ' px');
+    // L'envoi d'un fichier plus léger attend sans barre : une ligne aussi.
+    const attenteHaut = await mobile.evaluate(() => {
+      const n = AVIS.attente('Envoi de « animatique-kv-gh.mov »…');
+      const h = Math.round(n.getBoundingClientRect().height);
+      AVIS.retirer(n);
+      return h;
+    });
+    assert.ok(attenteHaut <= 52, 'L’avis d’attente d’un envoi tient sur une ligne à 320 px : ' + attenteHaut + ' px');
     assert.ok(await enVue('.rvp-decision [data-geste="valider"]'), '« Valider la V5 » se fait défiler au-dessus de l’avis d’envoi');
     assert.ok(await enVue('.rvp-decision [data-geste="modifs"]'), '« Demander des modifs » aussi');
     // Un lot de quatre fichiers, à 320 px : le panneau passe devant les avis

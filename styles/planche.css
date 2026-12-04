@@ -712,11 +712,13 @@
 .avis.bilan .avis-t { white-space: pre-line; }
 /* Sur un téléphone, l'envoi d'un film reste des minutes en bas de l'écran,
  * sur les boutons de la revue : une ligne et sa barre. Le nom entier est
- * dans la revue (« … est en route vers cette pièce ») et sur la barre. */
+ * dans la revue (« … est en route vers cette pièce ») et sur la barre. De
+ * même pour l'envoi d'un fichier plus léger (« Envoi de « … »… »), qui
+ * attend sans barre. */
 @media (max-width: 800px) {
-  .avis.suivi .avis-t { min-width: 0; }
-  .avis.suivi .avis-l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .avis.suivi .avis-l .nom-cite { display: inline; }
+  .avis.suivi .avis-t, .avis.attente .avis-t { min-width: 0; }
+  .avis.suivi .avis-l, .avis.attente .avis-t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .avis.suivi .avis-l .nom-cite, .avis.attente .avis-t .nom-cite { display: inline; }
 }
 /* Le ✕ se touche au doigt : 44 px de côté, repris sur la marge de l'avis
  * pour ne pas le grandir, et assez loin d'« Annuler ». */
