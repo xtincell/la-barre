@@ -26,7 +26,8 @@ async function installation(livrables = [livrable('L', { nom: 'Affiche lancement
 
 /* Un navigateur juste assez réel : un sélecteur qu'on remplit, une image de
  * `largeur` px, un canevas qui rend « REDUIT-<largeur> » en binaire, un faux
- * serveur dont `reponse(chemin)` peut changer la réponse. */
+ * serveur dont `reponse(chemin)` peut changer la réponse, ou la faire
+ * attendre (une promesse). */
 function navigateur(s, o = {}) {
   const envois = [], faits = [], entrees = [];
   const creer = s.ctx.document.createElement;
@@ -53,6 +54,7 @@ function navigateur(s, o = {}) {
   const choisir = (...fs) => { const e = entrees.pop(); e.files = fs; for (const h of e.ecouteurs.change) h.call(e, {}); return e; };
   return { envois, faits, tons, entrees, choisir };
 }
+const extensionDe = chemin => String(chemin).split('.').pop();
 const lire = corps => typeof corps === 'string' ? corps : corps.text();
 
 test('le rendu HD passe devant la vignette, seulement s’il est le sien', async () => {
@@ -621,6 +623,81 @@ test('un fichier arrivé en partie (400 TAILLE_DIFFERENTE) est noté sans le fic
   assert.equal(chemin, null);
   assert.equal(plat(preuve.s.refus.pop()), '« bon-livraison.pdf » n\'a pas été enregistré : il est trop lourd pour La Barre en ligne, '
     + 'qui n\'en a reçu que 16 Mo sur 20 Mo. Déposez un rendu de revue plus léger ; le master reste sur le Drive.');
+});
+
+/* La pièce occupée et l'envoi binaire : tant qu'un original part au
+ * serveur, ce qui peut durer des minutes pour un film, la pièce n'accepte
+ * pas un second fichier, et le refus dit que le premier est en route. Elle se
+ * libère quelle que soit la réponse : reçu, arrivé en partie (400
+ * TAILLE_DIFFERENTE), droit refusé (403 ROLE_REFUSED), relais coupé au bout
+ * d'une minute. */
+test('une pièce reste occupée tant que son original part, et se libère quelle que soit la réponse', async () => {
+  const cas = {
+    recu: () => ({ ok: true, json: () => Promise.resolve({ ok: true }) }),
+    tronque: () => ({ ok: false, status: 400,
+      json: () => Promise.resolve({ ok: false, code: 'TAILLE_DIFFERENTE', octets_recus: 16 * Mo, octets_annonces: 40 * Mo }) }),
+    role: () => ({ ok: false, status: 403,
+      json: () => Promise.resolve({ code: 'ROLE_REFUSED', quoi: 'L’enregistrement dans La Barre est pris en charge par votre équipe.' }) }),
+    relais: () => ({ ok: false, status: 503, json: () => Promise.reject(new Error('html')) }),
+  };
+  for (const [nom, reponse] of Object.entries(cas)) {
+    const { s, l, IMAGE } = await installation();
+    let t = Date.parse('2026-11-10T09:00:00.000Z');
+    s.ctx.Date = class extends Date { static now() { return t; } };
+    let lacher = null;
+    const nav = navigateur(s, { reponse: chemin => /originaux\//.test(chemin)
+      ? new Promise(r => { lacher = () => { if (nom === 'relais') t += 60500; r(reponse()); }; }) : null });
+    let film = 'jamais';
+    IMAGE.accueillir(l, { name: 'spot-40.mov', type: 'video/quicktime', size: 40 * Mo }, x => { film = x; });
+    await attendre();
+    assert.ok(lacher, nom + ' : le film part');
+    let second = 'jamais';
+    IMAGE.accueillir(l, { name: 'kv.jpg', type: 'image/jpeg', size: Mo }, x => { second = x; });
+    assert.equal(second, false, nom + ' : la pièce est occupée');
+    assert.equal(plat(s.refus.pop()), 'Un fichier est encore en route vers Affiche lancement : posez « kv.jpg » quand il sera au dossier.');
+    lacher();
+    for (let i = 0; i < 10 && film === 'jamais'; i++) await attendre();
+    assert.equal(!!film, nom !== 'role', nom + ' : le film a sa réponse');
+    s.refus.length = 0;
+    let suivant = null;
+    IMAGE.accueillir(l, { name: 'kv.jpg', type: 'image/jpeg', size: Mo }, x => { suivant = x; }, true);
+    for (let i = 0; i < 10 && suivant === null; i++) await attendre();
+    assert.ok(suivant, nom + ' : la pièce reçoit le fichier suivant');
+    assert.deepEqual(s.refus, [], nom);
+    assert.equal(nav.envois.filter(e => /originaux\//.test(e.chemin)).length, 1, nom + ' : le film est parti une fois');
+  }
+});
+
+/* Un lot qui vise deux fois la même pièce : le second fichier attend que le
+ * premier soit au dossier, sans se refuser lui-même. Un lot qui croise un
+ * envoi en cours sur une pièce : ce fichier-là est refusé, et le bilan en
+ * garde la raison. */
+test('un lot attend son tour sur une pièce, et garde la raison d’un refus croisé avec un envoi en cours', async () => {
+  const { s, p, IMAGE } = await installation([livrable('L', { nom: 'KV GH', version: 1, versions: [] }),
+    livrable('M', { nom: 'Post social GH', version: 1, versions: [] })]);
+  const [l, m] = p.livrables;
+  const attente = [];
+  const nav = navigateur(s, { reponse: chemin => /originaux\/.*\.mov$/.test(chemin)
+    ? new Promise(r => attente.push(() => r({ ok: true, json: () => Promise.resolve({ ok: true }) }))) : null });
+  let bilan = null;
+  IMAGE.poserLot([{ f: { name: 'spot.mov', type: 'video/quicktime', size: 30 * Mo }, l },
+    { f: { name: 'Maquette-print-GH.pdf', type: 'application/pdf', size: Mo }, l }], b => { bilan = b; });
+  await attendre();
+  assert.equal(attente.length, 1, 'le film part');
+  assert.deepEqual(nav.envois.map(e => extensionDe(e.chemin)), ['mov'], 'le PDF de la même pièce attend son tour');
+  /* Pendant ce temps, un autre lot vise la pièce occupée, et une autre. */
+  let croise = null;
+  IMAGE.poserLot([{ f: { name: 'kv-gh-v2.jpg', type: 'image/jpeg', size: Mo }, l },
+    { f: { name: 'post-gh.jpg', type: 'image/jpeg', size: Mo }, l: m }], b => { croise = b; });
+  for (let i = 0; i < 10 && !croise; i++) await attendre();
+  assert.deepEqual([croise.faits, croise.refuses], [1, 1]);
+  assert.equal(plat(nav.faits.pop()), '1 fichier est au dossier, 1 a été refusé — il reste à poser. '
+    + 'Un fichier est encore en route vers KV GH : posez « kv-gh-v2.jpg » quand il sera au dossier.');
+  attente.shift()();
+  for (let i = 0; i < 10 && !bilan; i++) await attendre();
+  assert.deepEqual([bilan.faits, bilan.refuses], [2, 0], 'le PDF passe après le film, sans refus');
+  assert.equal(plat(nav.faits.pop()), '2 fichiers sont au dossier.');
+  assert.deepEqual(copie(l.fichiers.map(f => f.nom)), ['spot.mov', 'Maquette-print-GH.pdf']);
 });
 
 /* Un lot dont un fichier n'est noté que par son nom : le bilan ne le compte

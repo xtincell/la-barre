@@ -627,8 +627,14 @@ window.IMAGE = (function () {
     return communs * 2 >= Math.min(ma.length, mb.length);
   }
 
-  /* Les pièces dont un fichier est en préparation ou en route. */
+  /* Les pièces dont un fichier est en préparation ou en route : { l, envoi }
+   * (envoi : le fichier est parti au serveur, ce qui peut durer des minutes
+   * pour un film). */
   var EN_COURS = [];
+  function occupant(l) {
+    for (var i = 0; i < EN_COURS.length; i++) if (EN_COURS[i].l === l) return EN_COURS[i];
+    return null;
+  }
 
   /* Le refus d'un envoi impossible ici : la démonstration, ou une page
    * ouverte sans son serveur. `false` quand rien ne peut partir ;
@@ -765,27 +771,33 @@ window.IMAGE = (function () {
      * par le tiret ni par le point médian. */
     var nomPiece = String((window.KV && KV.titre ? KV.titre(l) : l.nom) || "").replace(/ ([—·])/g, "\u00a0$1");
     var titre = dePiece(nomPiece);
-    if (EN_COURS.indexOf(l) !== -1) {
-      refuse("Un fichier est encore en préparation pour " + nomPiece + " : posez « " + f.name
-        + " » quand il sera au dossier.");
+    var autre = occupant(l);
+    if (autre) {
+      refuse("Un fichier est encore " + (autre.envoi ? "en route vers " : "en préparation pour ") + nomPiece
+        + " : posez « " + f.name + " » quand il sera au dossier.");
       return;
     }
 
     /* L'avis d'attente, et la pièce occupée tant qu'il est là. `texte` null :
      * le travail est fini, ou abandonné. `discret` : la pièce est occupée,
      * mais un autre avis dit déjà ce qui se passe (la progression d'un gros
-     * envoi). */
-    function patienter(texte, discret) {
+     * envoi). `envoi` : le fichier est parti au serveur (partir). */
+    var occupation = null;
+    function patienter(texte, discret, envoi) {
       if (statut && AVIS.retirer) AVIS.retirer(statut);
       statut = null;
       if (!texte) {
-        if (occupe && EN_COURS.indexOf(l) !== -1) EN_COURS.splice(EN_COURS.indexOf(l), 1);
+        if (occupe && EN_COURS.indexOf(occupation) !== -1) EN_COURS.splice(EN_COURS.indexOf(occupation), 1);
         occupe = false;
+        occupation = null;
         return;
       }
-      if (!occupe) { EN_COURS.push(l); occupe = true; }
+      if (!occupe) { occupation = { l: l, envoi: false }; EN_COURS.push(occupation); occupe = true; }
+      occupation.envoi = !!envoi;
       if (!discret) statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
     }
+    /* Le fichier part : l'avis le dit, sauf quand sa progression le dit déjà. */
+    function partir(discret) { patienter("Envoi de « " + f.name + " »…", discret, true); }
 
     /* Ce qu'on dit d'un fichier noté sans avoir pu partir : pourquoi, et ce
      * qu'on peut faire. Le reposer tel quel ne sert que si c'est le réseau
@@ -989,7 +1001,7 @@ window.IMAGE = (function () {
         inscrire(d);
       }
       function suite(r) {
-        patienter("Envoi de « " + f.name + " »…");
+        partir();
         if (!visuelVoulu) {
           envoyer(base + ".jpg", r.hd || r.vignette, f.name, function (e) {
             if (e) { refuser(e); return; }
@@ -1020,7 +1032,7 @@ window.IMAGE = (function () {
       if (!peutEnvoyer(apres)) return;
       var chemin = ORIGINAUX + l.id + "-" + O.id("f") + "." + ext;
       /* Au-delà de 2 Mo, l'avis de progression de l'envoi dit déjà qu'il part. */
-      patienter("Envoi de « " + f.name + " »…", f.size >= SUIVI_OCTETS);
+      partir(f.size >= SUIVI_OCTETS);
       envoyer(chemin, f, f.name, function (e) {
         if (e) { repli(e); return; }
         if (pdf) { inscrire({ emplacement: chemin }); return; }
