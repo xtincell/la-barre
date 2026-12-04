@@ -205,8 +205,28 @@ window.IMAGE = (function () {
    * vignette : l'affiche des listes et du lecteur. Lue sur le fichier local,
    * sans rien envoyer. `apres(rendu)`, ou `apres(null)` quand ce navigateur
    * ne lit pas ce film (un ProRes), ou pas assez vite. La toute première
-   * image est souvent noire : on la prend un dixième de seconde après. */
+   * image est souvent noire : on la prend un dixième de seconde après.
+   *
+   * Chrome peut annoncer l'image (loadeddata, seeked) un instant avant de
+   * savoir la dessiner : le canevas reçoit alors un rectangle noir, ou rien,
+   * et l'affiche sortait noire (vu sous Chrome Linux, en CI). Un aperçu de
+   * 8 × 8 px le dit : tant qu'il est tout noir, on redessine un dixième de
+   * seconde plus tard, au plus ESSAIS_AFFICHE fois. Un film qui commence
+   * vraiment par du noir garde ensuite cette image, comme avant. */
   var ATTENTE_AFFICHE = 8000;
+  var ESSAIS_AFFICHE = 20;
+  function imageNoire(source) {
+    try {
+      var c = document.createElement("canvas");
+      c.width = 8; c.height = 8;
+      var g = c.getContext("2d");
+      if (!g || typeof g.getImageData !== "function") return false;
+      g.drawImage(source, 0, 0, 8, 8);
+      var d = g.getImageData(0, 0, 8, 8).data;
+      for (var i = 0; i < d.length; i += 4) if (d[i] || d[i + 1] || d[i + 2]) return false;
+      return true;
+    } catch (e) { return false; }
+  }
   function premiereImage(f, apres) {
     var local = adresse(f);
     var v = local && typeof HTMLVideoElement !== "undefined" ? document.createElement("video") : null;
@@ -221,9 +241,11 @@ window.IMAGE = (function () {
       local.liberer();
       apres(rendu || null);
     }
+    var essais = 0;
     function dessiner() {
       if (fini) return;
       if (!v.videoWidth || !v.videoHeight) { finir(null); return; }
+      if (essais < ESSAIS_AFFICHE && imageNoire(v)) { essais += 1; setTimeout(dessiner, 100); return; }
       rendre({ source: v, width: v.videoWidth, height: v.videoHeight }, LARGEUR, QUALITE, finir);
     }
     v.muted = true;

@@ -172,6 +172,53 @@ test('un film devenu visuel prend sa première image pour affiche, tirée du fic
   assert.equal(illisible.nav.envois.length, 1, 'seul le film est parti');
 });
 
+/* Chrome peut annoncer l'image d'un film (loadeddata, seeked) avant de savoir
+ * la dessiner : le canevas reçoit un rectangle noir. L'affiche attend une
+ * image qui ne soit pas toute noire ; un film vraiment noir garde la sienne
+ * au bout de vingt essais, comme avant. */
+test('l’affiche d’un film attend une image que le navigateur sait dessiner', async () => {
+  const avec = async (duree, noiresAvant) => {
+    const { s, l, IMAGE } = await installation();
+    const nav = navigateur(s);
+    l.vignette = 'assets/review/livrables/L-canette.jpg';
+    class Video {
+      constructor() { this.ecouteurs = {}; this.videoWidth = 1280; this.videoHeight = 720; this.duration = duree; }
+      addEventListener(t, f) { (this.ecouteurs[t] ||= []).push(f); }
+      setAttribute() {} removeAttribute() {} load() {}
+      set src(v) { this.adresse = v; queueMicrotask(() => (this.ecouteurs.loadeddata || []).forEach(f => f())); }
+      set currentTime(t) { this.instant = t; queueMicrotask(() => (this.ecouteurs.seeked || []).forEach(f => f())); }
+    }
+    s.ctx.HTMLVideoElement = Video;
+    // Les essais repartent un dixième de seconde plus tard : ici, aussitôt.
+    // Les minuteries plus longues (l'attente de 8 s, les avis) ne partent pas.
+    s.ctx.setTimeout = (f, ms) => { if (ms < 1000) setImmediate(f); return 0; };
+    const creer = s.ctx.document.createElement;
+    let sondes = 0;
+    s.ctx.document.createElement = t => {
+      if (t === 'video') return new Video();
+      const n = creer(t);
+      if (t !== 'canvas') return n;
+      const g = n.getContext('2d');
+      n.getContext = () => ({ ...g, getImageData: (x, y, w, h) =>
+        ({ data: new Uint8ClampedArray(w * h * 4).fill(++sondes > noiresAvant ? 90 : 0) }) });
+      return n;
+    };
+    const spot = new File([new Uint8Array(1024)], 'spot-story.webm', { type: 'video/webm' });
+    await new Promise(r => IMAGE.accueillir(l, spot, r));
+    return { l, nav, sondes };
+  };
+  // Un film enregistré dans le navigateur, sans durée connue : trois images
+  // noires, puis la vraie.
+  const tardive = await avec(Infinity, 3);
+  assert.equal(tardive.sondes, 4, 'trois essais noirs, puis l’image du film');
+  assert.match(tardive.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/, 'l’affiche est tirée du film');
+  assert.equal(await lire(tardive.nav.envois.find(e => e.chemin === tardive.l.vignette).corps), 'REDUIT-900');
+  // Un film qui commence vraiment par du noir : vingt essais, puis cette image.
+  const noir = await avec(16, Infinity);
+  assert.equal(noir.sondes, 20, 'au plus vingt essais');
+  assert.match(noir.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/, 'l’affiche reste celle du film');
+});
+
 test('le plafond : 200 Mo par défaut, ou celui de la maison ; au-delà de celui du serveur, son plafond est dit', async () => {
   const { s, l, IMAGE } = await installation();
   const nav = navigateur(s, { reponse: chemin => /originaux/.test(chemin)
