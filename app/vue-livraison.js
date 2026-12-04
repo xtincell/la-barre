@@ -221,17 +221,70 @@ window.VUE_LIVRAISON = (function () {
 
   /* Rien ne se pose sans être montré d'abord.
    *
-   * Un appariement automatique qui se trompe range un artwork sous le mauvais
-   * SKU, et cette erreur-là s'imprime. On affiche donc ce qui va se passer,
+   * Un appariement automatique qui se trompe range un fichier sur la mauvaise
+   * pièce, et cette erreur-là part à l'impression. La bannière le dit avec les
+   * mots d'une campagne (une pièce, un fichier), et chaque ligne dit d'un
+   * fichier qu'il est « reconnu », pas son « appariement sûr ». On affiche donc ce qui va se passer,
    * ligne par ligne, on laisse trancher ce qui hésite, et on ne pose que ce
-   * qui est décidé. Ce qui ne correspond à rien reste dehors, visible. */
-  function arbitrer(p, ls, fichiers, rafraichir, ou) {
+   * qui est décidé. Ce qui ne correspond à rien reste dehors, visible.
+   *
+   * `ici` : la pièce où les fichiers ont été choisis ou lâchés (IMAGE.lot).
+   * Ce qui ne ressemble à aucune pièce y reste, au lieu de rester dehors :
+   * c'est là qu'on l'a déposé, ce n'est pas une erreur, et rien ne se dit en
+   * rouge. Une pièce porte partout le nom que montre sa carte. */
+  function arbitrer(p, ls, fichiers, rafraichir, ou, ici) {
+    /* Là où rien ne peut partir, le refus vient seul, sans apparier. */
+    if (IMAGE.refuserLot && IMAGE.refuserLot(fichiers)) return;
     var r = IMAGE.apparier(ls, fichiers);
     var choix = {};
-    r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ""; });
+    r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ici ? ici.id : ""; });
+    /* Le nom d'une pièce suit la règle des avis et du bilan (IMAGE.nomDe) :
+     * il ne passe jamais à la ligne avant son tiret ni son point médian. */
+    function nomDe(l) { return IMAGE.nomDe ? IMAGE.nomDe(l) : window.KV && KV.titre ? KV.titre(l) : l.nom; }
+    var cite = IMAGE.cite || function (x) { return "«\u00a0" + x + "\u00a0»"; };
+    var nomIci = ici ? nomDe(ici) : "";
+    var visuel = IMAGE.peutEtreVisuel || function () { return false; };
+
+    /* Deux fichiers qui vont à la même pièce n'hésitent pas entre deux cases :
+     * ils se disputent son visuel. Le mieux placé la garde (apparier), l'autre
+     * le dit ; posés dans l'ordre de la liste, le dernier en devient le visuel.
+     * Ce n'est un doublon que si les deux peuvent devenir le visuel : un KV et
+     * sa maquette en PDF sur la même pièce, c'est le cas normal, et le PDF
+     * garde sa vraie hésitation, s'il en a une. */
+    function premierSur(x, i) {
+      if (!x.l || x.etat !== "hesite" || !visuel(x.f)) return null;
+      return r.filter(function (y, j) { return j !== i && y.l === x.l && visuel(y.f); })[0] || null;
+    }
+    var meme = r.map(premierSur);
+
+    /* Ce que deviennent deux visuels posés sur la même pièce. Sur une version
+     * validée, aucun ne devient le visuel : les deux y sont joints
+     * (VERSIONS.choix, la réponse d'un lot posé sans question). */
+    function choixDe(l) { return window.VERSIONS && VERSIONS.choix ? VERSIONS.choix(l) : null; }
+    function issueDouble(l) {
+      var c = choixDe(l);
+      return c && c.action === "demander" && c.parDefaut === "joindre"
+        ? " ; sa\u00a0V" + c.numero + " est validée : tous deux y sont joints, sans changer son visuel"
+        : c && c.action === "demander" && c.parDefaut === "remplacer"
+        ? " : le dernier de la liste remplacera le visuel de sa\u00a0V" + c.numero + ", en attente de décision ; l'autre reste dans ses fichiers"
+        : " : le dernier de la liste en devient le visuel, l'autre reste dans ses fichiers";
+    }
+
+    /* Un visuel reconnu de sa pièce, dont la version attend sa décision avec
+     * le sien : posé sans question, il le remplace (VERSIONS.choix), et la
+     * ligne le dit avant qu'on valide, comme le bilan après. Pas quand un
+     * autre visuel du lot, plus bas dans la liste, vise la même pièce : c'est
+     * lui qui en restera le visuel, et sa ligne le dit. */
+    function issueSure(x, i) {
+      var c = visuel(x.f) ? choixDe(x.l) : null;
+      if (!c || c.action !== "demander" || c.parDefaut !== "remplacer") return "";
+      if (r.some(function (y, j) { return j > i && y.l === x.l && visuel(y.f); })) return "";
+      return " : remplacera le visuel de la\u00a0V" + c.numero + ", en attente de décision";
+    }
 
     var surs = r.filter(function (x) { return x.etat === "sur"; }).length;
-    var hesite = r.filter(function (x) { return x.etat === "hesite"; }).length;
+    var doubles = meme.filter(Boolean).length;
+    var hesite = r.filter(function (x) { return x.etat === "hesite"; }).length - doubles;
     var aucun = r.filter(function (x) { return x.etat === "aucun"; }).length;
 
     function options(x) {
@@ -243,11 +296,11 @@ window.VUE_LIVRAISON = (function () {
       x.autres.forEach(function (a) {
         vus[a.l.id] = 1;
         sel.appendChild(el("option", { value: a.l.id },
-          a.l.nom + "  ·  " + Math.round(a.s * 100) + " %"));
+          nomDe(a.l) + "  ·  " + Math.round(a.s * 100) + " %"));
       });
       ls.forEach(function (l) {
         if (vus[l.id]) return;
-        sel.appendChild(el("option", { value: l.id }, l.nom));
+        sel.appendChild(el("option", { value: l.id }, nomDe(l)));
       });
       return sel;
     }
@@ -256,23 +309,30 @@ window.VUE_LIVRAISON = (function () {
       var sel = options(x);
       sel.value = choix[i];
       sel.addEventListener("change", function () { choix[i] = sel.value; });
-      return el("div.arb-l." + x.etat, {},
+      var autre = meme[i];
+      var reste = x.etat === "aucun" && ici;
+      return el("div.arb-l." + (reste ? "reste" : x.etat), {},
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
-          el("span.arb-e", {}, x.etat === "sur" ? "appariement sûr"
-            : x.etat === "hesite" ? "deux cases se valent — tranche"
-            : "ne correspond à aucune case")),
+          el("span.arb-e", {}, (O.typoNoms || O.typo)(x.etat === "sur" ? "reconnu" + issueSure(x, i)
+            : autre ? "même pièce que " + cite(autre.f.name) + issueDouble(x.l)
+            : x.etat === "hesite" ? "deux cases se valent — tranchez"
+            : reste ? "ne ressemble à aucune autre pièce : reste sur " + cite(nomIci)
+            : "ne correspond à aucune case"))),
         el("div.arb-c", {}, sel));
     });
 
     PANNEAU.sur("Déposer " + fichiers.length + (fichiers.length > 1 ? " fichiers" : " fichier"),
       (ou ? ou + " · " : "") + p.nom, el("div", {},
-      UI.banniere(aucun ? "rouge" : "",
+      UI.banniere(aucun && !ici ? "rouge" : "", O.typo(
         surs + (surs > 1 ? " fichiers trouvent leur case" : " fichier trouve sa case")
-        + (hesite ? ", " + hesite + " hésitent entre deux — le nom ne suffit pas à trancher" : "")
-        + (aucun ? ", " + aucun + " ne correspondent à rien et resteront dehors" : "")
-        + ".  Rien n'est posé tant que tu n'as pas validé : un artwork rangé sous le "
-        + "mauvais SKU s'imprime."),
+        + (hesite ? ", " + hesite + (hesite > 1 ? " hésitent" : " hésite") + " entre deux — le nom ne suffit pas à trancher" : "")
+        + (doubles ? ", " + doubles + (doubles > 1 ? " vont" : " va") + " sur une pièce qu'un autre fichier du lot vise aussi" : "")
+        + (aucun ? (ici ? ", " + aucun + (aucun > 1 ? " ne ressemblent" : " ne ressemble") + " à aucune autre pièce et "
+            + (aucun > 1 ? "restent" : "reste") + " sur " + cite(nomIci)
+            : ", " + aucun + (aucun > 1 ? " ne correspondent à rien et resteront dehors" : " ne correspond à rien et restera dehors")) : "")
+        + ".  Rien n'est posé tant que vous n'avez pas validé : un fichier rangé sur la "
+        + "mauvaise pièce peut partir à l'impression.")),
 
       el("div.arb", {}, lignes),
 
@@ -290,13 +350,16 @@ window.VUE_LIVRAISON = (function () {
             return;
           }
           PANNEAU.fermerSur();
+          /* Le journal garde le nom tel qu'il est écrit, sans les espaces
+           * insécables de l'écran. */
           DEPOT.tracer("fichier", "livraison", p.id,
-            couples.length + " fichiers posés depuis la planche");
-          IMAGE.poserLot(couples, function () { rafraichir(); });
+            O.pluriel(couples.length, "fichier") + (couples.length > 1 ? " posés" : " posé")
+            + (ici ? " depuis la pièce " + cite(window.KV && KV.titre ? KV.titre(ici) : ici.nom) : " depuis la planche"));
+          IMAGE.poserLot(couples, function () { rafraichir(); }, ici);
         } }, "Poser ce qui est apparié"),
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermerSur }, "Annuler"))
     ));
   }
 
-  return { rendre: rendre };
+  return { rendre: rendre, arbitrer: arbitrer };
 })();

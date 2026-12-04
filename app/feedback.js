@@ -23,6 +23,9 @@ window.FEEDBACK = (function () {
      * canal n'était dans aucune table : la fiche du livrable plantait dessus.
      * Il se relève, il ne se saisit pas — le formulaire ne le propose pas. */
     people: { nom: "Relevé de " + ((MAISON.registres || {}).people || "registre des projets"), trace: true, releve: true },
+    /* La réponse du client par son lien de revue (lien-revue.js) : écrite par
+     * le serveur à sa réception, jamais saisie ici. */
+    lien: { nom: "Par le lien client", trace: true, releve: true },
   };
 
   /* Le niveau auquel un retour s'applique. C'est lui qui dit l'onde de choc et
@@ -75,6 +78,10 @@ window.FEEDBACK = (function () {
       quoi: "un devis complémentaire se pré-remplit du montant calculé." },
     refuse: { nom: "Refusé", ton: "", motifRequis: true,
       quoi: "sur quel motif écrit — c'est ça qui tient ou non." },
+    /* « Je valide », par le lien de revue : un accord daté, pas une demande.
+     * Rien à décider, rien à compter ; ce n'est pas une décision que Radar lit. */
+    accord: { nom: "Accord du client", ton: "vert",
+      quoi: "le client a validé la version qu'il a vue." },
   };
 
   function tous() { return DEPOT.liste("feedbacks"); }
@@ -483,12 +490,23 @@ window.FEEDBACK = (function () {
   /* Le tableau de fin de trimestre : par auteur, ce que ses retours ont coûté.
    * Ce n'est pas un procès, c'est un chiffre — et sans lui la négociation se
    * fait de mémoire. */
+  /* Qui a formulé un retour : une personne ou un contact (« P: », « CT: »),
+   * ou, sans fiche, le nom écrit (le client d'un lien de revue, l'auteur
+   * d'un message collé). */
+  function cleAuteur(f) {
+    if (f && f.auteur) return f.auteur;
+    var libre = f && typeof f.auteurLibre === "string" ? f.auteurLibre.trim() : "";
+    return libre ? "libre:" + libre : "inconnu";
+  }
+
   function parAuteur(depuis) {
     var m = {};
     tous().forEach(function (f) {
       if (depuis && f.quand < depuis) return;
+      /* Un accord ne bouscule rien : il ne se compte pas ici. */
+      if (f.issue === "accord") return;
       var i = impact(f);
-      var cle = f.auteur || "inconnu";
+      var cle = cleAuteur(f);
       if (!m[cle]) m[cle] = { cle: cle, nom: nomAuteur(cle), n: 0, assets: 0, jours: 0,
         absorbes: 0, factures: 0, ouverts: 0, projets: {} };
       var a = m[cle];
@@ -510,6 +528,7 @@ window.FEEDBACK = (function () {
 
   function nomAuteur(cle) {
     if (!cle || cle === "inconnu") return "auteur non nommé";
+    if (String(cle).indexOf("libre:") === 0) return String(cle).slice(6);
     var m = String(cle).split(":");
     var o = m[0] === "CT" ? DEPOT.trouve("contacts", m[1]) : DEPOT.trouve("personnes", m[1]);
     return o ? o.nom : cle;
@@ -521,5 +540,5 @@ window.FEEDBACK = (function () {
     niveau: niveau, defNiveau: defNiveau, ordre: ordre,
     tous: tous, duProjet: duProjet, ouverts: ouverts, impact: impact,
     motifsDeRefus: motifsDeRefus, ouvrir: ouvrir, trancher: trancher,
-    parAuteur: parAuteur, nomAuteur: nomAuteur, estClient: estClient };
+    parAuteur: parAuteur, nomAuteur: nomAuteur, cleAuteur: cleAuteur, estClient: estClient };
 })();

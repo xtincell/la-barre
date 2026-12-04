@@ -226,6 +226,110 @@ window.IMPORT_FIL = (function () {
     ));
   }
 
+  /* ————————————————————— Coller un message du client ————————————————————— */
+
+  /* Le client répond encore sur WhatsApp ou par courriel. Recopier sa
+   * réponse champ par champ, personne ne le fait : on colle le message tel
+   * quel, l'outil le découpe (decouper), date chaque message quand le fil
+   * porte sa date, reconnaît l'auteur parmi les contacts, et chaque message
+   * gardé devient un retour daté sur la pièce. */
+
+  /* « 26/11/2026 », « 26.11.26 » → « 2026-11-26 » ; sinon null. */
+  function dateIso(t) {
+    var m = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})$/.exec(String(t || "").trim());
+    if (!m) return null;
+    var j = Number(m[1]), mo = Number(m[2]), a = Number(m[3]);
+    if (a < 100) a += 2000;
+    var d = new Date(Date.UTC(a, mo - 1, j));
+    if (d.getUTCFullYear() !== a || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== j) return null;
+    return a + "-" + (mo < 10 ? "0" : "") + mo + "-" + (j < 10 ? "0" : "") + j;
+  }
+
+  /* L'auteur d'un message : un contact du client, une personne de l'agence,
+   * ou, sans fiche, son nom tel qu'écrit. */
+  function auteurDe(qui) {
+    if (!qui) return { auteur: null, auteurLibre: null };
+    var n = O.normalise(qui);
+    var contact = DEPOT.liste("contacts").filter(function (c) { return c.nom && O.normalise(c.nom) === n; })[0];
+    if (contact) return { auteur: "CT:" + contact.id, auteurLibre: null };
+    var personne = reconnaitre(qui);
+    if (personne) return { auteur: "P:" + personne, auteurLibre: null };
+    return { auteur: null, auteurLibre: String(qui).trim() };
+  }
+
+  /* Les retours d'un message collé, prêts à enregistrer sur la pièce. */
+  function retoursDe(brut, p, l, aujourdhui) {
+    var version = window.VERSIONS && VERSIONS.numero ? VERSIONS.numero(l) : Number(l.version) || 1;
+    return decouper(String(brut || "")).map(function (m) {
+      var a = auteurDe(m.qui);
+      var f = { projet: p.id, niveau: "declinaison", portee: "declinaison", cibles: [l.id], marches: [], pistes: [],
+        issue: "ouvert", texte: m.texte.trim(), auteur: a.auteur, canal: "message",
+        quand: dateIso(m.date) || aujourdhui, version: version, colle: true };
+      if (a.auteurLibre) f.auteurLibre = a.auteurLibre;
+      return f;
+    });
+  }
+
+  function retours(p, l, apres) {
+    var brut = el("textarea.ing-src", { id: "colle-message", rows: 10,
+      placeholder: "Collez ici le message du client, tel quel : WhatsApp, courriel ou simple texte.\n\nExemple :\n"
+        + "[26/11/2026, 14:32] Client : le logo est trop petit\n[26/11/2026, 14:35] Client : et le prix doit être en gras" });
+    var zone = el("div");
+    var lus = [];
+    var gardes = {};
+
+    function analyser() {
+      lus = retoursDe(brut.value, p, l, O.jour());
+      gardes = {};
+      lus.forEach(function (_, i) { gardes[i] = true; });
+      dessiner();
+    }
+
+    function dessiner() {
+      O.vider(zone);
+      if (!lus.length) {
+        zone.appendChild(el("p.rien", {}, "Rien à relire pour l'instant. Collez le message : l'outil le découpe, vous relisez avant d'enregistrer."));
+        return;
+      }
+      var n = lus.filter(function (_, i) { return gardes[i]; }).length;
+      zone.appendChild(el("div.if-l", {}, lus.map(function (f, i) {
+        return el("div.if-m" + (gardes[i] ? ".idee" : ""), {},
+          el("div.ifm-h", {},
+            el("span.ifm-q", {}, f.auteur ? FEEDBACK.nomAuteur(f.auteur) : f.auteurLibre || "auteur non nommé"),
+            el("span.ifm-d", {}, O.joli(f.quand))),
+          el("div.ifm-t", {}, f.texte),
+          el("button.ifm-b" + (gardes[i] ? ".actif" : ""), { type: "button", "aria-pressed": gardes[i] ? "true" : "false",
+            onclick: function () { gardes[i] = !gardes[i]; dessiner(); } },
+            gardes[i] ? "✓  gardé comme retour" : "ne pas le garder"));
+      })));
+      zone.appendChild(el("div.ifm-n", {}, n ? O.pluriel(n, "retour sera enregistré", "retours seront enregistrés")
+        : "Aucun message gardé : rien ne sera enregistré."));
+    }
+    brut.addEventListener("input", function () { if (brut.value.trim().length > 10) analyser(); });
+    dessiner();
+
+    var titre = window.KV && KV.titre ? KV.titre(l) : l.nom;
+    PANNEAU.ouvrir("Coller un message du client", titre, el("div.if", {},
+      el("p.fb-note", {}, "Chaque message gardé devient un retour daté sur « " + titre + " », rattaché à son auteur. "
+        + "Relisez ce que l'outil a découpé avant d'enregistrer."),
+      el("div.form", {}, el("div.champ", {}, el("label", { for: "colle-message" }, "Le message, tel quel"), brut)),
+      zone,
+      el("div.form-actions", {},
+        el("button.b.or", { type: "button", onclick: function () {
+          var choisis = lus.filter(function (_, i) { return gardes[i]; });
+          if (!choisis.length) { AVIS.refus("Collez le message du client, puis gardez au moins un retour."); brut.focus(); return; }
+          var quand = new Date().toISOString();
+          choisis.forEach(function (f) {
+            DEPOT.ajoute("feedbacks", Object.assign({ id: O.id("FB") }, f, { enregistre_le: quand, par: MAISON.titulaire }));
+          });
+          DEPOT.tracer("retours collés", "feedback", p.id, titre + " — " + O.pluriel(choisis.length, "retour"));
+          DEPOT.enregistrer(); PANNEAU.fermer(); if (apres) apres();
+          AVIS.fait(O.pluriel(choisis.length, "retour enregistré", "retours enregistrés") + " sur « " + titre + " ».");
+        } }, "Enregistrer les retours"),
+        el("button.b", { type: "button", onclick: analyser }, "Relire le message"),
+        el("button.b.nu", { type: "button", onclick: PANNEAU.fermer }, "Annuler"))));
+  }
+
   /* ————————————————————— Extraire d'un fil déjà là ————————————————————— */
 
   function extraire(p, f, rafraichir) {
@@ -279,5 +383,6 @@ window.IMPORT_FIL = (function () {
   }
 
   return { FORMES: FORMES, decouper: decouper, reconnaitre: reconnaitre,
-    ressembleAUneIdee: ressembleAUneIdee, ouvrir: ouvrir, extraire: extraire };
+    ressembleAUneIdee: ressembleAUneIdee, ouvrir: ouvrir, extraire: extraire,
+    dateIso: dateIso, retoursDe: retoursDe, retours: retours };
 })();

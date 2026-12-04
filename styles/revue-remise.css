@@ -64,7 +64,7 @@
 .rvp-meta, .rvp-critere, .rvp-motif { margin: 0; }
 .rvp-meta { color: var(--clair-doux); font-weight: 600; }
 .rvp-critere { font-size: 16px; line-height: 1.34; }
-.rvp-action { min-height: 44px; max-width: 100%; white-space: normal; text-align: center; }
+.rvp-action, .rvp-comparer { min-height: 44px; max-width: 100%; white-space: normal; text-align: center; }
 .rvp-decision, .rvp-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rvp-autre summary { padding-block: 12px; cursor: pointer; }
 .rvp-decision > .rvp-autre { flex-basis: 100%; }
@@ -79,9 +79,118 @@
 .rvp-liens .b, .rvp-docs a { min-height: 44px; white-space: normal; }
 .rvp-docs { margin: 0; padding-inline-start: 20px; }
 .rvp-docs li { line-height: 1.45; }
-.rvp-docs a { display: inline-flex; align-items: center; }
+.rvp-docs a { display: inline-flex; align-items: center; color: var(--studio-bleu); }
 .rvp-archive h2 { margin: 0 0 12px; font-size: clamp(20px, 2.5vw, 25px); }
-.rvp-archive > .rvp-docs, .rvp-archive > .rvp-meta { margin-top: 12px; }
+.rvp-archive > details, .rvp-archive > .rvp-meta { margin-top: 12px; }
+/* Ce qui a été demandé sur la version d'avant, et de quoi la comparer :
+ * au-dessus des boutons de décision. */
+.rvp-avant { display: grid; gap: 8px; justify-items: start; width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--trait); }
+.rvp-demande, .rvp-meme { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Envoyer au client (lien-revue.js). */
+.lr-bloc { display: grid; gap: 10px; padding-bottom: 12px; }
+.lr-bloc p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.lr-q, .lr-hors { color: var(--clair-terne); }
+.lr-g { display: flex; flex-wrap: wrap; gap: 6px; }
+.lr-g .b { min-height: 44px; white-space: normal; }
+.lr-hist summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
+/* La réponse du client par le lien, dans « Ce que le client en a dit ». */
+.as-liens { display: grid; gap: 0; margin-bottom: 8px; }
+.asb-st { font-weight: 600; margin: 4px 0; }
+.as-lien { display: grid; gap: 6px; justify-items: start; padding: 10px 0; border-top: 1px solid var(--trait); }
+.as-lien p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.as-lien-t { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.as-lien-m { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--clair-terne); font-size: 13px; }
+.as-lien .b { min-height: 44px; }
+
+/* Un fichier déposé sur une version jugée : la question, une fois. */
+.vsd { display: grid; gap: 10px; }
+.vsd p { margin: 0; line-height: 1.5; }
+/* « Même visuel que la V1 » se lit comme un avertissement, juste au-dessus
+ * de « Valider la V2 », comme ce qui avait été demandé dans la question. */
+.vsd-demande, .rvp-meme { padding: 8px 12px; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
+.vsd .form-actions { flex-wrap: wrap; }
+.vsd .b { min-height: 44px; white-space: normal; text-align: start; }
+.vsd-apercu { display: grid; gap: 4px; justify-items: start; margin: 0; font-size: 13px; color: var(--clair-terne); overflow-wrap: anywhere; }
+.vsd-media { display: block; max-width: min(100%, 240px); max-height: 160px; object-fit: contain; background: var(--surface-3); border-radius: 6px; }
+.vsd-suite { font-size: 13px; color: var(--clair-terne); }
+
+/* Comparer deux versions : côte à côte, superposées, ou sous un rideau. La
+ * scène prend les proportions de l'image ; on la tire au doigt (un glissement
+ * vertical reste au défilement) ou on règle le curseur au clavier. Le
+ * panneau prend la largeur de la fenêtre sans sa barre de défilement (100 %,
+ * pas 100vw) : son bord gauche reste à l'écran. */
+.panneau.cmp-panneau { width: 100%; max-width: 100%; }
+/* Les avis des gestes d'avant passent sous la comparaison, sous la
+ * question « Nouveau fichier » et sous le panneau d'un lot : sur un
+ * téléphone, ils cachaient la V1, le réglage d'opacité, les boutons de la
+ * question, ou une ligne du lot à vérifier avant de le poser. Un avis grave (un
+ * enregistrement perdu) ou un refus, lui, reste au-dessus, et seul : les
+ * avis d'avant ne remontent pas avec lui, ils restent cachés comme ils
+ * l'étaient (sur un téléphone, ils couvraient l'image et la poignée du
+ * rideau). Les autres panneaux gardent les avis au-dessus d'eux : un refus y
+ * répond souvent à ce qu'on vient d'y saisir. */
+body:has(.cmp-panneau, .vsd, .arb) .avis-pile:not(:has(.avis.grave, .avis.refus)) { z-index: 50; }
+body:has(.cmp-panneau, .vsd, .arb) .avis-pile:has(.avis.grave, .avis.refus) > .avis:not(.refus) { display: none; }
+/* Sur un téléphone, les avis graves se tiennent en haut de l'écran : la
+ * comparaison et la question descendent sous eux (avis.js mesure leur
+ * hauteur), pour que leur titre et leur croix restent lisibles et se
+ * touchent. D'un coup, comme la pile. */
+@media (max-width: 800px) {
+  .panneau.cmp-panneau, .panneau:has(.vsd), .panneau:has(.arb) { top: var(--avis-graves, 0px); transition-property: none; }
+}
+/* La pile change de plan d'un coup. Sous « Réduire les animations », la
+ * règle commune donne 1 ms de transition à toute propriété, plan compris :
+ * l'avis grave arrivé sur une comparaison restait dessous à la première
+ * image affichée, et les avis d'avant restaient dessus. */
+.avis-pile { transition-property: none; }
+.cmp-zone, .cmp, .cmp-bloc { display: grid; gap: 12px; min-width: 0; }
+.cmp-demande { margin: 0; padding: 8px 12px; line-height: 1.45; border-inline-start: 2px solid var(--arbitrage); overflow-wrap: anywhere; }
+.cmp-versions, .cmp-modes { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; }
+.cmp-modes { gap: 6px; }
+.cmp-version { display: grid; gap: 4px; }
+.cmp-version label, .cmp-reglage label { font-size: 13px; color: var(--clair-terne); }
+.cmp-version select { min-height: 44px; min-width: 6.5rem; }
+.cmp-mode[aria-pressed="true"] { background: var(--studio-bleu-pale); border-color: var(--studio-bleu); color: var(--studio-bleu); }
+/* Les légendes au-dessus des images, sur une même ligne de grille : elles
+ * s'alignent même quand l'une revient à la ligne. Sous 768 px, les deux
+ * versions s'empilent, chacune sur toute la largeur. */
+.cmp-cote { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; gap: 6px 8px; }
+.cmp-volet { display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: 6px; min-width: 0; margin: 0; align-content: start; }
+.cmp-loupe { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+.cmp-loupe .cmp-volet { grid-row: auto; grid-template-rows: none; }
+.cmp-revoir { justify-self: start; min-height: 44px; }
+.cmp-volet .cmp-media { display: block; width: 100%; height: auto; max-height: 72vh; max-height: 72svh; object-fit: contain;
+  background: var(--surface-3); border-radius: 6px; }
+.cmp-volet [role="button"] { cursor: zoom-in; }
+.cmp-agrandi [data-volet] { cursor: zoom-out; }
+.cmp-agrandi .cmp-media { max-height: none; }
+@media (max-width: 767px) {
+  .cmp-cote { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .cmp-volet { grid-row: auto; grid-template-rows: none; }
+}
+.cmp-legende, .cmp-repere { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 13px; color: var(--clair-terne); }
+.cmp-legende b, .cmp-repere b { color: var(--clair); }
+.cmp-bloc { --cmp-ratio: 1.3333; }
+.cmp-reperes { display: flex; justify-content: space-between; gap: 8px 16px; margin-inline: auto;
+  width: min(100%, calc(64vh * var(--cmp-ratio))); width: min(100%, calc(64svh * var(--cmp-ratio))); }
+.cmp-reperes .cmp-repere:last-child { justify-content: flex-end; text-align: end; }
+.cmp-vide { margin: 0; padding: 16px; font-size: 13px; line-height: 1.45; color: var(--clair-terne); background: var(--surface-3); border-radius: 6px; }
+.cmp-pile { position: relative; overflow: hidden; margin-inline: auto;
+  width: min(100%, calc(64vh * var(--cmp-ratio))); width: min(100%, calc(64svh * var(--cmp-ratio)));
+  aspect-ratio: var(--cmp-ratio); background: var(--surface-3); border-radius: 6px;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: ew-resize; }
+.cmp-calque { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.cmp-voile { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--cmp-rideau, 50%)); }
+.cmp-trait { position: absolute; top: 0; bottom: 0; left: var(--cmp-rideau, 50%); width: 2px; margin-left: -1px;
+  background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); pointer-events: none; }
+.cmp-poignee { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+.cmp-poignee::before { content: "\2194"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--clair); font-size: 18px; }
+.cmp-reglage { display: grid; gap: 2px; }
+.cmp-curseur { width: 100%; min-height: 44px; margin: 0; accent-color: var(--studio-bleu); }
+.cmp-aide { margin: 0; font-size: 13px; line-height: 1.45; color: var(--clair-terne); }
+
 .revue-choix .rc-verdicts { display: grid; grid-template-columns: minmax(0, 1fr); }
 .revue-choix .rc-v { min-height: 52px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 3px 9px; text-align: start; }
 .revue-choix .rc-v .v-cout { grid-column: 2; overflow-wrap: anywhere; }

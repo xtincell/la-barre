@@ -7,6 +7,13 @@
  *    partent, rangées dans un dossier proxy. Les vidéos et les EXE restent au
  *    disque : le site en ligne dit qu'ils existent, il ne les sert pas.
  *
+ * La seconde vaut pour les exports du disque, relevés par le corpus. Elle
+ * ne vaut plus pour ce qu'on dépose dans La Barre (décision D5 du plan
+ * d'adoption, 26/11/2026) : une photo déposée y monte en vignette et en rendu
+ * haute définition de 2 400 px, et un film, un GIF ou un PDF tel quel, jusqu'à
+ * 200 Mo (LA_BARRE_PLAFOND_MO), sous assets/review/originaux/ (image.js). Ils
+ * se regardent en ligne comme en local.
+ *
  * L'aiguillage se fait à un seul endroit : O.el passe tout `src` et tout
  * `poster` par DISQUE.src. En local il rend le chemin tel quel ; en ligne il
  * rend la copie du proxy que le dépôt annonce (`proxys`). */

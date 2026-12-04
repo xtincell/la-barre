@@ -108,11 +108,43 @@ window.O = (function () {
 
   var MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
-  function joli(d) {
+  /* « 1er déc. », « 24 oct. ». `annee` : l'année s'ajoute quand elle n'est
+   * pas celle d'aujourd'hui (« 24 oct. 2025 ») — pour l'historique d'une
+   * pièce, qui peut remonter loin ; « toujours », même quand elle l'est.
+   * Le jour, le mois et l'année ne se séparent pas en fin de ligne. */
+  function joli(d, annee) {
     if (!d) return "—";
     var x = d instanceof Date ? d : new Date(d);
     if (isNaN(x)) return String(d);
-    return x.getDate() + " " + MOIS[x.getMonth()];
+    var j = x.getDate();
+    return (j === 1 ? "1er" : j) + "\u00a0" + MOIS[x.getMonth()]
+      + (annee === "toujours" || (annee && x.getFullYear() !== auj().getFullYear()) ? "\u00a0" + x.getFullYear() : "");
+  }
+
+  /* La typographie française d'un texte, saisi ou écrit par l'outil : une
+   * espace insécable avant « : ; ? ! » et à l'intérieur des guillemets, pour
+   * qu'aucune ligne ne commence par « : » ni par « ? ». Là où il n'y a pas
+   * d'espace (« 12:30 », une adresse), rien ne change. */
+  function typo(t) {
+    if (t === null || t === undefined) return t;
+    return String(t).replace(/[ \t]+([:;?!»])/g, "\u00a0$1").replace(/«[ \t]+/g, "«\u00a0");
+  }
+
+  /* La typographie d'un texte montré (typo), avec ses noms de fichiers cités
+   * tenus d'un bloc : « kv-gh-variante-B.jpg » passe entier à la ligne
+   * suivante au lieu de se couper sur un trait d'union, et ne se coupe que
+   * s'il est plus long qu'elle (.nom-cite). La virgule ou le point qui le
+   * suit tient avec lui : « a.jpg », « b.jpg » ne laissait pas sa virgule
+   * seule en tête de ligne. Le texte copié garde ses traits d'union. Rend le
+   * texte, ou une liste de textes et de nœuds pour el. */
+  var NOM_CITE = /(«\u00a0[^\s«»]+\.[A-Za-z0-9]{2,5}\u00a0»[,.]?)/;
+  function typoNoms(t) {
+    var s = typo(t);
+    if (typeof s !== "string") return s;
+    var parts = s.split(NOM_CITE);
+    if (parts.length === 1) return s;
+    return parts.map(function (x, i) { return i % 2 ? el("span.nom-cite", {}, x) : x; })
+      .filter(function (x) { return x !== ""; });
   }
 
   function jolieHeure(d) {
@@ -294,7 +326,7 @@ window.O = (function () {
 
   return {
     el: el, vider: vider, sortir: sortir, arrive: arrive,
-    resoudrePartout: resoudrePartout, jour: jour, joli: joli, jolieHeure: jolieHeure,
+    resoudrePartout: resoudrePartout, jour: jour, joli: joli, typo: typo, typoNoms: typoNoms, jolieHeure: jolieHeure,
     depuis: depuis, ancien: ancien, semaine: semaine, auj: auj, jourCourt: jourCourt,
     id: id, aleatoire: aleatoire, codePoste: codePoste, identifiantUnique: identifiantUnique, TIRAGES: TIRAGES,
     referenceSuivante: referenceSuivante, PREFIXE_REFERENCE: PREFIXE_REFERENCE,

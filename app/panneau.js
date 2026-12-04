@@ -5,6 +5,11 @@ window.PANNEAU = (function () {
   var ouvert = null;
   var retourFocus = null;
   var retourFocusSur = null;
+  /* Ceux qui veulent savoir qu'un panneau se ferme, quel que soit le geste :
+   * un par panneau, prévenu une fois (quandFerme). */
+  var siFerme = null, siFermeSur = null;
+
+  function prevenir(f) { if (f) f(); }
 
   function fermer() {
     if (!ouvert) return;
@@ -13,6 +18,7 @@ window.PANNEAU = (function () {
     ouvert = null;
     document.removeEventListener("keydown", surTouche);
     if (retourFocus && retourFocus.isConnected) retourFocus.focus();
+    var f = siFerme; siFerme = null; prevenir(f);
   }
 
   function surTouche(e) {
@@ -92,6 +98,16 @@ window.PANNEAU = (function () {
     dessus = null;
     if (retourFocusSur && retourFocusSur.isConnected) retourFocusSur.focus();
     if (!ouvert) document.removeEventListener("keydown", surTouche);
+    var f = siFermeSur; siFermeSur = null; prevenir(f);
+  }
+
+  /* Être prévenu quand le panneau qu'on vient d'ouvrir se ferme : par un
+   * bouton du contenu, la croix, Échap, le voile, ou un autre panneau qui
+   * prend sa place. Une question qu'on referme sans répondre vaut
+   * « Annuler », et ce qu'elle retenait se libère. */
+  function quandFerme(f) {
+    if (dessus) siFermeSur = f;
+    else if (ouvert) siFerme = f;
   }
 
   /* Demander une valeur sans window.prompt : le navigateur le bloque dans les
@@ -129,5 +145,5 @@ window.PANNEAU = (function () {
   }
 
   return { ouvrir: ouvrir, fermer: fermer, ligne: ligne, sousbloc: sousbloc, puces: puces,
-    sur: sur, fermerSur: fermerSur, demander: demander };
+    sur: sur, fermerSur: fermerSur, demander: demander, quandFerme: quandFerme };
 })();

@@ -151,11 +151,7 @@ window.VUE_LIVRABLE = (function () {
         PANNEAU.fermer(); GESTE.ouvrir("file"); } });
     } else {
       gestes.push({ nom: "Soumettre une version", fort: true, quand: function () {
-        var n = (l.versions || []).length + 1;
-        if (!l.versions) l.versions = [];
-        l.versions.push({ n: n, soumis_le: new Date().toISOString(), verdict: null });
-        l.version = n;
-        DEPOT.tracer("soumission", "livrables", p.id, l.nom + " V" + n);
+        VERSIONS.soumettre(p, l);
         DEPOT.enregistrer(); PANNEAU.fermer(); ouvrir(p, l);
       } });
     }
@@ -424,7 +420,14 @@ window.VUE_LIVRABLE = (function () {
       var contexte = etatPourVerdict(l, version.objet);
       var geste = function (cle) { return function () { juger(p, l, verdictDe(cle), apres, contexte); }; };
       var autres = MAISON.verdicts.filter(function (v) { return v.cle === "reserve" || v.cle === "hors"; });
+      /* Un fichier en route vers la pièce (un film peut mettre des minutes) :
+       * la décision prise avant son arrivée vaut pour le visuel regardé, et
+       * le fichier la suit à l'arrivée (IMAGE.accueillir). */
+      var route = window.IMAGE && IMAGE.enRoute ? IMAGE.enRoute(l) : null;
       bloc = el("div.rvp-decision", { "data-livrable": l.id },
+        route ? el("p.rvp-meta.rvp-route", { role: "status" }, (O.typoNoms || O.typo)("« " + route.nom + " » est "
+          + (route.envoi ? "en route vers" : "en préparation pour") + " cette pièce : si vous décidez avant son arrivée, la\u00a0V"
+          + version.numero + " garde le visuel que vous regardez.")) : null,
         el("div.rvp-gestes", {},
           el("button.b.or.rvp-action", { type: "button", "data-geste": "valider", onclick: geste("approuve") },
             "Valider la V" + version.numero),
@@ -952,11 +955,7 @@ window.VUE_LIVRABLE = (function () {
   function actions(p, l, apres) {
     return el("div.form-actions", { style: { "margin-top": "1.2rem", "border-top": "1px solid var(--trait)", "padding-top": ".8rem" } },
       el("button.b.or", { type: "button", onclick: function () {
-        var n = (l.versions || []).length + 1;
-        if (!l.versions) l.versions = [];
-        l.versions.push({ n: n, soumis_le: new Date().toISOString(), verdict: null });
-        l.version = n;
-        DEPOT.tracer("soumission", "livrables", p.id, l.nom + " V" + n);
+        VERSIONS.soumettre(p, l);
         DEPOT.enregistrer();
         if (apres) apres();
       } }, "Soumettre une version"),
