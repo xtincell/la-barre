@@ -905,7 +905,14 @@ window.IMAGE = (function () {
           if (v[k]) l[k] = v[k]; else if (k !== "vignette") delete l[k];
         });
       }
-      var fich = PRODUCTION.poser(l, etage, f.name, chemin, "");
+      /* Un fichier déjà noté par son nom sur cet étage, faute d'avoir pu
+       * partir, ne se note pas une seconde fois : un nouvel essai refusé
+       * (arrivé en partie, trop lourd) met à jour sa ligne. */
+      var fich = d.nonDepose ? (l.fichiers || []).filter(function (x) {
+        return !!x && x.nom === f.name && x.type === etage && !x.emplacement && (x.version || 1) === (l.version || 1);
+      })[0] || null : null;
+      if (fich) fich.quand = new Date().toISOString();
+      else fich = PRODUCTION.poser(l, etage, f.name, chemin, "");
       patienter(null);
       if (!muet) {
         DEPOT.enregistrer();

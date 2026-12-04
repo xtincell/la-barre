@@ -616,6 +616,13 @@ test('un fichier arrivé en partie (400 TAILLE_DIFFERENTE) est noté sans le fic
     + 'La Barre en ligne, qui n\'en a reçu que 16 Mo sur 40 Mo. Déposez une version plus légère pour la revue ; le master reste sur le Drive.');
   assert.equal(nav.tons.pop(), 'neutre');
   assert.deepEqual(film.s.refus, [], 'rien ne propose de réessayer');
+  /* Un nouvel essai, coupé de même : la ligne déjà notée se met à jour, sans doublon. */
+  const avant = film.l.fichiers[0].quand;
+  film.s.ctx.Date = class extends Date { static now() { return Date.parse('2026-11-10T10:00:00.000Z'); }
+    constructor(...a) { super(...(a.length ? a : [Date.parse('2026-11-10T10:00:00.000Z')])); } };
+  await new Promise(r => film.IMAGE.accueillir(film.l, { name: 'spot-40.mov', type: 'video/quicktime', size: 40 * Mo }, r));
+  assert.deepEqual(copie(film.l.fichiers.map(f => [f.nom, f.emplacement])), [['spot-40.mov', '']], 'le même nom n’est noté qu’une fois');
+  assert.notEqual(film.l.fichiers[0].quand, avant, 'sa ligne dit le dernier essai');
   /* Un GIF revient en image fixe, qui passe. */
   const gif = await installation();
   const nav2 = navigateur(gif.s, { reponse: coupe(/originaux\//, 40 * Mo) });
