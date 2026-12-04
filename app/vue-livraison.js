@@ -221,8 +221,10 @@ window.VUE_LIVRAISON = (function () {
 
   /* Rien ne se pose sans être montré d'abord.
    *
-   * Un appariement automatique qui se trompe range un artwork sous le mauvais
-   * SKU, et cette erreur-là s'imprime. On affiche donc ce qui va se passer,
+   * Un appariement automatique qui se trompe range un fichier sur la mauvaise
+   * pièce, et cette erreur-là part à l'impression. La bannière le dit avec les
+   * mots d'une campagne (une pièce, un fichier), et chaque ligne dit d'un
+   * fichier qu'il est « reconnu », pas son « appariement sûr ». On affiche donc ce qui va se passer,
    * ligne par ligne, on laisse trancher ce qui hésite, et on ne pose que ce
    * qui est décidé. Ce qui ne correspond à rien reste dehors, visible.
    *
@@ -310,7 +312,7 @@ window.VUE_LIVRAISON = (function () {
       return el("div.arb-l." + (reste ? "reste" : x.etat), {},
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
-          el("span.arb-e", {}, (O.typoNoms || O.typo)(x.etat === "sur" ? "appariement sûr" + issueSure(x, i)
+          el("span.arb-e", {}, (O.typoNoms || O.typo)(x.etat === "sur" ? "reconnu" + issueSure(x, i)
             : autre ? "même pièce que " + cite(autre.f.name) + issueDouble(x.l)
             : x.etat === "hesite" ? "deux cases se valent — tranchez"
             : reste ? "ne ressemble à aucune autre pièce : reste sur " + cite(nomIci)
@@ -327,8 +329,8 @@ window.VUE_LIVRAISON = (function () {
         + (aucun ? (ici ? ", " + aucun + (aucun > 1 ? " ne ressemblent" : " ne ressemble") + " à aucune autre pièce et "
             + (aucun > 1 ? "restent" : "reste") + " sur " + cite(nomIci)
             : ", " + aucun + (aucun > 1 ? " ne correspondent à rien et resteront dehors" : " ne correspond à rien et restera dehors")) : "")
-        + ".  Rien n'est posé tant que vous n'avez pas validé : un artwork rangé sous le "
-        + "mauvais SKU s'imprime.")),
+        + ".  Rien n'est posé tant que vous n'avez pas validé : un fichier rangé sur la "
+        + "mauvaise pièce peut partir à l'impression.")),
 
       el("div.arb", {}, lignes),
 

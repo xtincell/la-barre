@@ -892,14 +892,14 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   const lignes = tous(panneau, n => /^arb-l /.test(n.className));
   assert.deepEqual(lignes.map(n => n.className), ['arb-l sur', 'arb-l hesite', 'arb-l reste'], 'ce qui reste sur la pièce n’est pas une erreur');
   assert.deepEqual(lignes.map(n => tous(n, e => e.className === 'arb-e')[0].textContent), [
-    'appariement sûr',
+    'reconnu',
     'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: le dernier de la liste en devient le visuel, l\'autre reste dans ses fichiers',
     'ne ressemble à aucune autre pièce\u00a0: reste sur «\u00a0Key visual master · Orvelle\u00a0»'], 'les deux-points tiennent à ce qui les précède');
   assert.deepEqual(tous(lignes[1], e => e.className === 'nom-cite').map(n => n.textContent), ['«\u00a0kv-gh-variante-A.jpg\u00a0»'],
     'le nom du fichier cité se tient d’un bloc, sans se couper sur un trait d’union ; celui d’une pièce, non');
   assert.deepEqual(bannieres.at(-1), { ton: '', texte: '1 fichier trouve sa case, 1 va sur une pièce qu\'un autre fichier du lot vise aussi, '
     + '1 ne ressemble à aucune autre pièce et reste sur «\u00a0Key visual master · Orvelle\u00a0».  Rien n\'est posé tant que vous n\'avez pas validé\u00a0: '
-    + 'un artwork rangé sous le mauvais SKU s\'imprime.' });
+    + 'un fichier rangé sur la mauvaise pièce peut partir à l\'impression.' });
   const options = tous(lignes[2], n => n.tagName === 'OPTION').map(n => n.textContent);
   assert.ok(options.includes('Key visual master · Orvelle'), 'la liste nomme la pièce comme la carte et la bannière');
   cliquer(bouton(panneau, 'Poser ce qui est apparié'));
@@ -935,7 +935,7 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   attente.s.ctx.VUE_LIVRAISON.arbitrer(attente.p, attente.p.livrables, [{ name: 'KV-GH-Orvelle-V2.jpg', size: 10 }], () => {}, null, attente.l);
   const sure = tous(attente.s.dernier(), n => /^arb-l /.test(n.className))[0];
   assert.equal(tous(sure, e => e.className === 'arb-e')[0].textContent,
-    'appariement sûr\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
+    'reconnu\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
   /* Deux visuels du lot vont sur cette même pièce : le premier ne s'annonce
    * pas remplaçant, puisque le dernier de la liste le remplacera ; et dans
    * l'autre ordre, c'est le reconnu, dernier, qui s'annonce. */
@@ -947,9 +947,9 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
     attente.s.ctx.VUE_LIVRAISON.arbitrer(attente.p, attente.p.livrables, ordre, () => {}, null, attente.l);
     return tous(attente.s.dernier(), n => /^arb-l /.test(n.className)).map(n => tous(n, e => e.className === 'arb-e')[0].textContent);
   };
-  assert.deepEqual(issues([A, B]), ['appariement sûr', 'même pièce que «\u00a0KV-GH-Orvelle-V2-A.jpg\u00a0»\u00a0: le dernier de la liste remplacera '
+  assert.deepEqual(issues([A, B]), ['reconnu', 'même pièce que «\u00a0KV-GH-Orvelle-V2-A.jpg\u00a0»\u00a0: le dernier de la liste remplacera '
     + 'le visuel de sa\u00a0V1, en attente de décision\u00a0; l\'autre reste dans ses fichiers']);
-  assert.equal(issues([B, A])[1], 'appariement sûr\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
+  assert.equal(issues([B, A])[1], 'reconnu\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
   /* Un KV et sa maquette en PDF sur la même pièce, c'est le cas normal : le PDF
    * ne peut pas devenir le visuel, et garde sa vraie hésitation. */
   const maquette = await installation([livrable('G', { nom: 'Key visual — Ghana' }), livrable('S', { nom: 'Post social 1:1 — Ghana' })]);
@@ -964,7 +964,7 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   maquette.s.ctx.VUE_LIVRAISON.arbitrer(maquette.p, maquette.p.livrables, [kv, pdf], () => {}, null, G);
   const lignesPdf = tous(maquette.s.dernier(), n => /^arb-l /.test(n.className));
   assert.deepEqual(lignesPdf.map(n => [n.className, tous(n, e => e.className === 'arb-e')[0].textContent]),
-    [['arb-l sur', 'appariement sûr'], ['arb-l hesite', 'deux cases se valent — tranchez']]);
+    [['arb-l sur', 'reconnu'], ['arb-l hesite', 'deux cases se valent — tranchez']]);
   assert.match(bannieres3.at(-1), /^1 fichier trouve sa case, 1 hésite entre deux — le nom ne suffit pas à trancher\./);
   /* Depuis la planche, sans pièce d'origine : ce qui ne correspond à rien reste dehors, en rouge, et les accords suivent. */
   const planche = await installation([livrable('M', { nom: 'Affiche GH' }), livrable('N', { nom: 'Affiche CI' })]);
