@@ -650,6 +650,8 @@ test('une décision prise pendant l’envoi : le fichier la suit à l’arrivée
   const avec = async (verdict, reponse) => {
     const x = await installation([livrable('L', { nom: 'Key visual — Ghana · Orvelle', version: 1,
       versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z' }], vignette: 'assets/review/livrables/L-v1.jpg' })]);
+    /* Le nom tel que KV.titre le donne : le tiret et le point médian tenus au mot qui les suit. */
+    x.s.ctx.KV = { ...x.s.ctx.KV, titre: l => l.nom.replace(/ — /g, ' —\u00a0').replace(/ · /g, ' ·\u00a0') };
     let lacher = null;
     const nav = navigateur(x.s, { reponse: chemin => /originaux\//.test(chemin)
       ? new Promise(r => { lacher = () => r({ ok: true, json: () => Promise.resolve({ ok: true }) }); }) : null });
@@ -692,6 +694,9 @@ test('une décision prise pendant l’envoi : le fichier la suit à l’arrivée
   /* Rien n'a changé pendant l'envoi : la réponse donnée vaut. */
   const tel = await avec(null, 'Remplacer le visuel de la\u00a0V1');
   assert.match(tel.l.review, film);
+  const brut = tel.nav.faits.at(-1);
+  assert.ok(brut.includes(' de Key visual\u00a0— Ghana\u00a0· Orvelle,'),
+    'le nom de la pièce passe à la ligne après le tiret et le point médian, jamais avant : ' + JSON.stringify(brut));
   assert.match(plat(tel.nav.faits.pop()), /^« spot-kv-gh\.mp4 » remplace le visuel de la V1 de Key visual — Ghana · Orvelle, toujours en attente de décision\.$/);
 });
 

@@ -598,6 +598,16 @@ window.IMAGE = (function () {
    * et refusé par l'autre, sur le même écran. */
   var PHOTOS = { jpg: 1, jpeg: 1, png: 1, webp: 1 };
 
+  /* Le nom d'une pièce dans un avis : « Key visual — Ghana · Orvelle ». Une
+   * espace insécable avant le tiret et le point médian, une espace simple
+   * après : aucune ligne ne commence par eux, et le nom passe à la ligne
+   * après eux. KV.titre les tient au mot qui les suit ; ajoutées l'une à
+   * l'autre, les deux règles ne laissaient couper le nom qu'à son premier
+   * mot (« Key » / « visual — Ghana · Orvelle »). */
+  function nomDe(l) {
+    return String((window.KV && KV.titre ? KV.titre(l) : l && l.nom) || "").replace(/\s([—·])\s/g, "\u00a0$1 ");
+  }
+
   /* « de Key visual », « d’Affiche 4×3 » : le nom d'une pièce, après « de ». */
   function dePiece(titre) {
     return /^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(String(titre || "")) ? "d’" + titre : "de " + titre;
@@ -799,9 +809,7 @@ window.IMAGE = (function () {
       : "";
     var projet = window.VERSIONS ? VERSIONS.projetDe(l) : null;
     var geste = "poser";
-    /* « Key visual — Ghana · Orvelle » : aucune ligne de l'avis ne commence
-     * par le tiret ni par le point médian. */
-    var nomPiece = String((window.KV && KV.titre ? KV.titre(l) : l.nom) || "").replace(/ ([—·])/g, "\u00a0$1");
+    var nomPiece = nomDe(l);
     var titre = dePiece(nomPiece);
     var autre = occupant(l);
     if (autre) {
@@ -1383,7 +1391,7 @@ window.IMAGE = (function () {
   function poserLot(couples, apres) {
     var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = [];
     var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [];
-    function titreDe(l) { return dePiece(window.KV && KV.titre ? KV.titre(l) : l.nom); }
+    function titreDe(l) { return dePiece(nomDe(l)); }
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
     /* En démonstration, rien n'est enregistré : le bilan le dit d'abord, sur
