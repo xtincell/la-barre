@@ -1332,7 +1332,11 @@ blockquote, .message, .verbatim {
 
 /* ————————————————————— L'arbitrage d'un lot ————————————————————— */
 
-.arb { display: grid; max-height: 46vh; overflow-y: auto; margin: .6rem 0; }
+/* Sur un écran large, la liste défile dans sa zone, entre la bannière et les
+ * boutons. Sous 768 px, c'est le panneau entier qui défile : une zone de
+ * 46 vh y coupait la dernière ligne d'un lot de quatre au bord. */
+.arb { display: grid; margin: .6rem 0; }
+@media (min-width: 768px) { .arb { max-height: 46vh; overflow-y: auto; } }
 /* Le fichier, puis sa pièce, l'un sous l'autre à toutes les largeurs : la
  * liste porte le nom entier de la pièce, sa marque et son score, et sur deux
  * colonnes elle coupait justement la fin, celle qui distingue un SKU. */
