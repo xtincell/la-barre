@@ -277,7 +277,7 @@ test('un gros envoi montre sa progression, puis la retire', async () => {
   assert.deepEqual([requetes[0].methode, requetes[0].entetes['Content-Type'], requetes[0].entetes['X-La-Barre-Taille']],
     ['PUT', 'video/quicktime', String(3 * Mo)]);
   assert.equal(avis[0].texte, 'Envoi de «\u00a0spot.mov\u00a0» (3 Mo)…');
-  assert.equal(requetes[0].progres, 'Envoi de «\u00a0spot.mov\u00a0» (3 Mo) : 50 %');
+  assert.equal(requetes[0].progres, 'Envoi de «\u00a0spot.mov\u00a0» (3 Mo)\u00a0: 50\u00a0%');
   assert.equal(ligne.barre.value, 50);
   assert.deepEqual(retires, [avis[0]], 'l’avis se retire une fois l’envoi reçu');
   assert.equal(l.review, requetes[0].chemin);
@@ -424,15 +424,15 @@ test('l’avis d’un gros envoi reste jusqu’à la réception, si longue soit-
   /* Le texte annoncé (role="status") ne change que par quarts ; la barre suit chaque événement. */
   const barre = () => suivi.querySelector('.avis-p');
   xhr.upload.onprogress({ lengthComputable: true, loaded: Mo, total: 3 * Mo });
-  assert.match(suivi.textContent, /Envoi de «\u00a0spot\.mov\u00a0» \(3 Mo\) : 25 %/);
+  assert.match(suivi.textContent, /Envoi de «\u00a0spot\.mov\u00a0» \(3 Mo\)\u00a0: 25\u00a0%/);
   xhr.upload.onprogress({ lengthComputable: true, loaded: 1.4 * Mo, total: 3 * Mo });
   assert.equal(barre().value, 46);
-  assert.match(suivi.textContent, /\(3 Mo\) : 25 %/, 'entre deux quarts, le texte annoncé ne change pas');
+  assert.match(suivi.textContent, /\(3 Mo\)\u00a0: 25\u00a0%/, 'entre deux quarts, le texte annoncé ne change pas');
   /* Quatre autres avis passent, et le temps passe : plus de 5,2 s. */
   AVIS.fait('Un'); AVIS.fait('Deux'); AVIS.refus('Trois'); AVIS.poser('Quatre');
   avancer(6000);
   assert.deepEqual(suivis(), [suivi], 'l’avis de suivi est toujours là');
-  assert.match(suivi.textContent, /Envoi de «\u00a0spot\.mov\u00a0» \(3 Mo\) : 25 %/);
+  assert.match(suivi.textContent, /Envoi de «\u00a0spot\.mov\u00a0» \(3 Mo\)\u00a0: 25\u00a0%/);
   assert.equal(pile().length, 1, 'les autres avis, eux, se sont retirés');
   /* À la réception, il se retire, et l'avis du dépôt le remplace. */
   xhr.status = 200; xhr.responseText = '{"ok":true}'; xhr.onload();

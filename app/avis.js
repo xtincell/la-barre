@@ -98,8 +98,9 @@ window.AVIS = (function () {
    * met des minutes) : il reste jusqu'à ce que le geste le retire, sans
    * minuterie, et les autres avis ne le poussent pas hors de la pile. */
   function suivi(texte) {
+    /* Un seul nœud de texte : celui qui suit l'envoi le récrit par quarts. */
     var n = el("div.avis.neutre.suivi", { role: "status" },
-      el("span.avis-t", {}, texte),
+      el("span.avis-t", {}, typeof texte === "string" ? O.typo(texte) : texte),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, 0);
   }

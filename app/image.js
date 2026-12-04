@@ -337,7 +337,7 @@ window.IMAGE = (function () {
         var p = Math.floor(pc / 25) * 25;
         if (p === palier) return;
         palier = p;
-        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + " : " + p + " %";
+        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + "\u00a0: " + p + "\u00a0%";
       },
       fin: function () {
         if (window.removeEventListener) window.removeEventListener("beforeunload", retenir);
