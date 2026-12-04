@@ -951,6 +951,16 @@ window.IMAGE = (function () {
       if (fich) fich.quand = new Date().toISOString();
       else fich = PRODUCTION.poser(l, etage, f.name, chemin, "");
       patienter(null);
+      /* La version a changé pendant l'envoi : ce qui s'est passé, la pièce
+       * nommée (l'avis peut se lire ailleurs, sur la planche), et ce que
+       * devient le fichier. Le bilan d'un lot le redit tel quel. Un fichier
+       * noté sans le fichier le dit, lui, par son propre avis. */
+      var suitDecision = revu && !d.nonDepose ? pendant(revu) + " : " + cite(f.name)
+        + (nouvelle ? " devient la\u00a0V" + nouvelle.n + "." + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "")
+          : !visuel ? " y est joint, sans changer son visuel."
+          : geste === "remplacer" ? " remplace son visuel, toujours en attente de décision."
+          : enAttente ? " devient son visuel, toujours en attente de décision."
+          : " devient son visuel.") : null;
       if (!muet) {
         DEPOT.enregistrer();
         /* Un .mov peut être un ProRes que ce navigateur ne lit pas : il
@@ -966,13 +976,7 @@ window.IMAGE = (function () {
         if (d.nonDepose) AVIS.poser(O.typo(cite(f.name) + " est noté au dossier " + titre + ", sans le fichier : " + parNom(d) + ecart), "neutre", 9000);
         /* La version a changé pendant l'envoi : l'avis dit ce qui s'est passé
          * et ce que devient le fichier, et reste jusqu'à ce qu'on le ferme. */
-        else if (revu) AVIS.poser(O.typo(pendant(revu) + " : " + cite(f.name)
-          + (nouvelle ? " devient la\u00a0V" + nouvelle.n + " " + titre + "." + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "")
-            : !visuel ? " y est joint, sans changer son visuel."
-            : geste === "remplacer" ? " remplace son visuel, toujours en attente de décision."
-            : enAttente ? " devient son visuel, toujours en attente de décision."
-            : " devient le visuel " + titre + ".")
-          + fixe + (d.horsHd ? HORS_HD : "") + ecart), "neutre", 0);
+        else if (revu) AVIS.poser(O.typo(suitDecision + fixe + (d.horsHd ? HORS_HD : "") + ecart), "neutre", 0);
         /* Un visuel remplacé sur une version qui attend sa décision : l'avis
          * le dit, et pas seulement que le fichier est au dossier. Les
          * guillemets et les deux-points tiennent à ce qui les précède. */
@@ -1040,15 +1044,17 @@ window.IMAGE = (function () {
       return { avant: depart, apres: maintenant };
     }
 
-    /* « La V1 a été validée pendant l'envoi ». */
+    /* « La V1 de Key visual — Ghana · Orvelle a été validée pendant
+     * l'envoi » : l'avis reste jusqu'à ce qu'on le ferme, et peut se lire
+     * sur la planche, ou dans le panneau d'un autre lot. */
     function pendant(r) {
-      var a = r.apres, v = "La\u00a0V" + a.numero;
+      var a = r.apres, v = "La\u00a0V" + a.numero + " " + titre;
       var nom = a.verdict ? ((window.MAISON && MAISON.verdicts) || []).filter(function (x) { return x.cle === a.verdict; })[0] : null;
       var recu = a.verdict === "approuve" ? "validée" : "jugée";
       if (a.numero !== r.avant.numero) {
         return v + " a été " + (r.avant.numero ? "ouverte" : "soumise") + (a.verdict ? " et " + recu : "") + " pendant l'envoi";
       }
-      if (!a.verdict) return "La décision de la\u00a0V" + a.numero + " a été retirée pendant l'envoi";
+      if (!a.verdict) return "La décision de la\u00a0V" + a.numero + " " + titre + " a été retirée pendant l'envoi";
       if (a.verdict === "approuve") return v + " a été validée pendant l'envoi";
       return v + " a reçu « " + (nom ? nom.nom : "une décision") + " » pendant l'envoi";
     }

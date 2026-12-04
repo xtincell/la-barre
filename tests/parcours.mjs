@@ -1309,7 +1309,7 @@ try {
     await principal.waitForFunction(() => DEPOT.trouve('projets', 'PRJ-demo').livrables[0].versions
       .some(v => v.n === 6 && v.verdict === 'approuve'), null, { timeout: 30000 });
     lacherPendant();
-    await principal.getByText(/^La\sV6 a été validée pendant l.envoi\s: «\sspot-pendant\.mp4\s» y est joint, sans changer son visuel\.$/).waitFor();
+    await principal.getByText(/^La\sV6 d.Affiche de lancement a été validée pendant l.envoi\s: «\sspot-pendant\.mp4\s» y est joint, sans changer son visuel\.$/).waitFor();
     const apresPendant = await livrableServi();
     assert.deepEqual([apresPendant.review, apresPendant.vignette], [avecAffiche.review, avecAffiche.vignette],
       'La V6 validée garde le film qu’on a validé, et son affiche');

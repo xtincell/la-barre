@@ -722,7 +722,8 @@ test('une décision prise pendant l’envoi : le fichier la suit à l’arrivée
   assert.equal(validee.s.ctx.VERSIONS.visuelDe(validee.l, 1).vignette, 'assets/review/livrables/L-v1.jpg', 'la V1 montre ce qui a été validé');
   assert.match(validee.l.fichiers.at(-1).emplacement, film);
   assert.equal(validee.issue.geste, 'joindre');
-  assert.equal(plat(validee.nav.faits.pop()), 'La V1 a été validée pendant l\'envoi : « spot-kv-gh.mp4 » y est joint, sans changer son visuel.');
+  /* L'avis reste jusqu'à ce qu'on le ferme, et peut se lire ailleurs : il nomme la pièce. */
+  assert.equal(plat(validee.nav.faits.pop()), 'La V1 de Key visual — Ghana · Orvelle a été validée pendant l\'envoi : « spot-kv-gh.mp4 » y est joint, sans changer son visuel.');
   assert.deepEqual([validee.nav.tons.pop(), validee.durees.pop()], ['neutre', 0], 'l’avis reste jusqu’à ce qu’on le ferme');
   /* « Déposer comme V2 », puis la V1 validée : la pièce validée ne se rouvre pas d'elle-même. */
   const rouverte = await avec('approuve', 'Déposer comme\u00a0V2');
@@ -732,8 +733,8 @@ test('une décision prise pendant l’envoi : le fichier la suit à l’arrivée
   assert.deepEqual([modifs.l.version, modifs.l.versions.length, modifs.issue.version], [2, 2, 2]);
   assert.match(modifs.l.review, film);
   assert.equal(modifs.s.ctx.VERSIONS.visuelDe(modifs.l, 1).vignette, 'assets/review/livrables/L-v1.jpg');
-  assert.equal(plat(modifs.nav.faits.pop()), 'La V1 a reçu « Modifs demandées » pendant l\'envoi : « spot-kv-gh.mp4 » devient '
-    + 'la V2 de Key visual — Ghana · Orvelle. La V1 garde son visuel.');
+  assert.equal(plat(modifs.nav.faits.pop()), 'La V1 de Key visual — Ghana · Orvelle a reçu « Modifs demandées » pendant l\'envoi : '
+    + '« spot-kv-gh.mp4 » devient la V2. La V1 garde son visuel.');
   /* Rien n'a changé pendant l'envoi : la réponse donnée vaut. */
   const tel = await avec(null, 'Remplacer le visuel de la\u00a0V1');
   assert.match(tel.l.review, film);
