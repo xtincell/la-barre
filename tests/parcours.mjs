@@ -337,13 +337,14 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForURL('**/#/projets/PRJ-demo/livrables/L-demo');
   await page.getByRole('heading',{level:1,name:'Affiche de lancement'}).waitFor();
-  // « Poser un fichier » ouvre le sélecteur du système, pas un formulaire ;
-  // décrire un fichier resté sur le Drive est le geste second.
+  // « Poser un fichier » ouvre le sélecteur du système, pas un formulaire, et
+  // prend plusieurs fichiers d'un coup ; décrire un fichier resté sur le
+  // Drive est le geste second.
   const [selecteur] = await Promise.all([
     page.waitForEvent('filechooser'),
     page.getByRole('button', { name:'Poser un fichier', exact:true }).click(),
   ]);
-  assert.equal(selecteur.isMultiple(), false);
+  assert.equal(selecteur.isMultiple(), true);
   assert.equal(await page.getByRole('dialog', { name:'Décrire un fichier' }).count(), 0, 'Aucun formulaire de description ne s’ouvre');
   const decrire = page.getByRole('button', { name:'Décrire un fichier sans le déposer' });
   await decrire.first().waitFor();
@@ -921,8 +922,11 @@ try {
     const preparation = await delai();
     assert.ok(preparation >= 0 && preparation < 300, 'L’avis de préparation s’affiche en ' + preparation + ' ms');
     await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor({ timeout: 60000 });
-    assert.deepEqual(await principal.evaluate(() => window.__retour.avis), ['status Préparation de «\u00a0kv-recette-v5.png\u00a0»…✕'],
-      'Un avis dit la préparation, lu par les lecteurs d’écran');
+    // Puis l'envoi de ses rendus, en binaire : un seul avis à la fois, lu
+    // par les lecteurs d'écran (un rendu de 2 Mo ou plus a sa progression).
+    assert.deepEqual(await principal.evaluate(() => window.__retour.avis),
+      ['status Préparation de «\u00a0kv-recette-v5.png\u00a0»…✕', 'status Envoi de «\u00a0kv-recette-v5.png\u00a0»…✕'],
+      'Un avis dit la préparation, puis l’envoi, lus par les lecteurs d’écran');
     assert.equal(await principal.locator('.avis.attente').count(), 0, 'L’avis de préparation s’efface quand la V5 est posée');
     await principal.waitForURL('**/L-demo/poser/5');
     const empile = await livrableServi();
@@ -962,8 +966,11 @@ try {
     await principal.keyboard.press('Enter');
     const comparaison = principal.getByRole('dialog', { name: 'Comparer les versions' });
     await comparaison.locator('.cmp-cote img').first().waitFor();
+    // La V5, image de plus de 2 400 px, se compare dans son rendu haute
+    // définition ; la V4, posée sans, dans sa vignette.
+    assert.equal(v5.visuel.hd, v5.visuel.vignette.replace(/\.jpg$/, '-hd.jpg'), 'La V5 garde son rendu HD');
     assert.deepEqual(await comparaison.locator('.cmp-cote img').evaluateAll(ns => ns.map(n => n.getAttribute('src'))),
-      [visuel, v5.visuel.vignette], 'Côte à côte : la V4 puis la V5');
+      [visuel, v5.visuel.hd], 'Côte à côte : la V4 puis la V5');
     const rideau = comparaison.getByRole('button', { name: 'Rideau', exact: true });
     for (let i = 0; i < 10 && !(await rideau.evaluate(n => n === document.activeElement)); i++) await principal.keyboard.press('Tab');
     await principal.keyboard.press('Space');
@@ -1095,7 +1102,9 @@ try {
     });
     const questionMobile = mobile.getByRole('dialog', { name: 'Nouveau fichier' });
     await questionMobile.waitFor();
-    assert.deepEqual(await avisDessus(), [false, false, false], 'Les avis d’avant passent sous la question');
+    // L'attente posée plus haut reste avec les trois actions : un travail
+    // qui n'est pas fini ne sort pas de la pile.
+    assert.deepEqual(await avisDessus(), [false, false, false, false], 'Les avis d’avant passent sous la question');
     assert.ok(await enVue('.vsd [data-geste="remplacer-visuel"]'), '« Remplacer le visuel de la V5 » reste visible à 320 px');
     assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » reste visible à 320 px');
     // Un avis grave arrivé pendant la question : seul au-dessus d'elle, et la
@@ -1110,6 +1119,53 @@ try {
     await mobile.keyboard.press('Escape');
     await questionMobile.waitFor({ state: 'detached' });
     assert.equal(await mobile.evaluate(() => window.__reponse), null, 'Refermée par Échap, la question vaut « Annuler »');
+    // Pendant l'envoi d'un film, à 320 px : l'avis qui le suit tient sur une
+    // ligne et sa barre, et la page réserve sa hauteur sous son contenu.
+    // « Valider » et « Demander des modifs » se font défiler au-dessus de lui.
+    await mobile.evaluate(() => document.querySelectorAll('.avis-pile .avis').forEach(n => AVIS.retirer(n)));
+    await mobile.evaluate(() => {
+      const n = AVIS.suivi('Envoi de « animatique-kv-gh.mov » (150\u00a0Mo)…');
+      const barre = document.createElement('progress');
+      barre.className = 'avis-p'; barre.max = 100; barre.value = 40;
+      n.querySelector('.avis-t').appendChild(barre);
+      AVIS.reserver();
+      window.__suivi = n;
+    });
+    const suiviHaut = await mobile.evaluate(() => Math.round(window.__suivi.getBoundingClientRect().height));
+    assert.ok(suiviHaut <= 72, 'L’avis d’envoi tient sur une ligne et sa barre à 320 px : ' + suiviHaut + ' px');
+    // L'envoi d'un fichier plus léger attend sans barre : une ligne aussi.
+    const attenteHaut = await mobile.evaluate(() => {
+      const n = AVIS.attente('Envoi de « animatique-kv-gh.mov »…');
+      const h = Math.round(n.getBoundingClientRect().height);
+      AVIS.retirer(n);
+      return h;
+    });
+    assert.ok(attenteHaut <= 52, 'L’avis d’attente d’un envoi tient sur une ligne à 320 px : ' + attenteHaut + ' px');
+    assert.ok(await enVue('.rvp-decision [data-geste="valider"]'), '« Valider la V5 » se fait défiler au-dessus de l’avis d’envoi');
+    assert.ok(await enVue('.rvp-decision [data-geste="modifs"]'), '« Demander des modifs » aussi');
+    // Un lot de quatre fichiers, à 320 px : le panneau passe devant les avis
+    // (un bilan resté à l'écran, l'envoi en cours), et sa dernière ligne comme
+    // « Poser ce qui est apparié » s'atteignent en le faisant défiler.
+    await mobile.evaluate(() => {
+      AVIS.fait('4 fichiers sont au dossier.\n« story-9x16-GH.mp4 » devient le visuel de Story 9:16 — Ghana.', 0, 'bilan');
+      const p = DEPOT.trouve('projets', 'PRJ-demo'), l = p.livrables[0];
+      const fs = ['KV-GH-Orvelle-V1-retouche.jpg', 'story-9x16-GH.mp4', 'post-social-CI-anime.gif', 'BAT-affiche-4x3-CI.pdf']
+        .map(n => new File(['x'], n));
+      VUE_LIVRAISON.arbitrer(p, p.livrables.filter(x => !x.annule), fs, () => {}, null, l);
+    });
+    const lot4 = mobile.getByRole('dialog', { name: 'Déposer 4 fichiers' });
+    await lot4.waitFor();
+    assert.equal(await lot4.locator('.arb-l').count(), 4);
+    assert.deepEqual(await avisDessus(), [false, false], 'Les avis passent sous le panneau du lot');
+    assert.ok(await enVue('.panneau.dessus .arb-l:last-child select'), 'La dernière ligne du lot s’atteint à 320 px');
+    assert.ok(await enVue('.panneau.dessus .form-actions .b.or'), '« Poser ce qui est apparié » aussi');
+    assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 320 px');
+    await lot4.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await lot4.waitFor({ state: 'detached' });
+    await mobile.evaluate(() => AVIS.retirer(window.__suivi));
+    await mobile.evaluate(() => document.querySelectorAll('.avis-pile .avis').forEach(n => AVIS.retirer(n)));
+    assert.deepEqual(await mobile.evaluate(() => [document.body.style.paddingBottom, document.documentElement.style.scrollPaddingBottom]), ['', ''],
+      'Les avis retirés, la place réservée se libère');
     await doigt.close();
     // « Nouvelle version » depuis la page de la version en cours : la V6
     // s'ouvre, et la page la suit, au lieu de rester sur l'historique de la V5.
@@ -1126,13 +1182,202 @@ try {
       assert.ok(i < 79, 'La V6 est ouverte dans le fichier servi');
       await new Promise(r => setTimeout(r, 100));
     }
+    // Plusieurs fichiers d'un coup, depuis la pièce : ils passent par
+    // l'appariement, et ce qui ne ressemble à aucune autre pièce reste sur
+    // celle-ci. La photo plus large que la vignette monte en vignette et en
+    // rendu haute définition, que la revue et le zoom montrent ; le PDF monte
+    // tel quel et s'ouvre depuis la pièce.
+    const grand = Buffer.from((await principal.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 1200; c.height = 800;
+      const g = c.getContext('2d'); g.fillStyle = '#c7501f'; g.fillRect(0, 0, 1200, 800);
+      g.fillStyle = '#ffffff'; g.fillRect(120, 120, 480, 320);
+      return c.toDataURL('image/png');
+    })).split(',')[1], 'base64');
+    const maquettePdf = Buffer.concat([Buffer.from('%PDF-1.4\n% maquette de recette\n'), Buffer.alloc(3 * 1024 * 1024, 32)]);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [plusieurs] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Poser un fichier', exact: true }).click()]);
+    assert.equal(plusieurs.isMultiple(), true, '« Poser un fichier » prend plusieurs fichiers');
+    await plusieurs.setFiles([{ name: 'kv-grand.png', mimeType: 'image/png', buffer: grand },
+      { name: 'maquette-print.pdf', mimeType: 'application/pdf', buffer: maquettePdf }]);
+    const lotPiece = principal.getByRole('dialog', { name: 'Déposer 2 fichiers' });
+    await lotPiece.getByText('restent sur « Affiche de lancement »', { exact: false }).waitFor();
+    assert.deepEqual(await lotPiece.locator('select').evaluateAll(ns => ns.map(n => n.value)), ['L-demo', 'L-demo']);
+    // À 1440 px, la liste porte le nom entier de la pièce choisie, et celui
+    // d'un KV long, marque et score compris : c'est la fin du nom qui
+    // distingue un SKU.
+    const coupes = await lotPiece.locator('select').evaluateAll(ns => ns.flatMap(n => {
+      const cs = getComputedStyle(n), g = document.createElement('canvas').getContext('2d');
+      g.font = cs.font || cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      const place = n.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
+      return [n.options[n.selectedIndex].text, 'Key visual — Côte d’Ivoire · Orvelle  ·  100 %']
+        .filter(t => g.measureText(t).width > place).map(t => t + ' (' + Math.round(place) + ' px)');
+    }));
+    assert.deepEqual(coupes, [], 'Le nom de la pièce tient dans sa liste à 1440 px');
+    await lotPiece.getByRole('button', { name: 'Poser ce qui est apparié', exact: true }).click();
+    await principal.getByText('2 fichiers sont au dossier.', { exact: false }).waitFor();
+    const apresLot = await livrableServi();
+    assert.match(apresLot.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
+    assert.equal(apresLot.hd, apresLot.vignette.replace(/\.jpg$/, '-hd.jpg'));
+    const largeurs = await principal.evaluate(async chemins => Promise.all(chemins.map(src => new Promise(ok => {
+      const i = new Image(); i.onload = () => ok(i.naturalWidth); i.onerror = () => ok(0); i.src = src;
+    }))), [apresLot.vignette, apresLot.hd]);
+    assert.deepEqual(largeurs, [900, 1200], 'La vignette fait 900 px ; le rendu HD garde la largeur de la photo');
+    const maquette = apresLot.fichiers.find(f => f.nom === 'maquette-print.pdf');
+    assert.match(maquette.emplacement, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.pdf$/);
+    const pdfServi = await telecharger(maquette.emplacement);
+    assert.deepEqual([pdfServi.statut, pdfServi.type, pdfServi.octets.length], [200, 'application/pdf', maquettePdf.length]);
+    assert.ok(pdfServi.octets.equals(maquettePdf), 'Le PDF est servi tel quel');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/6');
+    const toileHd = principal.locator('.rvp-plan .rvp-toile img');
+    await toileHd.waitFor();
+    assert.equal(await toileHd.getAttribute('src'), apresLot.hd, 'La revue montre le rendu HD');
+    await principal.locator('.rvp-liens').getByRole('button', { name: 'Agrandir le visuel', exact: true }).click();
+    const zoomHd = principal.getByRole('dialog', { name: 'Aperçu du visuel' });
+    assert.equal(await zoomHd.locator('img').getAttribute('src'), apresLot.hd, 'Le zoom aussi');
+    await principal.keyboard.press('Escape');
+    await zoomHd.waitFor({ state: 'detached' });
+    // Un GIF devient le visuel tel quel : sans canevas, il garde son animation.
+    const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixGif] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    assert.equal(choixGif.isMultiple(), false, 'Le visuel est un seul fichier');
+    await choixGif.setFiles({ name: 'anim.gif', mimeType: 'image/gif', buffer: GIF });
+    await principal.getByText('« anim.gif » est au dossier', { exact: false }).waitFor();
+    const avecGif = await livrableServi();
+    assert.match(avecGif.review, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.gif$/);
+    assert.match(avecGif.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/, 'Les listes montrent une image fixe');
+    assert.deepEqual([avecGif.original, avecGif.hd], [avecGif.review, undefined]);
+    const gifServi = await telecharger(avecGif.review);
+    assert.deepEqual([gifServi.statut, gifServi.type], [200, 'image/gif']);
+    assert.ok(gifServi.octets.equals(GIF), 'Le GIF est servi tel quel');
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/6');
+    await toileHd.waitFor();
+    assert.equal(await toileHd.getAttribute('src'), avecGif.review, 'La revue montre le GIF, animé');
+    // Un film long à partir : on passe à « Critères et décision » pendant son
+    // envoi. À la réception, c'est la page qu'on regarde qui se redessine,
+    // sans ramener à « Visuels et fichiers ».
+    let lacherFilm = null;
+    const filmRetenu = new Promise(r => { lacherFilm = r; });
+    const retenir = async route => {
+      if (route.request().method() === 'PUT') await filmRetenu;
+      await route.continue();
+    };
+    // L'adresse d'un envoi porte sa taille (« ?taille=N ») : le motif la tolère.
+    const filmEnvoye = /\/assets\/review\/originaux\/[^/?]+\.mp4(\?|$)/;
+    await principal.route(filmEnvoye, retenir);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixFilm] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    await choixFilm.setFiles({ name: 'spot-revue.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(3 * 1024 * 1024) });
+    await principal.locator('.avis.suivi').getByText('Envoi de « spot-revue.mp4 »', { exact: false }).waitFor();
+    await principal.getByRole('navigation', { name: 'Vues du livrable' })
+      .getByRole('link', { name: 'Critères et décision', exact: true }).click();
+    await principal.waitForURL('**/L-demo/juger/6');
+    await toileHd.waitFor();
+    assert.equal(await toileHd.getAttribute('src'), avecGif.review, 'Pendant l’envoi, la revue montre encore le GIF');
+    lacherFilm();
+    await principal.getByText('« spot-revue.mp4 » est au dossier', { exact: false }).waitFor();
+    const avecFilm = await livrableServi();
+    assert.match(avecFilm.review, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.mp4$/);
+    await principal.locator('.rvp-plan .rvp-toile .v-film').waitFor();
+    assert.equal(await principal.locator('.rvp-plan .rvp-toile img[src="' + avecGif.review + '"]').count(), 0,
+      'La revue qu’on regarde montre le film reçu, plus le GIF');
+    assert.match(principal.url(), /\/L-demo\/juger\/6$/, 'On reste sur « Critères et décision »');
+    await principal.unroute(filmEnvoye, retenir);
+    // Un vrai film, enregistré depuis un canevas : sa première image devient
+    // son affiche, rendue en vignette, au lieu de l'image d'avant.
+    const filmLisible = Buffer.from(await principal.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+      // Le canevas est opaque et déjà peint quand la capture commence : toute
+      // image enregistrée est bleue, quelle que soit celle que Chrome prend
+      // en premier. Une affiche noire vient donc du poste (premiereImage).
+      const g = c.getContext('2d', { alpha: false });
+      g.fillStyle = '#1f6fc7'; g.fillRect(0, 0, 1280, 720);
+      const enregistreur = new MediaRecorder(c.captureStream(25), { mimeType: 'video/webm' });
+      const bouts = []; enregistreur.ondataavailable = e => bouts.push(e.data);
+      const fini = new Promise(r => { enregistreur.onstop = r; });
+      enregistreur.start();
+      for (let i = 0; i < 20; i++) {
+        g.fillStyle = '#1f6fc7'; g.fillRect(0, 0, 1280, 720);
+        g.fillStyle = '#ffffff'; g.fillRect(200 + i * 20, 200, 300, 200);
+        await new Promise(r => setTimeout(r, 40));
+      }
+      enregistreur.stop(); await fini;
+      return Array.from(new Uint8Array(await new Blob(bouts).arrayBuffer()));
+    }));
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixAffiche] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    await choixAffiche.setFiles({ name: 'spot-affiche.webm', mimeType: 'video/webm', buffer: filmLisible });
+    await principal.getByText('« spot-affiche.webm » est au dossier', { exact: false }).waitFor();
+    const avecAffiche = await livrableServi();
+    assert.match(avecAffiche.review, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.webm$/);
+    assert.match(avecAffiche.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
+    assert.notEqual(avecAffiche.vignette, avecFilm.vignette, 'L’affiche est tirée du film, pas l’image d’avant');
+    const affiche = await principal.evaluate(src => new Promise(ok => {
+      const i = new Image(); i.onload = () => {
+        const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+        const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+        ok({ largeur: i.naturalWidth, coin: [...g.getImageData(10, 10, 1, 1).data.slice(0, 3)] });
+      };
+      i.onerror = () => ok(null); i.src = src;
+    }), avecAffiche.vignette);
+    assert.equal(affiche.largeur, 900, 'L’affiche fait la largeur d’une vignette');
+    assert.ok(Math.abs(affiche.coin[0] - 0x1f) < 40 && Math.abs(affiche.coin[2] - 0xc7) < 40, 'Elle montre le film : ' + affiche.coin);
+    // La V6 soumise, un second film part pour remplacer son visuel. Pendant
+    // l'envoi, la revue dit qu'un fichier est en route, et la V6 est validée.
+    // À l'arrivée, le film suit la décision : il est joint à la V6, qui garde
+    // le visuel validé, et l'avis le dit.
+    await principal.evaluate(() => {
+      const p = DEPOT.trouve('projets', 'PRJ-demo');
+      VERSIONS.soumettre(p, p.livrables[0], {});
+      DEPOT.enregistrer();
+    });
+    let lacherPendant = null;
+    const pendantRetenu = new Promise(r => { lacherPendant = r; });
+    const retenirPendant = async route => {
+      if (route.request().method() === 'PUT') await pendantRetenu;
+      await route.continue();
+    };
+    await principal.route(filmEnvoye, retenirPendant);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixPendant] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    await choixPendant.setFiles({ name: 'spot-pendant.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(3 * 1024 * 1024, 1) });
+    await principal.getByRole('dialog', { name: 'Nouveau fichier' })
+      .getByRole('button', { name: 'Remplacer le visuel de la\u00a0V6', exact: true }).click();
+    await principal.locator('.avis.suivi').getByText('Envoi de « spot-pendant.mp4 »', { exact: false }).waitFor();
+    await principal.getByRole('navigation', { name: 'Vues du livrable' })
+      .getByRole('link', { name: 'Critères et décision', exact: true }).click();
+    await principal.waitForURL('**/L-demo/juger/6');
+    const enRoute = principal.locator('.rvp-decision .rvp-route');
+    await enRoute.waitFor();
+    assert.equal((await enRoute.textContent()).replace(/\u00a0/g, ' '),
+      '« spot-pendant.mp4 » est en route vers cette pièce : si vous décidez avant son arrivée, la V6 garde le visuel que vous regardez.');
+    await principal.getByRole('button', { name: 'Valider la V6', exact: true }).click();
+    await principal.waitForFunction(() => DEPOT.trouve('projets', 'PRJ-demo').livrables[0].versions
+      .some(v => v.n === 6 && v.verdict === 'approuve'), null, { timeout: 30000 });
+    lacherPendant();
+    await principal.getByText(/^La\sV6 d.Affiche de lancement a été validée pendant l.envoi\s: «\sspot-pendant\.mp4\s» y est joint, sans changer son visuel\.$/).waitFor();
+    const apresPendant = await livrableServi();
+    assert.deepEqual([apresPendant.review, apresPendant.vignette], [avecAffiche.review, avecAffiche.vignette],
+      'La V6 validée garde le film qu’on a validé, et son affiche');
+    assert.equal(apresPendant.versions.filter(v => v.n === 7).length, 0, 'Aucune V7 ne s’ouvre');
+    const joint = apresPendant.fichiers.find(f => f.nom === 'spot-pendant.mp4');
+    assert.match(joint.emplacement, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.mp4$/, 'Le film reçu est joint à la pièce');
+    await principal.locator('.rvp-plan .rvp-toile .v-film video[src="' + avecAffiche.review + '"]').waitFor();
+    assert.equal(await principal.locator('.rvp-plan [src="' + joint.emplacement + '"]').count(), 0, 'La revue ne montre pas le film reçu après');
+    assert.equal(await principal.getByText('Visuel non conservé', { exact: false }).count(), 0, 'La revue montre la V6 validée');
+    await principal.unroute(filmEnvoye, retenirPendant);
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi, affiche d’un film tirée de sa première image, décision prise pendant un envoi suivie à son arrivée.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));

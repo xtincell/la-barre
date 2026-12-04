@@ -148,8 +148,18 @@ Le serveur :
 - sert en lecture tout fichier situé sous son dossier, sans authentification ;
 - n'accepte d'écriture (`PUT` ou `POST`) que pour les `.json` d'un dossier
   `depots/`, les paquets `assets/review/partage/<24 caractères hexadécimaux>.json`
-  et les médias de `assets/review/` (images, vidéos et PDF envoyés en `data:`
-  base64), dans la limite de 24 Mo ;
+  et les médias de `assets/review/` (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`,
+  `.mp4`, `.webm`, `.mov`, `.m4v`, `.pdf`). Un JSON se lit dans la limite de
+  24 Mo. Un média arrive en binaire, reçu en flux vers un fichier provisoire
+  puis renommé : jusqu'à `LA_BARRE_PLAFOND_MO` (200 Mo par défaut) sous
+  `assets/review/originaux/`, 24 Mo ailleurs ; au-delà, `413` avec le plafond
+  (`plafond_mo`), et rien n'est écrit. L'en-tête facultatif `X-La-Barre-Taille`
+  (ou, à défaut, le paramètre `?taille=N` de l'adresse, qu'un relais recopie
+  même quand il ne transmet pas l'en-tête) fait refuser (`400`, `TAILLE_DIFFERENTE`, avec `octets_recus` et
+  `octets_annonces`) un corps qui n'a pas la taille annoncée : un relais l'a
+  coupé, et le poste note le fichier sans lui, sans proposer de le reposer. Une donnée
+  `data:…;base64,…` est encore reçue, dans la limite de 24 Mo. La réception
+  d'une requête peut durer une heure ;
 - réserve trois routes à la machine locale : `/disque/…` lit les exports,
   `/disque-ouvrir` les ouvre avec la commande `open` de macOS, `/partage-pdf`
   imprime la présentation en PDF avec Chrome puis l'envoie à l'instance en ligne ;
@@ -278,6 +288,7 @@ tourne sous l'utilisateur `node` et crée au premier démarrage
 | `LA_BARRE_EXPORT_MATANGA`, `LA_BARRE_EXPORT_UPGRADERS` | Dossiers lus par `/disque/`. Défaut : les deux exports rangés dans `~/Downloads`. |
 | `LA_BARRE_CHROME` | Chrome utilisé par `/partage-pdf`. Défaut : le chemin de Google Chrome sous macOS. |
 | `LA_BARRE_EN_LIGNE` | Instance où `/partage-pdf` envoie le PDF et la base. Défaut : `https://labarre.powerupgraders.com/`. |
+| `LA_BARRE_PLAFOND_MO` | Plafond, en mégaoctets, d'un original déposé sous `assets/review/originaux/` (film, GIF, PDF). Défaut : `200`. Le poste lit le sien dans `doctrine.fichiers.plafondMo` de la maison. |
 | `BARRE_RADAR_TOKEN` | Jeton machine de `GET /radar/decisions`, au moins 32 caractères (par exemple `openssl rand -hex 32`). Absent ou trop court : la route reste fermée (`503`). Le même jeton se pose côté Radar. |
 
 ## Où vivent les données
@@ -666,7 +677,31 @@ une seconde après le dernier geste. Le `localStorage` reste un filet.
   d'un autre onglet se reprend depuis Ressources → Paramètres.
 
 **Les médias.** Les vignettes et médias envoyés sont rangés dans
-`assets/review/`. La base n'en garde que le chemin.
+`assets/review/`. La base n'en garde que le chemin. Une photo devenue visuel
+monte en deux rendus JPEG : la vignette de 900 px (`vignette`) et, quand la
+photo est plus large, un rendu de revue de 2 400 px en qualité 0,85 (`hd`,
+`<vignette>-hd.jpg`), que la revue, le zoom, l'annotation, la comparaison et
+l'export PowerPoint préfèrent. Un film (`.mp4`, `.webm`, `.mov`, `.m4v`), un
+GIF et un PDF montent tels quels sous `assets/review/originaux/`
+(`review` et `original` ; pour un GIF que le navigateur ne décode pas,
+`vignette` et `original`). Devenu
+visuel, un film prend pour affiche (`vignette`) sa première image, que le
+poste tire du fichier local et rend en vignette ; un film que le navigateur
+ne lit pas garde l'affiche d'avant. Un GIF devenu visuel garde sa première
+image en `vignette`, fixe, et lui-même en `review`, animé. « Poser un
+fichier » prend plusieurs fichiers à la fois : ils passent par l'appariement
+du dossier de rendus. Les anciennes vignettes, y compris celles restées en
+base64, se lisent comme avant.
+
+**Rétention des médias.** Rien n'est retiré automatiquement de
+`assets/review/`. Un visuel remplacé reste : une version plus ancienne le
+montre encore, et le retirer ferait perdre ce qui a été regardé et jugé. Un
+fichier qui n'est plus nommé par aucune pièce (le visuel remplacé d'une
+version pas encore jugée, le rendu HD d'un dépôt abandonné) reste aussi. Seuls
+les fichiers provisoires d'une réception interrompue par un arrêt du serveur
+(`.<nom>.reception-<uuid>`) sont retirés, au démarrage, une fois passé le délai
+de réception d'une heure. Avec des originaux de 200 Mo, le volume grossit :
+sa taille se surveille, et une purge se fait à la main, après sauvegarde.
 
 **Export et import.** Le bouton de sauvegarde, en bas de la barre latérale, et
 « Exporter la base » (Ressources → Paramètres) téléchargent la base en JSON

@@ -420,7 +420,14 @@ window.VUE_LIVRABLE = (function () {
       var contexte = etatPourVerdict(l, version.objet);
       var geste = function (cle) { return function () { juger(p, l, verdictDe(cle), apres, contexte); }; };
       var autres = MAISON.verdicts.filter(function (v) { return v.cle === "reserve" || v.cle === "hors"; });
+      /* Un fichier en route vers la pièce (un film peut mettre des minutes) :
+       * la décision prise avant son arrivée vaut pour le visuel regardé, et
+       * le fichier la suit à l'arrivée (IMAGE.accueillir). */
+      var route = window.IMAGE && IMAGE.enRoute ? IMAGE.enRoute(l) : null;
       bloc = el("div.rvp-decision", { "data-livrable": l.id },
+        route ? el("p.rvp-meta.rvp-route", { role: "status" }, (O.typoNoms || O.typo)("« " + route.nom + " » est "
+          + (route.envoi ? "en route vers" : "en préparation pour") + " cette pièce : si vous décidez avant son arrivée, la\u00a0V"
+          + version.numero + " garde le visuel que vous regardez.")) : null,
         el("div.rvp-gestes", {},
           el("button.b.or.rvp-action", { type: "button", "data-geste": "valider", onclick: geste("approuve") },
             "Valider la V" + version.numero),

@@ -465,7 +465,9 @@ window.VERSIONS = (function () {
 
   /* Le visuel de la pièce devient celui-ci, entièrement : un rendu de revue
    * resté d'un ancien dépôt ne passe plus devant la nouvelle image. Un film
-   * garde l'image d'avant comme affiche. */
+   * prend pour affiche l'image qui vient avec lui (IMAGE la tire de sa
+   * première image) ; sans elle, il garde l'image d'avant. Un GIF garde son
+   * image fixe pour les listes, et lui-même comme rendu de revue, animé. */
   function appliquer(l, v) {
     if (!v) return;
     if (v.type === "video" || estVideo(v.review)) {
@@ -473,7 +475,7 @@ window.VERSIONS = (function () {
       if (v.vignette && !estVideo(v.vignette)) l.vignette = v.vignette;
     } else {
       l.vignette = v.vignette || v.review;
-      delete l.review;
+      if (v.review && v.review !== l.vignette) l.review = v.review; else delete l.review;
     }
     ["hd", "original", "pages"].forEach(function (k) {
       if (v[k] !== undefined) l[k] = v[k]; else delete l[k];

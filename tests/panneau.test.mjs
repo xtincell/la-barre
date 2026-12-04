@@ -201,7 +201,9 @@ test('AVIS.attente : un statut qui reste jusqu’à ce qu’on le retire, et qu�
 test('AVIS.grave sur un téléphone : la comparaison descend sous lui, et remonte quand il part', async () => {
   const d = await dom({ telephone: true });
   const corps = d.document.body.style;
+  const minuteries = d.minuteries.length;
   const g = d.A.grave('Avis grave.');
+  assert.equal(d.minuteries.length, minuteries, 'un avis grave reste jusqu’à ce qu’on le ferme');
   /* Le faux DOM donne 40 px à la colonne des avis graves : 14 de plus. */
   assert.equal(corps.paddingTop, '54px');
   assert.equal(corps.proprietes['--avis-graves'], 'calc(54px + env(safe-area-inset-top, 0px))');
@@ -226,4 +228,24 @@ test('AVIS : le texte suit la typographie française, quel que soit l’avis', a
     'sans espace avant, rien ne change');
   assert.equal(texte(d.A.action('« kv.jpg » est au dossier.', 'Annuler', null, 0)), '«\u00a0kv.jpg\u00a0» est au dossier.');
   assert.equal(texte(d.A.attente('Préparation de « kv.png »…')), 'Préparation de «\u00a0kv.png\u00a0»…');
+  /* Un nom de fichier cité se tient d'un bloc (.nom-cite) : il ne se coupe
+   * pas sur un trait d'union. Une phrase citée, non ; le texte lu ne change pas. */
+  const avis = d.A.fait('« kv-gh-variante-B.jpg » remplace « kv-gh-variante-A.jpg » : demandé « Agrandir le logo ».');
+  assert.equal(texte(avis), '«\u00a0kv-gh-variante-B.jpg\u00a0» remplace «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: demandé «\u00a0Agrandir le logo\u00a0».');
+  const noms = avis.querySelector('.avis-t').childNodes.filter(n => n.classList && n.classList.contains('nom-cite'));
+  assert.deepEqual(noms.map(n => n.textContent), ['«\u00a0kv-gh-variante-B.jpg\u00a0»', '«\u00a0kv-gh-variante-A.jpg\u00a0»']);
+  /* La virgule qui suit un nom cité tient avec lui : elle ne commence jamais une ligne. */
+  const liste = d.A.fait('« kv-gh-a.jpg », « kv-gh-b.jpg » sont joints à la V1.');
+  assert.equal(texte(liste), '«\u00a0kv-gh-a.jpg\u00a0», «\u00a0kv-gh-b.jpg\u00a0» sont joints à la V1.');
+  assert.deepEqual(liste.querySelector('.avis-t').childNodes.filter(n => n.classList && n.classList.contains('nom-cite')).map(n => n.textContent),
+    ['«\u00a0kv-gh-a.jpg\u00a0»,', '«\u00a0kv-gh-b.jpg\u00a0»']);
+  /* Le suivi d'un envoi aussi ; son texte se récrit (redire) sans toucher à
+   * la barre que l'envoi y a ajoutée. */
+  const suivi = d.A.suivi('Envoi de « kv-gh-variante-B.jpg » (3 Mo)…');
+  const t = suivi.querySelector('.avis-t');
+  t.appendChild(d.document.createElement('progress'));
+  assert.equal(d.A.redire(suivi, 'Envoi de « kv-gh-variante-B.jpg » (3 Mo) : 25\u00a0%'), true);
+  assert.deepEqual(t.childNodes.map(n => n.tagName), ['SPAN', 'PROGRESS'], 'la barre reste');
+  assert.equal(texte(suivi), 'Envoi de «\u00a0kv-gh-variante-B.jpg\u00a0» (3 Mo)\u00a0: 25\u00a0%');
+  assert.equal(suivi.querySelector('.nom-cite').textContent, '«\u00a0kv-gh-variante-B.jpg\u00a0»');
 });

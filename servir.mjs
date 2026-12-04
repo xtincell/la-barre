@@ -6,9 +6,9 @@
 import { createServer } from "node:http";
 import { readFile, writeFile, rename, mkdir, stat, unlink, readdir } from "node:fs/promises";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { join, normalize, extname, dirname, sep } from "node:path";
+import { join, normalize, extname, dirname, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { homedir } from "node:os";
 import { execFile } from "node:child_process";
 
@@ -138,11 +138,18 @@ async function servirDisque(requete, reponse, absolu) {
 // est donc écrit ici, dans un fichier, et tous les navigateurs lisent le même.
 //
 // L'écriture est volontairement étroite : uniquement sous /depots ou
-// /assets/review, uniquement du .json ou une image, taille plafonnée, et jamais
+// /assets/review, uniquement du .json ou un média, taille plafonnée, et jamais
 // de chemin qui remonte. Ce serveur est fait pour tourner en local — il n'a
 // aucune authentification et n'a rien à faire sur un réseau ouvert.
 
 const PLAFOND = 24 * 1024 * 1024; // 24 Mo
+// Un original (un film, un GIF, le PDF d'un BAT) monte tel quel sous
+// assets/review/originaux/ : 200 Mo par défaut, ou LA_BARRE_PLAFOND_MO.
+const PLAFOND_ORIGINAL_MO = (() => {
+  const n = Number(process.env.LA_BARRE_PLAFOND_MO);
+  return Number.isFinite(n) && n > 0 ? n : 200;
+})();
+const PLAFOND_ORIGINAL = Math.floor(PLAFOND_ORIGINAL_MO * 1024 * 1024);
 
 // Contrôle et remplacement forment une section critique. L'installation
 // utilise un seul processus serveur ; les importeurs doivent utiliser PUT.
@@ -476,9 +483,191 @@ function publicationAutorisee(chemin) {
 // dépôt de cinq mégaoctets sature le cache du navigateur, se relit lentement et
 // se réécrit en entier à chaque frappe. Une vignette est un fichier ; elle se
 // range comme un fichier, et le dépôt n'en garde que le chemin.
+//
+// Le GIF y entre tel quel (le réduire sur un canevas tuerait son animation),
+// comme le film exporté d'After Effects ou de Premiere (.mov, .m4v).
+//
+// Le chemin part de la racine : « /app/assets/review/originaux/x.mov »
+// écrirait 200 Mo sous app/.
 function vignetteAutorisee(chemin) {
   if (chemin.includes("..")) return false;
-  return /(?:^|\/)assets\/review\/[a-zA-Z0-9._/-]+\.(jpg|jpeg|png|webp|mp4|webm|pdf)$/i.test(chemin);
+  return /^\/?assets\/review\/[a-zA-Z0-9._/-]+\.(jpg|jpeg|png|webp|gif|mp4|webm|mov|m4v|pdf)$/i.test(chemin);
+}
+
+function estOriginal(chemin) {
+  return /^\/?assets\/review\/originaux\/[a-zA-Z0-9._-]+$/.test(chemin);
+}
+
+// ————— Les médias, reçus en flux —————
+//
+// Un film de revue de 150 Mo ne se charge pas en mémoire, et ne voyage pas en
+// base64 (un tiers de plus). Le corps coule vers un fichier provisoire, à côté
+// de sa cible, compté octet par octet : au-delà du plafond, la réception
+// s'arrête (413), le provisoire s'efface une fois son flux fermé, et la
+// connexion se ferme peu après la réponse (fermerApresRefus). Reçu en entier,
+// le fichier prend la place de la cible d'un seul renommage : une lecture voit
+// l'ancien fichier ou le nouveau, jamais un fichier à moitié écrit.
+//
+// La voie d'avant reste ouverte : un corps « data:…;base64,… » (24 Mo au plus)
+// se décode et s'écrit en binaire, comme toujours. Le corps se reconnaît à ses
+// premiers octets, pas à son en-tête : un relais peut changer l'en-tête.
+//
+// Un poste qui annonce la taille de son fichier (X-La-Barre-Taille) voit
+// refuser un corps qui n'a pas cette taille : un relais qui l'aurait lu comme
+// du texte l'aurait abîmé, ou coupé à sa propre limite. La taille vient aussi
+// dans l'adresse (« ?taille=N ») : un relais qui ne transmet pas l'en-tête
+// recopie l'adresse telle quelle (La Fusée avant sa version qui le connaît,
+// ou revenue à elle), et le corps coupé y est refusé de même.
+const DONNEE_BASE64 = /^data:(?:image\/[a-z0-9+.-]+|video\/[a-z0-9+.-]+|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i;
+
+function recevoirEnFlux(requete, provisoire, plafond) {
+  return new Promise((resoudre, rejeter) => {
+    const sortie = createWriteStream(provisoire, { flags: "wx" });
+    const empreinte = createHash("sha256");
+    let octets = 0, tete = Buffer.alloc(0), fini = false;
+    // Le provisoire ne s'efface qu'une fois son flux fermé : détruit avant
+    // d'avoir ouvert son fichier, le flux le créerait après l'effacement.
+    const echouer = (e) => {
+      if (fini) return;
+      fini = true;
+      requete.resume();
+      if (sortie.closed) { rejeter(e); return; }
+      sortie.once("close", () => rejeter(e));
+      sortie.destroy();
+    };
+    requete.on("data", (bout) => {
+      if (fini) return;
+      octets += bout.length;
+      if (octets > plafond) { echouer(Object.assign(new Error("trop gros"), { code: "TROP_LOURD" })); return; }
+      if (tete.length < 5) tete = Buffer.concat([tete, bout.subarray(0, 5 - tete.length)]);
+      empreinte.update(bout);
+      if (!sortie.write(bout)) {
+        requete.pause();
+        sortie.once("drain", () => { if (!fini) requete.resume(); });
+      }
+    });
+    requete.on("end", () => {
+      if (fini) return;
+      sortie.end(() => {
+        if (fini) return;
+        fini = true;
+        resoudre({ octets, tete: tete.toString("latin1"), revision: '"' + empreinte.digest("hex") + '"' });
+      });
+    });
+    requete.on("error", echouer);
+    requete.on("close", () => { if (!requete.complete) echouer(new Error("réception interrompue")); });
+    sortie.on("error", echouer);
+  });
+}
+
+// Après un refus pour taille, le reste du corps n'est pas lu jusqu'au bout
+// (un envoi d'un gigaoctet par morceaux le serait) : la connexion se ferme
+// peu après la réponse. Pas sur-le-champ (« Connection: close ») : mesuré, la
+// requête de Node — celle du relais de La Fusée — échoue alors en EPIPE au
+// lieu de lire le 413, et le poste dirait « réessayez » au lieu de dire le
+// plafond. Le court délai laisse au relais et au navigateur le temps de lire
+// la réponse et de cesser d'envoyer ; Chrome la lit même après la fermeture.
+const ATTENTE_APRES_REFUS = 3000;
+function fermerApresRefus(requete, reponse) {
+  requete.resume();
+  reponse.once("finish", () => {
+    if (requete.complete) return;
+    const delai = setTimeout(() => { if (!requete.complete) requete.destroy(); }, ATTENTE_APRES_REFUS);
+    delai.unref();
+    requete.once("end", () => clearTimeout(delai));
+  });
+}
+
+// La taille annoncée : l'en-tête d'abord, l'adresse à défaut.
+function tailleAnnoncee(requete) {
+  const entete = requete.headers["x-la-barre-taille"];
+  if (entete !== undefined) return entete;
+  const adresse = new URL(requete.url, "http://localhost").searchParams.get("taille");
+  return adresse === null ? undefined : adresse;
+}
+
+async function recevoirMedia(requete, reponse, chemin, cible) {
+  const plafond = estOriginal(chemin) ? PLAFOND_ORIGINAL : PLAFOND;
+  const tropLourd = (limite) => {
+    fermerApresRefus(requete, reponse);
+    json(reponse, 413, { ok: false, code: "TROP_LOURD",
+      plafond_mo: Math.round(limite / 1048576 * 10) / 10,
+      quoi: "Le fichier dépasse " + Math.round(limite / 1048576) + " Mo : rien n'a été écrit." });
+  };
+  // Un corps annoncé trop gros n'est pas reçu.
+  const annonce = Number(requete.headers["content-length"]);
+  if (Number.isFinite(annonce) && annonce > plafond) { tropLourd(plafond); return; }
+
+  await mkdir(dirname(cible), { recursive: true });
+  const provisoire = join(dirname(cible), "." + basename(cible) + ".reception-" + randomUUID());
+  try {
+    let recu;
+    try { recu = await recevoirEnFlux(requete, provisoire, plafond); }
+    catch (e) {
+      if (e.code === "TROP_LOURD") tropLourd(plafond);
+      else if (!reponse.headersSent && !reponse.destroyed) {
+        json(reponse, 400, { ok: false, code: "RECEPTION_INTERROMPUE", quoi: "Le fichier n'est pas arrivé en entier : rien n'a été écrit." });
+      }
+      return;
+    }
+    if (!recu.octets) {
+      json(reponse, 400, { ok: false, code: "FICHIER_VIDE", quoi: "fichier vide — rien n'a été écrit" });
+      return;
+    }
+    let contenu = null;
+    if (recu.tete === "data:") {
+      if (recu.octets > PLAFOND) { tropLourd(PLAFOND); return; }
+      const m = (await readFile(provisoire, "utf8")).match(DONNEE_BASE64);
+      if (!m) {
+        json(reponse, 400, { ok: false, quoi: "ce n'est pas une image ni une vidéo en base64" });
+        return;
+      }
+      contenu = Buffer.from(m[1].replace(/\s+/g, ""), "base64");
+      if (!contenu.length) {
+        json(reponse, 400, { ok: false, quoi: "image vide — rien n'a été écrit" });
+        return;
+      }
+    } else {
+      const taille = tailleAnnoncee(requete);
+      if (taille !== undefined && Number(taille) !== recu.octets) {
+        json(reponse, 400, { ok: false, code: "TAILLE_DIFFERENTE",
+          octets_recus: recu.octets, octets_annonces: Number(taille),
+          quoi: "Le fichier reçu ne fait pas la taille annoncée (" + recu.octets + " octets reçus, " + taille + " annoncés) : rien n'a été écrit." });
+        return;
+      }
+    }
+    await exclusivement(cible, async () => {
+      let version = recu.revision, octets = recu.octets;
+      if (contenu) { await remplacer(cible, contenu); version = revision(contenu); octets = contenu.length; }
+      else await rename(provisoire, cible);
+      json(reponse, 200, { ok: true, octets, revision: version, enregistre_le: null,
+        quand: new Date().toISOString() }, version);
+    });
+  } finally {
+    await unlink(provisoire).catch(() => {});
+  }
+}
+
+// Un arrêt du serveur en pleine réception laisse le fichier provisoire
+// (« .<nom>.reception-<uuid> ») à côté de sa cible. Au démarrage, ceux qui
+// sont plus vieux que le délai de réception (DELAI_RECEPTION) sont retirés :
+// aucune réception ne peut plus les compléter. Rien d'autre n'est retiré :
+// un original remplacé ou orphelin reste où il est (README, « Les médias »).
+const PROVISOIRE = /^\..+\.reception-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+async function balayerReceptions(dossier, avant) {
+  let entrees;
+  try { entrees = await readdir(dossier, { withFileTypes: true }); }
+  catch { return 0; }
+  let retires = 0;
+  for (const e of entrees) {
+    const chemin = join(dossier, e.name);
+    if (e.isDirectory()) { retires += await balayerReceptions(chemin, avant); continue; }
+    if (!e.isFile() || !PROVISOIRE.test(e.name)) continue;
+    try {
+      if ((await stat(chemin)).mtimeMs < avant) { await unlink(chemin); retires++; }
+    } catch { /* déjà retiré */ }
+  }
+  return retires;
 }
 
 function lireCorps(requete) {
@@ -594,7 +783,12 @@ async function partagePdf(projetId) {
   return { ok: true, pdf, enLigne, erreurEnLigne };
 }
 
-const serveur = createServer(async (requete, reponse) => {
+// Un original de 200 Mo met longtemps à monter sur un réseau lent : la
+// réception d'une requête n'est pas coupée au bout de cinq minutes (le défaut
+// de Node), mais au bout d'une heure. L'en-tête, lui, doit toujours arriver
+// dans la minute.
+const DELAI_RECEPTION = 60 * 60 * 1000;
+const serveur = createServer({ requestTimeout: DELAI_RECEPTION }, async (requete, reponse) => {
   reponse.setHeader("X-La-Barre-Runtime", RUNTIME);
   try {
     const url = new URL(requete.url, "http://localhost");
@@ -649,108 +843,89 @@ const serveur = createServer(async (requete, reponse) => {
       return;
     }
 
-    // L'écriture du dépôt, et celle des vignettes.
+    // L'écriture du dépôt, et celle des médias.
     if (requete.method === "PUT" || requete.method === "POST") {
-      const estVignette = vignetteAutorisee(chemin);
-      if (!depotAutorise(chemin) && !publicationAutorisee(chemin) && !estVignette) {
+      const estMedia = vignetteAutorisee(chemin);
+      if (!depotAutorise(chemin) && !publicationAutorisee(chemin) && !estMedia) {
         reponse.writeHead(403, { "Content-Type": "application/json" })
           .end(JSON.stringify({ ok: false,
-            quoi: "seuls les .json de /depots et les images d'/assets/review s'écrivent" }));
+            quoi: "seuls les .json de /depots et les médias d'/assets/review s'écrivent" }));
         return;
       }
+      const cible = join(RACINE, normalize(chemin).replace(/^(\.\.[/\\])+/, ""));
+      if (!cible.startsWith(RACINE)) { reponse.writeHead(403).end("Interdit"); return; }
+
+      // Un média : en flux, jamais lu d'un bloc (recevoirMedia).
+      if (estMedia) { await recevoirMedia(requete, reponse, chemin, cible); return; }
+
       let texte;
       try { texte = await lireCorps(requete); }
       catch { reponse.writeHead(413).end("Corps trop volumineux"); return; }
 
-      // Ce qu'on écrit : des octets d'image, ou un dépôt qui se relit.
-      let contenu, neuf;
-      if (estVignette) {
-        // Le navigateur envoie une donnée « data:image/… ;base64,… » : elle se
-        // range en fichier binaire, pas en texte.
-        const m = texte.match(/^data:(?:image\/[a-z0-9+.-]+|video\/[a-z0-9+.-]+|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i);
-        if (!m) {
-          reponse.writeHead(400, { "Content-Type": "application/json" })
-            .end(JSON.stringify({ ok: false, quoi: "ce n'est pas une image ni une vidéo en base64" }));
-          return;
-        }
-        contenu = Buffer.from(m[1].replace(/\s+/g, ""), "base64");
-        if (!contenu.length) {
-          reponse.writeHead(400, { "Content-Type": "application/json" })
-            .end(JSON.stringify({ ok: false, quoi: "image vide — rien n'a été écrit" }));
-          return;
-        }
-      } else {
-        // Un dépôt illisible ne doit jamais écraser un dépôt lisible.
-        try {
-          neuf = JSON.parse(texte);
-          if (!neuf || typeof neuf !== "object" || Array.isArray(neuf)) throw new Error("objet attendu");
-        }
-        catch {
-          reponse.writeHead(400, { "Content-Type": "application/json" })
-            .end(JSON.stringify({ ok: false, quoi: "JSON illisible — rien n'a été écrit" }));
-          return;
-        }
-        contenu = Buffer.from(texte, "utf8");
-
-
+      // Un dépôt illisible ne doit jamais écraser un dépôt lisible.
+      let neuf;
+      try {
+        neuf = JSON.parse(texte);
+        if (!neuf || typeof neuf !== "object" || Array.isArray(neuf)) throw new Error("objet attendu");
       }
-
-      const cible = join(RACINE, normalize(chemin).replace(/^(\.\.[/\\])+/, ""));
-      if (!cible.startsWith(RACINE)) { reponse.writeHead(403).end("Interdit"); return; }
+      catch {
+        reponse.writeHead(400, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ ok: false, quoi: "JSON illisible — rien n'a été écrit" }));
+        return;
+      }
+      const contenu = Buffer.from(texte, "utf8");
 
       await exclusivement(cible, async () => {
         let ecrit = contenu, version = revision(contenu), references = null;
-        if (!estVignette) {
-          let avant = null, actuel = null;
-          try { avant = await readFile(cible); }
-          catch (e) { if (e.code !== "ENOENT") throw e; }
-          if (avant) {
-            try { actuel = JSON.parse(avant.toString("utf8")); }
-            catch {
-              json(reponse, 409, { ok: false, conflit: true, code: "BASE_ILLISIBLE", quoi: "La base ne peut pas être relue ; elle a été conservée sans remplacement." });
-              return;
-            }
-          }
-          const attendue = requete.headers["if-match"];
-          const creation = requete.headers["if-none-match"] === "*";
-          const base = requete.headers["x-base"];
-          const courante = avant ? revision(avant) : null;
-          const vA = actuel && actuel.enregistre_le;
-          if (avant ? (!attendue && !base && !creation) : !creation) {
-            json(reponse, 428, { ok: false, conflit: true, code: "REVISION_REQUISE", quoi: "La version lue est requise avant la sauvegarde." }, courante);
+        let avant = null, actuel = null;
+        try { avant = await readFile(cible); }
+        catch (e) { if (e.code !== "ENOENT") throw e; }
+        if (avant) {
+          try { actuel = JSON.parse(avant.toString("utf8")); }
+          catch {
+            json(reponse, 409, { ok: false, conflit: true, code: "BASE_ILLISIBLE", quoi: "La base ne peut pas être relue ; elle a été conservée sans remplacement." });
             return;
           }
-          // Une réponse perdue ne transforme pas un geste déjà reçu en échec.
-          if (avant && courante === version && !creation) {
-            json(reponse, 200, { ok: true, dejaRecu: true, revision: courante,
-              enregistre_le: vA || null, octets: avant.length }, courante);
-            return;
-          }
-          const depasse = avant && (creation || (attendue ? attendue !== courante
-            : !vA || base !== vA || (neuf.enregistre_le && new Date(neuf.enregistre_le) < new Date(vA))));
-          if (depasse) {
-            json(reponse, 409, { ok: false, conflit: true, code: "REVISION_DEPASSEE",
-              actuel: vA || null, revision: courante, quoi: "Une autre version a été enregistrée. Vos modifications doivent être rapprochées de cette version." }, courante);
-            return;
-          }
-          const conflit = identifiantsEnConflit(actuel, neuf);
-          if (conflit) {
-            json(reponse, 422, { ok: false, code: conflit.code, identifiants: conflit.identifiants,
-              quoi: "La base n'a pas été remplacée : " + conflit.quoi + " (" + conflit.identifiants.join(", ") + ")." }, courante);
-            return;
-          }
-          const attribution = attribuerReferences(actuel, neuf);
-          if (attribution.refus) {
-            const r = attribution.refus;
-            json(reponse, 422, { ok: false, code: r.code, identifiants: r.identifiants,
-              quoi: "La base n'a pas été remplacée : " + r.quoi + "." }, courante);
-            return;
-          }
-          if (attribution.attribuees.length) {
-            ecrit = Buffer.from(JSON.stringify(neuf, null, 1), "utf8");
-            version = revision(ecrit);
-            references = attribution.attribuees;
-          }
+        }
+        const attendue = requete.headers["if-match"];
+        const creation = requete.headers["if-none-match"] === "*";
+        const base = requete.headers["x-base"];
+        const courante = avant ? revision(avant) : null;
+        const vA = actuel && actuel.enregistre_le;
+        if (avant ? (!attendue && !base && !creation) : !creation) {
+          json(reponse, 428, { ok: false, conflit: true, code: "REVISION_REQUISE", quoi: "La version lue est requise avant la sauvegarde." }, courante);
+          return;
+        }
+        // Une réponse perdue ne transforme pas un geste déjà reçu en échec.
+        if (avant && courante === version && !creation) {
+          json(reponse, 200, { ok: true, dejaRecu: true, revision: courante,
+            enregistre_le: vA || null, octets: avant.length }, courante);
+          return;
+        }
+        const depasse = avant && (creation || (attendue ? attendue !== courante
+          : !vA || base !== vA || (neuf.enregistre_le && new Date(neuf.enregistre_le) < new Date(vA))));
+        if (depasse) {
+          json(reponse, 409, { ok: false, conflit: true, code: "REVISION_DEPASSEE",
+            actuel: vA || null, revision: courante, quoi: "Une autre version a été enregistrée. Vos modifications doivent être rapprochées de cette version." }, courante);
+          return;
+        }
+        const conflit = identifiantsEnConflit(actuel, neuf);
+        if (conflit) {
+          json(reponse, 422, { ok: false, code: conflit.code, identifiants: conflit.identifiants,
+            quoi: "La base n'a pas été remplacée : " + conflit.quoi + " (" + conflit.identifiants.join(", ") + ")." }, courante);
+          return;
+        }
+        const attribution = attribuerReferences(actuel, neuf);
+        if (attribution.refus) {
+          const r = attribution.refus;
+          json(reponse, 422, { ok: false, code: r.code, identifiants: r.identifiants,
+            quoi: "La base n'a pas été remplacée : " + r.quoi + "." }, courante);
+          return;
+        }
+        if (attribution.attribuees.length) {
+          ecrit = Buffer.from(JSON.stringify(neuf, null, 1), "utf8");
+          version = revision(ecrit);
+          references = attribution.attribuees;
         }
         await remplacer(cible, ecrit);
         json(reponse, 200, { ok: true, octets: ecrit.length,
@@ -774,7 +949,10 @@ const serveur = createServer(async (requete, reponse) => {
     }
 
     // Une vidéo ou un son se sert par morceaux : Safari ne lit pas un film servi d'un bloc.
-    if (/^(video|audio)\//.test(TYPES[extname(absolu).toLowerCase()] || "")) {
+    // Un PDF aussi, que le lecteur du navigateur lit par pages ; et tout
+    // original, qui ne se charge jamais d'un bloc en mémoire.
+    const typeServi = TYPES[extname(absolu).toLowerCase()] || "";
+    if (/^(video|audio)\//.test(typeServi) || typeServi === "application/pdf" || estOriginal(chemin)) {
       await servirDisque(requete, reponse, absolu);
       return;
     }
@@ -800,4 +978,5 @@ const serveur = createServer(async (requete, reponse) => {
  * images Docker font pour être jointes à travers leur port publié. */
 serveur.listen(PORT, process.env.HOST || "127.0.0.1", () => {
   console.log(`Processus Matanga — http://localhost:${PORT}`);
+  balayerReceptions(join(RACINE, "assets", "review"), Date.now() - DELAI_RECEPTION).catch(() => {});
 });

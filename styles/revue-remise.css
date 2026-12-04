@@ -105,22 +105,23 @@
  * panneau prend la largeur de la fenêtre sans sa barre de défilement (100 %,
  * pas 100vw) : son bord gauche reste à l'écran. */
 .panneau.cmp-panneau { width: 100%; max-width: 100%; }
-/* Les avis des gestes d'avant passent sous la comparaison et sous la
- * question « Nouveau fichier » : sur un téléphone, ils cachaient la V1, le
- * réglage d'opacité, ou les boutons de la question. Un avis grave (un
+/* Les avis des gestes d'avant passent sous la comparaison, sous la
+ * question « Nouveau fichier » et sous le panneau d'un lot : sur un
+ * téléphone, ils cachaient la V1, le réglage d'opacité, les boutons de la
+ * question, ou une ligne du lot à vérifier avant de le poser. Un avis grave (un
  * enregistrement perdu) ou un refus, lui, reste au-dessus, et seul : les
  * avis d'avant ne remontent pas avec lui, ils restent cachés comme ils
  * l'étaient (sur un téléphone, ils couvraient l'image et la poignée du
  * rideau). Les autres panneaux gardent les avis au-dessus d'eux : un refus y
  * répond souvent à ce qu'on vient d'y saisir. */
-body:has(.cmp-panneau, .vsd) .avis-pile:not(:has(.avis.grave, .avis.refus)) { z-index: 50; }
-body:has(.cmp-panneau, .vsd) .avis-pile:has(.avis.grave, .avis.refus) > .avis:not(.refus) { display: none; }
+body:has(.cmp-panneau, .vsd, .arb) .avis-pile:not(:has(.avis.grave, .avis.refus)) { z-index: 50; }
+body:has(.cmp-panneau, .vsd, .arb) .avis-pile:has(.avis.grave, .avis.refus) > .avis:not(.refus) { display: none; }
 /* Sur un téléphone, les avis graves se tiennent en haut de l'écran : la
  * comparaison et la question descendent sous eux (avis.js mesure leur
  * hauteur), pour que leur titre et leur croix restent lisibles et se
  * touchent. D'un coup, comme la pile. */
 @media (max-width: 800px) {
-  .panneau.cmp-panneau, .panneau:has(.vsd) { top: var(--avis-graves, 0px); transition-property: none; }
+  .panneau.cmp-panneau, .panneau:has(.vsd), .panneau:has(.arb) { top: var(--avis-graves, 0px); transition-property: none; }
 }
 /* La pile change de plan d'un coup. Sous « Réduire les animations », la
  * règle commune donne 1 ms de transition à toute propriété, plan compris :

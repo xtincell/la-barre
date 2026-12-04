@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { bac, semer, projet, livrable, PERSONNES, saisie, soumettre, bouton, cliquer } from './decisions-scenarios.mjs';
 
 const app = fileURLToPath(new URL('../app/', import.meta.url));
+/* Les avis tiennent leurs guillemets et leurs deux-points (O.typo) : on les lit ici sans les espaces insécables. */
+const plat = t => String(t).replace(/\u00a0/g, ' ');
 const saisiePreuve = {
   nom: 'Accusé de réception',
   url: 'https://documents.example.test/remises/42.pdf',
@@ -679,8 +681,9 @@ async function televersement() {
   const x = await installation();
   const { ctx } = x.s;
   x.envois = []; x.toiles = []; x.largeur = 2400;
-  ctx.fetch = (url, o) => {
-    x.envois.push({ url, methode: o.method, corps: o.body });
+  ctx.fetch = (adresse, o) => {
+    const url = String(adresse).split('?')[0];
+    x.envois.push({ url, methode: o.method, corps: o.body, type: (o.headers || {})['Content-Type'] });
     return Promise.resolve(x.reponse || { ok: true, json: () => Promise.resolve({ ok: true }) });
   };
   ctx.FileReader = class { readAsDataURL(f) { setImmediate(() => { this.result = f.donnee; this.onload(); }); } };
@@ -700,10 +703,12 @@ const deposer = (IMAGE, f) => new Promise(r => IMAGE.deposerPreuve(f, r));
 test('une pièce jointe se dépose : la photo réduite à 1800 px, le PDF tel quel, sous un chemin reconnu comme preuve', async () => {
   const x = await televersement();
   const { IMAGE, REMISE } = x.s.ctx;
-  const pdf = await deposer(IMAGE, { name: 'bon-de-livraison.pdf', size: 4096, donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' });
+  const bon = { name: 'bon-de-livraison.pdf', size: 4096, type: 'application/octet-stream', donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' };
+  const pdf = await deposer(IMAGE, bon);
   assert.match(pdf, /^assets\/review\/preuves\/preuve-[a-z0-9]+\.pdf$/);
-  assert.deepEqual(x.envois[0], { url: pdf, methode: 'PUT', corps: 'data:application/pdf;base64,JVBERi0xLjQK' },
-    'le PDF part tel quel, déclaré application/pdf pour le serveur');
+  assert.equal(x.envois[0].corps, bon, 'le PDF part tel quel, en binaire, sans passer par une donnée base64');
+  assert.deepEqual([x.envois[0].url, x.envois[0].methode, x.envois[0].type], [pdf, 'PUT', 'application/pdf'],
+    'déclaré application/pdf pour le serveur, même reçu sans type');
   assert.equal(x.toiles.length, 0, 'un PDF ne passe pas par le canevas');
   assert.ok(REMISE.preuveValide({ type: 'fichier', chemin: pdf }));
   const photo = await deposer(IMAGE, { name: 'BON-SIGNE.PNG', size: 2 * 1048576, donnee: 'data:image/png;base64,iVBORw0K' });
@@ -714,13 +719,13 @@ test('une pièce jointe se dépose : la photo réduite à 1800 px, le PDF tel qu
   assert.deepEqual(x.s.refus, []);
 });
 
-test('une pièce jointe est refusée : extension inconnue, plus de 16 Mo, refus du serveur, vitrine', async () => {
+test('une pièce jointe est refusée : extension inconnue, plus de 24 Mo, refus du serveur, vitrine', async () => {
   const x = await televersement();
   const { IMAGE, DEPOT } = x.s.ctx;
   assert.equal(await deposer(IMAGE, { name: 'bon.heic', size: 1000, donnee: 'data:image/heic;base64,AAAA' }), null);
   assert.match(x.s.refus.at(-1), /photo, une capture ou un PDF/);
-  assert.equal(await deposer(IMAGE, { name: 'bon.pdf', size: 17 * 1048576, donnee: 'data:application/pdf;base64,JVBE' }), null);
-  assert.match(x.s.refus.at(-1), /pèse 17 Mo\. Au-delà de 16 Mo/);
+  assert.equal(await deposer(IMAGE, { name: 'bon.pdf', size: 25 * 1048576, donnee: 'data:application/pdf;base64,JVBE' }), null);
+  assert.match(x.s.refus.at(-1), /pèse 25 Mo\. Au-delà de 24 Mo/);
   assert.equal(x.envois.length, 0, 'rien ne part au serveur');
   x.reponse = { ok: false, json: () => Promise.resolve({ ok: false }) };
   assert.equal(await deposer(IMAGE, { name: 'bon.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' }), null);
@@ -751,16 +756,20 @@ test('« Poser le BAT » range la photo à l’étage du BAT, sans remplacer le 
   assert.equal(ci.vignette, visuel.emplacement);
 });
 
-test('le PDF posé à l’étage du BAT monte sur le serveur comme celui joint à la livraison ; un .ai n’entre que par son nom, et le suivi le dit', async () => {
+test('le PDF posé à l’étage du BAT monte tel quel sous originaux/ ; un .ai n’entre que par son nom, et le suivi le dit', async () => {
   const x = await televersement();
   const { IMAGE, REMISE } = x.s.ctx;
   const dits = [];
   x.s.ctx.AVIS.fait = m => dits.push(m);
   const { ci, p } = x;
-  const pdf = await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-imprimeur.pdf', size: 4096, donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' }, r, false, 'bat'));
+  /* 150 Mo : au-delà des 16 Mo d'avant, sous le plafond d'un original (200 Mo). */
+  const fichier = { name: 'BAT-imprimeur.pdf', size: 150 * 1048576, donnee: 'data:application/octet-stream;base64,JVBERi0xLjQK' };
+  const pdf = await new Promise(r => IMAGE.accueillir(ci, fichier, r, false, 'bat'));
   assert.deepEqual([pdf.type, pdf.nom, pdf.signataire], ['bat', 'BAT-imprimeur.pdf', null]);
-  assert.match(pdf.emplacement, /^assets\/review\/preuves\/preuve-[a-z0-9]+\.pdf$/);
-  assert.deepEqual([x.envois.at(-1).url, x.envois.at(-1).corps], [pdf.emplacement, 'data:application/pdf;base64,JVBERi0xLjQK']);
+  assert.match(pdf.emplacement, /^assets\/review\/originaux\/L-ci-f-[a-z0-9]+\.pdf$/);
+  assert.deepEqual([x.envois.at(-1).url, x.envois.at(-1).corps, x.envois.at(-1).type], [pdf.emplacement, fichier, 'application/pdf'],
+    'le fichier part tel quel, en binaire');
+  assert.equal(x.toiles.length, 0, 'un PDF ne passe pas par le canevas');
   assert.ok(REMISE.fichierServi(pdf.emplacement), 'il s’ouvre depuis le suivi');
   assert.match(dits.at(-1), /se range à côté de la pièce/);
   /* Un .ai ne se regarde pas : rien ne part au serveur, seul son nom entre. */
@@ -779,22 +788,35 @@ test('le PDF posé à l’étage du BAT monte sur le serveur comme celui joint �
   assert.doesNotMatch(suivi.textContent, /sans pièce jointe/);
 });
 
-test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son nom, comme avant, et le dit', async () => {
+test('le PDF posé à l’étage du BAT et refusé par le serveur entre par son nom, comme avant, et dit pourquoi', async () => {
   const x = await televersement();
   const { IMAGE, REMISE } = x.s.ctx;
-  const dits = [];
-  x.s.ctx.AVIS.fait = m => dits.push(m);
+  const dits = [], tons = [];
+  x.s.ctx.AVIS.fait = m => { dits.push(m); tons.push('fait'); };
+  x.s.ctx.AVIS.poser = (m, ton) => { dits.push(m); tons.push(ton); };
   const { ci } = x;
-  x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false }) };
+  x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false, plafond_mo: 2 }) };
   const pdf = await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-imprimeur.pdf', size: 4096, donnee: 'data:application/pdf;base64,JVBERi0xLjQK' }, r, false, 'bat'));
   assert.equal(x.envois.length, 1, 'le dépôt a été tenté');
-  assert.match(x.s.refus.at(-1), /pas été enregistré/, 'le refus du serveur est dit');
   assert.deepEqual([pdf.type, pdf.nom, pdf.emplacement, pdf.signataire], ['bat', 'BAT-imprimeur.pdf', '', null]);
-  assert.match(dits.at(-1), /^«\u00a0BAT-imprimeur\.pdf\u00a0» est au dossier de .*Il n'a pas pu être déposé ici\u00a0: seul son nom entre à la base\./);
+  /* L'avis final dit la raison, au lieu d'effacer le refus qui la disait ;
+   * reposer le même fichier mènerait au même refus : il ne le propose pas. */
+  assert.match(plat(dits.at(-1)), /^« BAT-imprimeur\.pdf » est noté au dossier de .*, sans le fichier : il dépasse 2 Mo, la taille que La Barre accepte ici\. Déposez une version plus légère pour la revue ; le master reste sur le Drive\.$/);
+  assert.equal(tons.at(-1), 'neutre', 'noté sans le fichier : l’avis ne se dit pas en vert');
+  assert.doesNotMatch(dits.at(-1), /Posez-le de nouveau/);
   assert.equal(REMISE.etatPiece(ci).cle, 'bat', 'posé sans signataire, le BAT reste à accorder');
+  /* Refusé faute de réseau, il entre aussi par son nom, et là, le reposer sert. */
+  x.reponse = { ok: false, status: 503, json: () => Promise.reject(new Error('html')) };
+  await new Promise(r => IMAGE.accueillir(ci, { name: 'BAT-reseau.pdf', size: 4096, donnee: 'data:application/pdf;base64,JVBERi0xLjQK' }, r, false, 'bat'));
+  assert.match(plat(dits.at(-1)), /, sans le fichier : il n'a pas pu partir\. Posez-le de nouveau pour qu'il s'ouvre depuis la pièce\.$/);
   /* Dans un lot apparié, le PDF refusé compte comme posé par son nom, pas comme « à poser ». */
+  x.reponse = { ok: false, status: 413, json: () => Promise.resolve({ ok: false, plafond_mo: 2 }) };
   const bilan = await new Promise(r => IMAGE.poserLot([{ l: ci, f: { name: 'BAT-v2.pdf', size: 10, donnee: 'data:application/pdf;base64,JVBE' } }], r));
-  assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0, remplaces: 0 });
+  assert.deepEqual({ ...bilan }, { faits: 1, refuses: 0, nouvelles: 0, joints: 0, remplaces: 0, nonDeposes: 1 });
+  /* Le fichier n'y est pas : il n'est pas compté « au dossier », et le bilan ne se dit pas en vert. */
+  /* Le bilan dit le plafond qui l'a arrêté, et la pièce où il est noté. */
+  assert.equal(plat(dits.at(-1)), '« BAT-v2.pdf » (au-delà des 2 Mo acceptés ici) est noté au dossier de Livrable L-ci, sans le fichier.');
+  assert.equal(tons.at(-1), 'neutre');
 });
 
 test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste à poser »', async () => {
@@ -804,10 +826,12 @@ test('le bilan d’un lot posé s’accorde : « 1 a été refusé — il reste 
   x.s.ctx.AVIS.fait = m => dits.push(m);
   x.reponse = { ok: false, json: () => Promise.resolve({ ok: false }) };
   const image = n => ({ l: x.ci, f: { name: n, size: 3000, donnee: 'data:image/jpeg;base64,/9j/' } });
+  /* L'avis final garde la raison des refus, une fois, sur sa ligne. */
+  const raison = '\nRéessayez dans un instant ; si cela persiste, prévenez la personne qui gère La Barre.';
   await new Promise(r => IMAGE.poserLot([image('kv-gh.jpg')], r));
-  assert.equal(dits.at(-1), '0 fichier est au dossier, 1 a été refusé — il reste à poser.');
+  assert.equal(plat(dits.at(-1)), '0 fichier est au dossier, 1 a été refusé — il reste à poser.' + raison);
   await new Promise(r => IMAGE.poserLot([image('kv-gh.jpg'), image('kv-ci.jpg')], r));
-  assert.equal(dits.at(-1), '0 fichier est au dossier, 2 ont été refusés — ils restent à poser.');
+  assert.equal(plat(dits.at(-1)), '0 fichier est au dossier, 2 ont été refusés — ils restent à poser.' + raison);
 });
 
 test('des fichiers remis déclarés disent par où ils sont partis, « Autre » compris', async () => {
@@ -815,4 +839,24 @@ test('des fichiers remis déclarés disent par où ils sont partis, « Autre » 
   assert.equal(R.envoi('WeTransfer'), 'Fichiers envoyés par WeTransfer');
   assert.equal(R.envoi('Autre'), 'Fichiers envoyés par un autre moyen');
   assert.equal(R.envoi(''), '');
+});
+
+/* Un BAT posé après celui qui a été signé (le nouveau PDF de l'imprimeur,
+ * déposé avec un lot de fichiers) se voit dans « BAT et remise », non signé,
+ * à côté du BAT signé qui reste celui de la remise. */
+test('un BAT déposé après celui qui a été signé se montre, non signé, dans « BAT et remise »', async () => {
+  const { p, ci, R } = await installation();
+  ci.fichiers = [fichier({ id: 'BAT-signe', type: 'bat', emplacement: 'https://documents.example.test/bat/signe.pdf', signataire: 'Imprimerie' })];
+  assert.doesNotMatch(R.suiviPiece(p, ci, () => {}).textContent, /non signé/);
+  ci.fichiers.push({ id: 'BAT-nouveau', type: 'bat', version: 2, nom: 'BAT-affiche-4x3-CI.pdf',
+    emplacement: 'assets/review/originaux/L-ci-f-1.pdf', signataire: null, quand: '2026-11-10T09:00:00.000Z' });
+  const suivi = R.suiviPiece(p, ci, () => {});
+  assert.match(plat(suivi.textContent),
+    /BAT signé · V2.*BAT plus récent, non signé · V2BAT-affiche-4x3-CI\.pdf · déposé le 10 nov\. · le BAT signé reste celui ci-dessusOuvrir ce BAT/);
+  const lien = noeuds(suivi, n => n.tagName === 'A' && n.textContent === 'Ouvrir ce BAT')[0];
+  assert.equal(lien.getAttribute('href'), 'assets/review/originaux/L-ci-f-1.pdf');
+  assert.equal(R.etatPiece(ci).bat.id, 'BAT-signe', 'le BAT signé reste celui de la remise');
+  /* Un BAT non signé plus ancien que le BAT signé ne se redit pas. */
+  ci.fichiers.reverse();
+  assert.doesNotMatch(R.suiviPiece(p, ci, () => {}).textContent, /non signé/);
 });

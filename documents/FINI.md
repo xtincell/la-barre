@@ -17,7 +17,7 @@ node --check servir.mjs
 for f in app/*.js; do node --check "$f" || exit; done
 npm run test:persistance && npm run test:manuel && npm run test:marches
 npm run test:provenances && npm run test:decisions && npm run test:bilan
-npm run test:radar && npm run test:vitrine
+npm run test:radar && npm run test:vitrine && npm run test:fichiers
 BROWSER_CHANNEL=chrome npm run test:recette   # la mesure des captures demande un navigateur
 node --test tests/bilan-delai.test.mjs tests/ecarts.test.mjs tests/registre-radar.test.mjs
 node --test tests/approches.test.mjs tests/entreprise.test.mjs

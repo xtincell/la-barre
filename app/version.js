@@ -69,7 +69,9 @@ window.VERSION = (function () {
   var VISUEL = { vignette: 1, review: 1, hd: 1, original: 1, pages: 1 };
   function instantane(o) {
     var g = {};
-    var visuel = { vignette: o.vignette, review: o.review };
+    /* Tout le visuel, avec son rendu HD et son original : la version le
+     * reconnaît à la source que la revue en montre (IMAGE.source). */
+    var visuel = { vignette: o.vignette, review: o.review, hd: o.hd, original: o.original };
     var suivant = !!(window.VERSIONS && VERSIONS.posteApres && VERSIONS.projetDe(o)
       && VERSIONS.posteApres(o, num(o), visuel) && !(VERSIONS.recu && VERSIONS.recu(o, num(o), visuel)));
     ["idee", "campagne", "signature", "titre", "concept", "accroches", "sacrifice",

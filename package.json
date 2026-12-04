@@ -16,6 +16,7 @@
     "test:radar": "node --test tests/radar-decisions.test.mjs",
     "test:vitrine": "node --test tests/vitrine.test.mjs",
     "test:recette": "node --test tests/usage-reel.test.mjs tests/recette-captures.test.mjs tests/recette-mesure.test.mjs",
+    "test:fichiers": "node --test tests/televersement.test.mjs tests/fichiers.test.mjs",
     "vitrine:base": "node outils/vitrine-base.mjs",
     "vitrine:visuels": "node outils/visuels-demo.mjs",
     "usage:reel": "node outils/usage-reel.mjs",
