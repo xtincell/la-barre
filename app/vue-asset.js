@@ -35,9 +35,33 @@ window.VUE_ASSET = (function () {
     return true;
   }
 
+  /* La page de pièce à l'écran. Un envoi long (un film de 150 Mo) peut finir
+   * après qu'on a changé d'onglet, de « Visuels et fichiers » à « Critères
+   * et décision » : la page d'où il est parti n'est plus à l'écran. Elle ne
+   * se redessine pas, et ne mène nulle part ; c'est celle qu'on regarde qui
+   * se redessine, si elle montre la même pièce, en suivant la version comme
+   * elle le fait d'ordinaire. */
+  var affichee = null;
+
   function page(p, l, apres, modeInitial, numero) {
     var mode = ONGLETS.some(function (x) { return x.cle === modeInitial; }) ? modeInitial : "poser";
     var zone = el("div.asset-page");
+    function rafraichir() {
+      if (zone.isConnected === false) {
+        if (affichee && affichee.zone !== zone && affichee.l === l.id && affichee.zone.isConnected) affichee.rafraichir();
+        return;
+      }
+      var reprendreFocus = zone.contains(document.activeElement);
+      dessiner();
+      if (reprendreFocus) {
+        var cible = zone.querySelector(".rvp-action, .remise-suivi > button.b.or")
+          || zone.querySelector(".rvp-etat, .remise-tete h3")
+          || zone.querySelector(".onglet[aria-current]");
+        if (cible) { if (cible.tabIndex < 0) cible.tabIndex = -1; cible.focus(); }
+      }
+      if (apres) apres();
+    }
+    affichee = { zone: zone, l: l.id, rafraichir: rafraichir };
     /* Ouverte sur la version en cours, la page la suit : un fichier déposé
      * comme V2 depuis la V1 mène à la V2, pas à l'historique de la V1 ; une
      * V2 ouverte par « Nouvelle version », pas encore soumise, aussi. Un
@@ -62,17 +86,6 @@ window.VUE_ASSET = (function () {
       }
       var historique = numero && String(actuelle) !== String(numero)
         && (!courante || String(courante.numero) !== String(numero));
-      function rafraichir() {
-        var reprendreFocus = zone.contains(document.activeElement);
-        dessiner();
-        if (reprendreFocus) {
-          var cible = zone.querySelector(".rvp-action, .remise-suivi > button.b.or")
-            || zone.querySelector(".rvp-etat, .remise-tete h3")
-            || zone.querySelector(".onglet[aria-current]");
-          if (cible) { if (cible.tabIndex < 0) cible.tabIndex = -1; cible.focus(); }
-        }
-        if (apres) apres();
-      }
       zone.appendChild(historique ? archive(projet, livrable, numero, lien)
         : mode === "juger" ? revue(projet, livrable, courante, lien, rafraichir)
         : mode === "remise" ? remise(projet, livrable, lien, rafraichir)

@@ -1208,13 +1208,42 @@ try {
     await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/6');
     await toileHd.waitFor();
     assert.equal(await toileHd.getAttribute('src'), avecGif.review, 'La revue montre le GIF, animé');
+    // Un film long à partir : on passe à « Critères et décision » pendant son
+    // envoi. À la réception, c'est la page qu'on regarde qui se redessine,
+    // sans ramener à « Visuels et fichiers ».
+    let lacherFilm = null;
+    const filmRetenu = new Promise(r => { lacherFilm = r; });
+    const retenir = async route => {
+      if (route.request().method() === 'PUT') await filmRetenu;
+      await route.continue();
+    };
+    await principal.route('**/assets/review/originaux/*.mp4', retenir);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixFilm] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    await choixFilm.setFiles({ name: 'spot-revue.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(3 * 1024 * 1024) });
+    await principal.locator('.avis.suivi').getByText('Envoi de « spot-revue.mp4 »', { exact: false }).waitFor();
+    await principal.getByRole('navigation', { name: 'Vues du livrable' })
+      .getByRole('link', { name: 'Critères et décision', exact: true }).click();
+    await principal.waitForURL('**/L-demo/juger/6');
+    await toileHd.waitFor();
+    assert.equal(await toileHd.getAttribute('src'), avecGif.review, 'Pendant l’envoi, la revue montre encore le GIF');
+    lacherFilm();
+    await principal.getByText('« spot-revue.mp4 » est au dossier', { exact: false }).waitFor();
+    const avecFilm = await livrableServi();
+    assert.match(avecFilm.review, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.mp4$/);
+    await principal.locator('.rvp-plan .rvp-toile .v-film').waitFor();
+    assert.equal(await principal.locator('.rvp-plan .rvp-toile img[src="' + avecGif.review + '"]').count(), 0,
+      'La revue qu’on regarde montre le film reçu, plus le GIF');
+    assert.match(principal.url(), /\/L-demo\/juger\/6$/, 'On reste sur « Critères et décision »');
+    await principal.unroute('**/assets/review/originaux/*.mp4', retenir);
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));
