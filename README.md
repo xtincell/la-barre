@@ -683,7 +683,8 @@ photo est plus large, un rendu de revue de 2 400 px en qualité 0,85 (`hd`,
 `<vignette>-hd.jpg`), que la revue, le zoom, l'annotation, la comparaison et
 l'export PowerPoint préfèrent. Un film (`.mp4`, `.webm`, `.mov`, `.m4v`), un
 GIF et un PDF montent tels quels sous `assets/review/originaux/`
-(`review` et `original`, ou `vignette` et `original` pour un GIF). Devenu
+(`review` et `original` ; pour un GIF que le navigateur ne décode pas,
+`vignette` et `original`). Devenu
 visuel, un film prend pour affiche (`vignette`) sa première image, que le
 poste tire du fichier local et rend en vignette ; un film que le navigateur
 ne lit pas garde l'affiche d'avant. Un GIF devenu visuel garde sa première
