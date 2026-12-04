@@ -758,6 +758,22 @@ test('le bilan d’un lot compte à part ce qui est noté sans le fichier, sur u
   assert.equal(nav.tons.pop(), 'fait');
 });
 
+/* Deux variantes posées dans un même lot sur une pièce dont la V1 attend
+ * sa décision avec son visuel : seule la dernière en reste le visuel. Le
+ * bilan ne dit pas que la première « remplace » aussi le visuel. */
+test('le bilan d’un lot ne dit remplaçant que le dernier de deux visuels posés sur la même pièce', async () => {
+  const { s, l, IMAGE } = await installation([livrable('L', { nom: 'KV GH', version: 1,
+    versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z' }], vignette: 'assets/review/livrables/L-v1.jpg' })]);
+  const nav = navigateur(s);
+  const bilan = await new Promise(r => IMAGE.poserLot([
+    { f: { name: 'kv-gh-variante-A.jpg', type: 'image/jpeg', size: Mo }, l },
+    { f: { name: 'kv-gh-variante-B.jpg', type: 'image/jpeg', size: Mo }, l }], r));
+  assert.deepEqual([bilan.faits, bilan.remplaces], [2, 2]);
+  assert.equal(plat(nav.faits.pop()), '2 fichiers sont au dossier. « kv-gh-variante-B.jpg » remplace le visuel de la V1 de KV GH, '
+    + 'toujours en attente de décision ; « kv-gh-variante-A.jpg » reste parmi ses fichiers.');
+  assert.equal(l.vignette, nav.envois.filter(e => !/-hd\.jpg$/.test(e.chemin)).at(-1).chemin, 'B est le visuel');
+});
+
 test('un PDF n’est rangé au BAT que si son nom le dit ; « Poser le BAT » le range toujours au BAT', async () => {
   const { s, l, IMAGE } = await installation();
   navigateur(s);

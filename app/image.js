@@ -1358,12 +1358,22 @@ window.IMAGE = (function () {
         if (nouvelles) dit.push((nouvelles > 1 ? nouvelles + " pièces passent" : "1 pièce passe") + " à la version suivante.");
         if (joints) dit.push((joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint") + " à une version validée, sans en changer le visuel.");
         /* Un visuel remplacé sur une version qui attend sa décision se nomme,
-         * comme pour un fichier déposé seul ; au-delà de deux, il se compte. */
-        if (remplaces.length > 2) dit.push(remplaces.length + " visuels sont remplacés sur des versions en attente de décision.");
-        else remplaces.forEach(function (r) {
-          dit.push(cite(r.nom) + " remplace le visuel de la\u00a0V" + r.numero + " " + titreDe(r.l) + ", toujours en attente de décision.");
+         * comme pour un fichier déposé seul ; au-delà de deux, il se compte.
+         * Deux fichiers du lot sur la même pièce : seul le dernier en reste
+         * le visuel, et c'est lui qui se nomme ; l'autre reste parmi ses
+         * fichiers (plus bas), sans se dire remplaçant. */
+        var dernierRemplace = {};
+        remplaces.forEach(function (r) { dernierRemplace[r.l.id] = r; });
+        var remplacesVus = remplaces.filter(function (r) { return dernierRemplace[r.l.id] === r; });
+        if (remplacesVus.length > 2) dit.push(remplacesVus.length + " visuels sont remplacés sur des versions en attente de décision.");
+        else remplacesVus.forEach(function (r) {
+          var autres = visuels[r.l.id] ? visuels[r.l.id].noms.filter(function (n) { return n !== r.nom; }).map(cite) : [];
+          dit.push(cite(r.nom) + " remplace le visuel de la\u00a0V" + r.numero + " " + titreDe(r.l) + ", toujours en attente de décision"
+            + (autres.length ? " ; " + autres.join(", ") + (autres.length > 1 ? " restent" : " reste") + " parmi ses fichiers." : "."));
         });
-        pieces.filter(function (id) { return visuels[id].noms.length > 1; }).forEach(function (id) {
+        pieces.filter(function (id) {
+          return visuels[id].noms.length > 1 && !(remplacesVus.length <= 2 && dernierRemplace[id]);
+        }).forEach(function (id) {
           var v = visuels[id], noms = v.noms.map(cite), dernier = noms.pop();
           dit.push(dernier + " devient le visuel " + titreDe(v.l) + " ; "
             + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.");
