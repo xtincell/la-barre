@@ -234,6 +234,11 @@ test('AVIS : le texte suit la typographie française, quel que soit l’avis', a
   assert.equal(texte(avis), '«\u00a0kv-gh-variante-B.jpg\u00a0» remplace «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: demandé «\u00a0Agrandir le logo\u00a0».');
   const noms = avis.querySelector('.avis-t').childNodes.filter(n => n.classList && n.classList.contains('nom-cite'));
   assert.deepEqual(noms.map(n => n.textContent), ['«\u00a0kv-gh-variante-B.jpg\u00a0»', '«\u00a0kv-gh-variante-A.jpg\u00a0»']);
+  /* La virgule qui suit un nom cité tient avec lui : elle ne commence jamais une ligne. */
+  const liste = d.A.fait('« kv-gh-a.jpg », « kv-gh-b.jpg » sont joints à la V1.');
+  assert.equal(texte(liste), '«\u00a0kv-gh-a.jpg\u00a0», «\u00a0kv-gh-b.jpg\u00a0» sont joints à la V1.');
+  assert.deepEqual(liste.querySelector('.avis-t').childNodes.filter(n => n.classList && n.classList.contains('nom-cite')).map(n => n.textContent),
+    ['«\u00a0kv-gh-a.jpg\u00a0»,', '«\u00a0kv-gh-b.jpg\u00a0»']);
   /* Le suivi d'un envoi aussi ; son texte se récrit (redire) sans toucher à
    * la barre que l'envoi y a ajoutée. */
   const suivi = d.A.suivi('Envoi de « kv-gh-variante-B.jpg » (3 Mo)…');

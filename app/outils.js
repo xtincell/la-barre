@@ -133,9 +133,11 @@ window.O = (function () {
   /* La typographie d'un texte montré (typo), avec ses noms de fichiers cités
    * tenus d'un bloc : « kv-gh-variante-B.jpg » passe entier à la ligne
    * suivante au lieu de se couper sur un trait d'union, et ne se coupe que
-   * s'il est plus long qu'elle (.nom-cite). Le texte copié garde ses traits
-   * d'union. Rend le texte, ou une liste de textes et de nœuds pour el. */
-  var NOM_CITE = /(«\u00a0[^\s«»]+\.[A-Za-z0-9]{2,5}\u00a0»)/;
+   * s'il est plus long qu'elle (.nom-cite). La virgule ou le point qui le
+   * suit tient avec lui : « a.jpg », « b.jpg » ne laissait pas sa virgule
+   * seule en tête de ligne. Le texte copié garde ses traits d'union. Rend le
+   * texte, ou une liste de textes et de nœuds pour el. */
+  var NOM_CITE = /(«\u00a0[^\s«»]+\.[A-Za-z0-9]{2,5}\u00a0»[,.]?)/;
   function typoNoms(t) {
     var s = typo(t);
     if (typeof s !== "string") return s;
