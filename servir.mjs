@@ -514,7 +514,10 @@ function estOriginal(chemin) {
 //
 // Un poste qui annonce la taille de son fichier (X-La-Barre-Taille) voit
 // refuser un corps qui n'a pas cette taille : un relais qui l'aurait lu comme
-// du texte l'aurait abîmé.
+// du texte l'aurait abîmé, ou coupé à sa propre limite. La taille vient aussi
+// dans l'adresse (« ?taille=N ») : un relais qui ne transmet pas l'en-tête
+// recopie l'adresse telle quelle (La Fusée avant sa version qui le connaît,
+// ou revenue à elle), et le corps coupé y est refusé de même.
 const DONNEE_BASE64 = /^data:(?:image\/[a-z0-9+.-]+|video\/[a-z0-9+.-]+|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/i;
 
 function recevoirEnFlux(requete, provisoire, plafond) {
@@ -575,6 +578,14 @@ function fermerApresRefus(requete, reponse) {
   });
 }
 
+// La taille annoncée : l'en-tête d'abord, l'adresse à défaut.
+function tailleAnnoncee(requete) {
+  const entete = requete.headers["x-la-barre-taille"];
+  if (entete !== undefined) return entete;
+  const adresse = new URL(requete.url, "http://localhost").searchParams.get("taille");
+  return adresse === null ? undefined : adresse;
+}
+
 async function recevoirMedia(requete, reponse, chemin, cible) {
   const plafond = estOriginal(chemin) ? PLAFOND_ORIGINAL : PLAFOND;
   const tropLourd = (limite) => {
@@ -617,7 +628,7 @@ async function recevoirMedia(requete, reponse, chemin, cible) {
         return;
       }
     } else {
-      const taille = requete.headers["x-la-barre-taille"];
+      const taille = tailleAnnoncee(requete);
       if (taille !== undefined && Number(taille) !== recu.octets) {
         json(reponse, 400, { ok: false, code: "TAILLE_DIFFERENTE",
           octets_recus: recu.octets, octets_annonces: Number(taille),

@@ -195,10 +195,24 @@ test('un corps vide, abîmé en route ou interrompu ne laisse aucun fichier', as
   const dit = await abime.json();
   assert.deepEqual([dit.code, dit.octets_recus, dit.octets_annonces], ['TAILLE_DIFFERENTE', 4096, 5000],
     'le poste lit ce qui est arrivé, pour le dire sans proposer de reposer le fichier');
+  /* Un relais qui ne transmet pas l'en-tête (La Fusée avant sa version qui le
+   * connaît, ou revenue à elle) recopie l'adresse : la taille qu'elle annonce
+   * départage aussi un corps coupé à 16 Mio. */
+  const tronque = await put('/assets/review/originaux/tronque.mp4?taille=5000', octets(4096), { 'Content-Type': 'video/mp4' });
+  assert.equal(tronque.status, 400);
+  const ditTronque = await tronque.json();
+  assert.deepEqual([ditTronque.code, ditTronque.octets_recus, ditTronque.octets_annonces], ['TAILLE_DIFFERENTE', 4096, 5000]);
+  const entier = octets(4096, 3);
+  assert.equal((await put('/assets/review/originaux/entier.mp4?taille=4096', entier, { 'Content-Type': 'video/mp4' })).status, 200);
+  assert.ok((await readFile(join(root, 'assets', 'review', 'originaux', 'entier.mp4'))).equals(entier),
+    'reçu en entier, il s’écrit sous son chemin, sans l’adresse');
+  /* L'en-tête, quand il est là, passe devant l'adresse. */
+  assert.equal((await put('/assets/review/originaux/entete.mp4?taille=1', entier,
+    { 'Content-Type': 'video/mp4', 'X-La-Barre-Taille': '4096' })).status, 200);
   /* La connexion coupée en plein envoi. */
   await brut('/assets/review/originaux/coupe.mov', [octets(2 * Mo)], { couper: true });
   for (let i = 0; i < 40 && (await provisoires()).length; i++) await new Promise(r => setTimeout(r, 25));
-  for (const nom of ['vide.mov', 'abime.mov', 'coupe.mov'])
+  for (const nom of ['vide.mov', 'abime.mov', 'tronque.mp4', 'coupe.mov'])
     await assert.rejects(stat(join(root, 'assets', 'review', 'originaux', nom)), { code: 'ENOENT' }, nom);
   assert.deepEqual(await provisoires(), []);
   /* Et le serveur répond toujours. */

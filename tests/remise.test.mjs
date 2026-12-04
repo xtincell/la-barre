@@ -681,7 +681,8 @@ async function televersement() {
   const x = await installation();
   const { ctx } = x.s;
   x.envois = []; x.toiles = []; x.largeur = 2400;
-  ctx.fetch = (url, o) => {
+  ctx.fetch = (adresse, o) => {
+    const url = String(adresse).split('?')[0];
     x.envois.push({ url, methode: o.method, corps: o.body, type: (o.headers || {})['Content-Type'] });
     return Promise.resolve(x.reponse || { ok: true, json: () => Promise.resolve({ ok: true }) });
   };

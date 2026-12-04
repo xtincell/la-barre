@@ -243,7 +243,15 @@ window.IMAGE = (function () {
     var binaire = typeof Blob !== "undefined" && corps instanceof Blob;
     var entetes = { "Content-Type": typeof corps === "string" ? "text/plain"
       : type || corps.type || "application/octet-stream" };
-    if (binaire) entetes["X-La-Barre-Taille"] = String(corps.size);
+    /* La taille annoncée part aussi dans l'adresse : un relais qui ne
+     * transmet pas l'en-tête la recopie, et le serveur refuse de même un
+     * corps coupé en route (servir.mjs, tailleAnnoncee). Le fichier s'écrit
+     * sous son chemin, sans elle. */
+    var adresseEnvoi = chemin;
+    if (binaire) {
+      entetes["X-La-Barre-Taille"] = String(corps.size);
+      adresseEnvoi = chemin + (String(chemin).indexOf("?") === -1 ? "?" : "&") + "taille=" + corps.size;
+    }
     var suivi = binaire && corps.size >= SUIVI_OCTETS ? progression(nom, corps.size) : null;
     /* La durée de l'envoi : un relais qui coupe au bout d'une minute se
      * reconnaît à elle (voir repli, dans accueillir). */
@@ -268,7 +276,7 @@ window.IMAGE = (function () {
     }
     if (typeof XMLHttpRequest !== "undefined") {
       var x = new XMLHttpRequest();
-      x.open("PUT", chemin);
+      x.open("PUT", adresseEnvoi);
       Object.keys(entetes).forEach(function (k) { x.setRequestHeader(k, entetes[k]); });
       if (suivi && x.upload) x.upload.onprogress = function (e) { if (e.lengthComputable) suivi.avance(e.loaded, e.total); };
       x.onload = function () {
@@ -280,7 +288,7 @@ window.IMAGE = (function () {
       x.send(corps);
       return;
     }
-    fetch(chemin, { method: "PUT", headers: entetes, body: corps })
+    fetch(adresseEnvoi, { method: "PUT", headers: entetes, body: corps })
       .then(function (r) {
         var statut = r.status || (r.ok ? 200 : 500);
         /* Une réponse qui n'est pas du JSON : le texte d'un refus du relais. */

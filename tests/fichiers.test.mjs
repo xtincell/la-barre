@@ -44,8 +44,11 @@ function navigateur(s, o = {}) {
   };
   s.ctx.FileReader = class { readAsDataURL(f) { this.result = 'data:' + (f.type || 'application/octet-stream') + ';base64,AAAA'; this.onload(); } };
   s.ctx.Image = class { set src(v) { this.width = o.largeur || 4000; this.height = 3000; this.onload(); } };
-  s.ctx.fetch = (chemin, x) => {
-    envois.push({ chemin, corps: x.body, entetes: x.headers || {} });
+  /* L'adresse d'un envoi binaire porte sa taille (« ?taille=N ») : le
+   * chemin du fichier est ce qui la précède. */
+  s.ctx.fetch = (adresse, x) => {
+    const chemin = String(adresse).split('?')[0];
+    envois.push({ chemin, adresse, corps: x.body, entetes: x.headers || {} });
     const r = o.reponse ? o.reponse(chemin) : null;
     return Promise.resolve(r || { ok: true, json: () => Promise.resolve({ ok: true }) });
   };
@@ -262,7 +265,7 @@ test('un gros envoi montre sa progression, puis la retire', async () => {
   s.ctx.AVIS.retirer = n => retires.push(n);
   s.ctx.XMLHttpRequest = class {
     constructor() { this.upload = {}; this.entetes = {}; }
-    open(methode, chemin) { Object.assign(this, { methode, chemin }); }
+    open(methode, adresse) { Object.assign(this, { methode, adresse, chemin: adresse.split('?')[0] }); }
     setRequestHeader(k, v) { this.entetes[k] = v; }
     send(corps) {
       requetes.push(this);
@@ -276,6 +279,8 @@ test('un gros envoi montre sa progression, puis la retire', async () => {
   assert.equal(requetes.length, 1);
   assert.deepEqual([requetes[0].methode, requetes[0].entetes['Content-Type'], requetes[0].entetes['X-La-Barre-Taille']],
     ['PUT', 'video/quicktime', String(3 * Mo)]);
+  assert.equal(requetes[0].adresse, requetes[0].chemin + '?taille=' + 3 * Mo,
+    'la taille part aussi dans l’adresse, pour un relais qui ne transmet pas l’en-tête');
   assert.equal(avis[0].texte, 'Envoi de «\u00a0spot.mov\u00a0» (3\u00a0Mo)…');
   assert.equal(requetes[0].progres, 'Envoi de «\u00a0spot.mov\u00a0» (3\u00a0Mo)\u00a0: 50\u00a0%');
   assert.equal(ligne.barre.value, 50);

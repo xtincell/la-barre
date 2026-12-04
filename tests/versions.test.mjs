@@ -465,7 +465,7 @@ test('un dépôt propose la version suivante quand la version est jugée ou a d�
 function televerser(s) {
   const envois = [];
   s.ctx.FileReader = class { readAsDataURL() { this.result = 'data:video/mp4;base64,AAAA'; this.onload(); } };
-  s.ctx.fetch = (chemin, o) => { envois.push([chemin, o.method]); return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) }); };
+  s.ctx.fetch = (adresse, o) => { envois.push([String(adresse).split('?')[0], o.method]); return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) }); };
   return envois;
 }
 const attendre = () => new Promise(r => setTimeout(r, 5));
@@ -695,7 +695,8 @@ function navigateur(s, o = {}) {
   s.ctx.Image = class {
     set src(v) { if (o.casse) { this.onerror(); return; } this.width = o.largeur || 4000; this.height = 3000; this.onload(); }
   };
-  s.ctx.fetch = (chemin, x) => {
+  s.ctx.fetch = (adresse, x) => {
+    const chemin = String(adresse).split('?')[0];
     envois.push([chemin, x.method, x.body, x.headers || {}]);
     const r = o.reponse ? o.reponse(chemin) : null;
     return Promise.resolve(r || { ok: true, json: () => Promise.resolve({ ok: true }) });

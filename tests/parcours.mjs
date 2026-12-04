@@ -1217,7 +1217,9 @@ try {
       if (route.request().method() === 'PUT') await filmRetenu;
       await route.continue();
     };
-    await principal.route('**/assets/review/originaux/*.mp4', retenir);
+    // L'adresse d'un envoi porte sa taille (« ?taille=N ») : le motif la tolère.
+    const filmEnvoye = /\/assets\/review\/originaux\/[^/?]+\.mp4(\?|$)/;
+    await principal.route(filmEnvoye, retenir);
     await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
     const [choixFilm] = await Promise.all([principal.waitForEvent('filechooser'),
       principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
@@ -1236,7 +1238,7 @@ try {
     assert.equal(await principal.locator('.rvp-plan .rvp-toile img[src="' + avecGif.review + '"]').count(), 0,
       'La revue qu’on regarde montre le film reçu, plus le GIF');
     assert.match(principal.url(), /\/L-demo\/juger\/6$/, 'On reste sur « Critères et décision »');
-    await principal.unroute('**/assets/review/originaux/*.mp4', retenir);
+    await principal.unroute(filmEnvoye, retenir);
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }

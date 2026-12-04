@@ -154,7 +154,8 @@ Le serveur :
   puis renommé : jusqu'à `LA_BARRE_PLAFOND_MO` (200 Mo par défaut) sous
   `assets/review/originaux/`, 24 Mo ailleurs ; au-delà, `413` avec le plafond
   (`plafond_mo`), et rien n'est écrit. L'en-tête facultatif `X-La-Barre-Taille`
-  fait refuser (`400`, `TAILLE_DIFFERENTE`, avec `octets_recus` et
+  (ou, à défaut, le paramètre `?taille=N` de l'adresse, qu'un relais recopie
+  même quand il ne transmet pas l'en-tête) fait refuser (`400`, `TAILLE_DIFFERENTE`, avec `octets_recus` et
   `octets_annonces`) un corps qui n'a pas la taille annoncée : un relais l'a
   coupé, et le poste note le fichier sans lui, sans proposer de le reposer. Une donnée
   `data:…;base64,…` est encore reçue, dans la limite de 24 Mo. La réception
