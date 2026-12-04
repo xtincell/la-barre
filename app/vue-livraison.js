@@ -305,7 +305,7 @@ window.VUE_LIVRAISON = (function () {
       return el("div.arb-l." + (reste ? "reste" : x.etat), {},
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
-          el("span.arb-e", {}, O.typo(x.etat === "sur" ? "appariement sûr" + issueSure(x)
+          el("span.arb-e", {}, (O.typoNoms || O.typo)(x.etat === "sur" ? "appariement sûr" + issueSure(x)
             : autre ? "même pièce que " + cite(autre.f.name) + issueDouble(x.l)
             : x.etat === "hesite" ? "deux cases se valent — tranchez"
             : reste ? "ne ressemble à aucune autre pièce : reste sur " + cite(nomIci)

@@ -226,4 +226,13 @@ test('AVIS : le texte suit la typographie française, quel que soit l’avis', a
     'sans espace avant, rien ne change');
   assert.equal(texte(d.A.action('« kv.jpg » est au dossier.', 'Annuler', null, 0)), '«\u00a0kv.jpg\u00a0» est au dossier.');
   assert.equal(texte(d.A.attente('Préparation de « kv.png »…')), 'Préparation de «\u00a0kv.png\u00a0»…');
+  /* Un nom de fichier cité se tient d'un bloc (.nom-cite) : il ne se coupe
+   * pas sur un trait d'union. Une phrase citée, non ; le texte lu ne change pas. */
+  const avis = d.A.fait('« kv-gh-variante-B.jpg » remplace « kv-gh-variante-A.jpg » : demandé « Agrandir le logo ».');
+  assert.equal(texte(avis), '«\u00a0kv-gh-variante-B.jpg\u00a0» remplace «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: demandé «\u00a0Agrandir le logo\u00a0».');
+  const noms = avis.querySelector('.avis-t').childNodes.filter(n => n.classList && n.classList.contains('nom-cite'));
+  assert.deepEqual(noms.map(n => n.textContent), ['«\u00a0kv-gh-variante-B.jpg\u00a0»', '«\u00a0kv-gh-variante-A.jpg\u00a0»']);
+  /* Le suivi d'un envoi garde un seul texte, que la progression récrit. */
+  const suivi = d.A.suivi('Envoi de « kv-gh-variante-B.jpg » (3 Mo)…');
+  assert.deepEqual(suivi.querySelector('.avis-t').childNodes.map(n => n.textContent), ['Envoi de «\u00a0kv-gh-variante-B.jpg\u00a0» (3 Mo)…']);
 });

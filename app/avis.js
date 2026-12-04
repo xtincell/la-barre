@@ -23,8 +23,12 @@ window.AVIS = (function () {
   /* Le texte d'un avis suit la typographie française, comme le reste de
    * l'outil : une espace insécable avant « : ; ? ! » et dans les guillemets.
    * À 390 px, « : la pièce a changé depuis » commençait une ligne de l'avis
-   * grave. */
-  function dit(texte) { return typeof texte === "string" ? O.typo(texte) : texte; }
+   * grave. Un nom de fichier cité ne se coupe pas sur un trait d'union
+   * (O.typoNoms). */
+  function dit(texte) {
+    if (typeof texte !== "string") return texte;
+    return O.typoNoms ? O.typoNoms(texte) : O.typo(texte);
+  }
 
   function poser(texte, ton, duree) {
     var n = el("div.avis." + (ton || "neutre"), {},

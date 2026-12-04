@@ -806,6 +806,8 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
     'appariement sûr',
     'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: le dernier de la liste en devient le visuel, l\'autre reste dans ses fichiers',
     'ne ressemble à aucune autre pièce\u00a0: reste sur «\u00a0Key visual master · Orvelle\u00a0»'], 'les deux-points tiennent à ce qui les précède');
+  assert.deepEqual(tous(lignes[1], e => e.className === 'nom-cite').map(n => n.textContent), ['«\u00a0kv-gh-variante-A.jpg\u00a0»'],
+    'le nom du fichier cité se tient d’un bloc, sans se couper sur un trait d’union ; celui d’une pièce, non');
   assert.deepEqual(bannieres.at(-1), { ton: '', texte: '1 fichier trouve sa case, 1 va sur une pièce qu\'un autre fichier du lot vise aussi, '
     + '1 ne ressemble à aucune autre pièce et reste sur «\u00a0Key visual master · Orvelle\u00a0».  Rien n\'est posé tant que vous n\'avez pas validé\u00a0: '
     + 'un artwork rangé sous le mauvais SKU s\'imprime.' });
