@@ -1269,6 +1269,11 @@
  * propre fond : la boîte qui le porte est sombre dans une liste, claire dans
  * la revue, et le message doit se lire dans les deux. */
 .v-illisible { margin: 0; padding: 1rem; background: var(--surface-1); color: var(--clair); border-radius: 4px; font-size: var(--t-meta); line-height: 1.45; }
+/* « Film », « GIF animé » sur l'image fixe d'une liste (IMAGE.vignette). */
+.vignette:has(> .v-genre) { position: relative; }
+.v-genre { position: absolute; left: .35rem; bottom: .35rem; padding: .1rem .4rem; border-radius: 3px;
+  background: rgba(14,15,17,.78); color: #fff; font-size: var(--t-micro); line-height: var(--lh-micro);
+  letter-spacing: var(--ls-micro); font-weight: 600; pointer-events: none; }
 .v-illisible a { color: inherit; }
 .v-illisible .b { margin-top: .5rem; }
 

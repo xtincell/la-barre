@@ -542,13 +542,26 @@ window.IMAGE = (function () {
     return vignette(objet, taille);
   }
 
+  /* Ce que l'image fixe d'une liste ne dit pas : la pièce est un film, ou
+   * un GIF animé. Sur la planche, l'affiche d'un film et la première image
+   * d'un GIF se lisaient comme des photos. */
+  function genre(objet) {
+    if (!objet) return null;
+    if (estVideo(objet.review) || estVideo(objet.production)) return "Film";
+    return /\.gif$/i.test(String(objet.review || objet.original || "").split("?")[0]) ? "GIF animé" : null;
+  }
+
   /* La vignette d'un objet, ou son absence dite franchement.
-   * Tailles : mini · case · ligne · carte · grande · toile. */
+   * Tailles : mini · case · ligne · carte · grande · toile. Sauf en
+   * miniature et sur la toile de revue (où le film se joue), une pastille
+   * dit d'un film ou d'un GIF ce qu'il est. */
   function vignette(objet, taille, attente) {
     var classe = "vignette v-" + (taille || "ligne");
     if (objet && objet.vignette) {
+      var g = taille !== "mini" && taille !== "toile" ? genre(objet) : null;
       return O.el("div." + classe.replace(/ /g, "."), {},
-        O.el("img", { src: objet.vignette, alt: objet.nom || objet.titre || "" }));
+        O.el("img", { src: objet.vignette, alt: objet.nom || objet.titre || "" }),
+        g ? O.el("span.v-genre", {}, g) : null);
     }
 
     /* Le vide n'est pas rien : c'est une attente, et une attente se nomme.

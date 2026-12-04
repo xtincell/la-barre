@@ -1229,3 +1229,20 @@ test('le bilan d’un lot dit la version jugée pendant l’envoi, et ce que le 
   assert.equal(plat(nav.faits.pop()), '2 fichiers sont au dossier.\n« Maquette-print-GH.pdf » va au dossier de Key visual — Ghana · Orvelle.\n'
     + 'La V1 de Key visual — Ghana · Orvelle a été validée pendant l\'envoi : « spot-kv-gh.mp4 » y est joint, sans changer son visuel.');
 });
+
+/* Sur la planche et les listes, l'affiche d'un film et l'image fixe d'un
+ * GIF se lisaient comme des photos : une pastille dit ce qu'elles sont, sans
+ * retirer la vignette. Pas en miniature. */
+test('sur une liste, l’image fixe d’un film ou d’un GIF dit ce qu’elle est', async () => {
+  const { IMAGE } = await installation();
+  const pastille = (o, taille) => IMAGE.vignette(o, taille, null).childNodes
+    .filter(c => c.className === 'v-genre').map(c => c.textContent);
+  assert.deepEqual(pastille({ vignette: 'assets/review/livrables/a.jpg', review: 'assets/review/originaux/a.mp4' }, 'planche'), ['Film']);
+  assert.deepEqual(pastille({ vignette: 'assets/review/livrables/a.jpg', review: 'assets/review/originaux/a.gif',
+    original: 'assets/review/originaux/a.gif' }, 'carte'), ['GIF animé']);
+  assert.deepEqual(pastille({ vignette: 'assets/review/originaux/a.gif', original: 'assets/review/originaux/a.gif' }, 'planche'), ['GIF animé']);
+  assert.deepEqual(pastille({ vignette: 'assets/review/livrables/a.jpg', hd: 'assets/review/livrables/a-hd.jpg' }, 'planche'), [], 'une photo, rien');
+  assert.deepEqual(pastille({ vignette: 'assets/review/livrables/a.jpg', review: 'assets/review/originaux/a.mp4' }, 'mini'), [], 'pas en miniature');
+  const film = IMAGE.vignette({ vignette: 'assets/review/livrables/a.jpg', review: 'assets/review/originaux/a.mp4' }, 'planche');
+  assert.equal(film.childNodes[0].getAttribute('src'), 'assets/review/livrables/a.jpg', 'la vignette reste');
+});
