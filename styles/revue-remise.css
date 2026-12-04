@@ -87,6 +87,22 @@
 .rvp-avant { display: grid; gap: 8px; justify-items: start; width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--trait); }
 .rvp-demande, .rvp-meme { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 
+/* Envoyer au client (lien-revue.js). */
+.lr-bloc { display: grid; gap: 10px; padding-bottom: 12px; }
+.lr-bloc p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.lr-q, .lr-hors { color: var(--clair-terne); }
+.lr-g { display: flex; flex-wrap: wrap; gap: 6px; }
+.lr-g .b { min-height: 44px; white-space: normal; }
+.lr-hist summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
+/* La réponse du client par le lien, dans « Ce que le client en a dit ». */
+.as-liens { display: grid; gap: 0; margin-bottom: 8px; }
+.asb-st { font-weight: 600; margin: 4px 0; }
+.as-lien { display: grid; gap: 6px; justify-items: start; padding: 10px 0; border-top: 1px solid var(--trait); }
+.as-lien p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.as-lien-t { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.as-lien-m { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--clair-terne); font-size: 13px; }
+.as-lien .b { min-height: 44px; }
+
 /* Un fichier déposé sur une version jugée : la question, une fois. */
 .vsd { display: grid; gap: 10px; }
 .vsd p { margin: 0; line-height: 1.5; }

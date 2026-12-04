@@ -17,13 +17,14 @@ node --check servir.mjs
 for f in app/*.js; do node --check "$f" || exit; done
 npm run test:persistance && npm run test:manuel && npm run test:marches
 npm run test:provenances && npm run test:decisions && npm run test:bilan
-npm run test:radar && npm run test:vitrine && npm run test:fichiers
+npm run test:radar && npm run test:vitrine && npm run test:fichiers && npm run test:revue
 BROWSER_CHANNEL=chrome npm run test:recette   # la mesure des captures demande un navigateur
 node --test tests/bilan-delai.test.mjs tests/ecarts.test.mjs tests/registre-radar.test.mjs
 node --test tests/approches.test.mjs tests/entreprise.test.mjs
 node outils/vitrine-base.mjs --check
 node outils/distribuer-approches.mjs --check
 BROWSER_CHANNEL=chrome npm test        # ou npm test avec le Chromium de Playwright
+BROWSER_CHANNEL=chrome npm run test:revue-page   # la page de revue du client, au doigt
 ```
 
 La CI (`.github/workflows/verification.yml`) passe, avec ses jobs `image` et
@@ -37,8 +38,9 @@ dans le même commit.
 une campagne) ; chaque rubrique de chaque nature ; une pièce (poser, juger,
 origine, remise, version historique) et une piste ; Décisions, Planning (4 vues),
 Bilan (5 vues), Ressources (8 vues) ; Plus ; la recherche ouverte ; Nouveau
-projet ouvert ; la demande de proposition ouverte ; la page partagée. Sous
-768 px, la page est vue comme sur un téléphone : écran tactile, densité 2,
+projet ouvert ; la demande de proposition ouverte ; la page partagée ; la page
+que le client ouvre depuis son lien de revue, servie comme La Fusée la sert
+(un lien actif de la base, sinon un lien témoin). Sous 768 px, la page est vue comme sur un téléphone : écran tactile, densité 2,
 `(hover: none)` et `(pointer: coarse)` vrais.
 
 Chaque photo prend **la page entière**, de haut en bas, pas seulement le

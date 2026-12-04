@@ -350,6 +350,22 @@ window.RECONCILIATION = (function () {
           });
           return priorite.map(function (id) { return parId.get(id); });
         }
+        /* Les versions d'une pièce n'ont pas d'identifiant, mais elles ne font
+         * que s'ajouter : aucune ne se retire ni ne change de place
+         * (versions-livrable.js, version.js). Elles se rapprochent donc rang
+         * par rang, comme des objets : une réponse du client que le serveur
+         * range sur la V1 (servir.mjs, reponsesClient) et une décision prise
+         * au même moment sur la même V1, ou la V2 soumise au poste, se
+         * réunissent sans arbitrage. Deux ajouts différents, ou deux valeurs
+         * d'un même champ, restent à choisir. */
+        var versions = chemin.length === 5 && chemin[0] === "projets" && chemin[2] === "livrables" && chemin[4] === "versions";
+        if (versions && i.length >= b.length && d.length >= b.length) {
+          var suiteIci = i.slice(b.length), suiteLa = d.slice(b.length);
+          if (!suiteIci.length || !suiteLa.length || egal(suiteIci, suiteLa)) {
+            var rangs = b.map(function (v, k) { return marcher(v, i[k], d[k], chemin.concat(k)); });
+            return rangs.concat(copie(suiteIci.length ? suiteIci : suiteLa));
+          }
+        }
         // Seuls les suffixes append-only des journaux sont réunis sans choix.
         if (traces && egalNu(i.slice(0, b.length), b) && egalNu(d.slice(0, b.length), b)) {
           var vus = new Set(), journal = [];

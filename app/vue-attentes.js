@@ -37,10 +37,13 @@ window.VUE_ATTENTES = (function () {
 
     DEPOT.liste("attentes").filter(function (a) { return !a.resolu_le; }).forEach(function (a) {
       var pe = a.destinataire ? DEPOT.trouve("personnes", a.destinataire) : null;
-      var g = chez(a.destinataire || "sans", pe ? pe.nom : "Destinataire non nommé",
-        pe ? O.poste(pe.poste).nom : null, pe);
+      /* Le client d'un lien de revue n'est pas une personne de l'agence :
+       * il est attendu sous son nom (lien-revue.js). */
+      var libre = !pe && a.destinataireLibre ? String(a.destinataireLibre) : null;
+      var g = chez(a.destinataire || (libre ? "libre:" + libre : "sans"), pe ? pe.nom : libre || "Destinataire non nommé",
+        pe ? O.poste(pe.poste).nom : libre ? "Client" : null, pe);
       g.l.push({ quoi: a.quoi, age: O.depuis(a.envoye_le), critere: a.critere,
-        source: "renvoi formulé", attente: a });
+        source: a.lienRevue ? "lien de revue envoyé" : "renvoi formulé", attente: a });
     });
 
     releve.filter(function (x) { return !x.ecarte; }).forEach(function (x) {
@@ -204,7 +207,7 @@ window.VUE_ATTENTES = (function () {
         el("h2", {}, a.quoi || "Message de retour"),
         UI.eti(a.resolu_le ? "Reçu" : "En attente", a.resolu_le ? "vert" : "attente")),
       el("dl", {},
-        el("dt", {}, "Destinataire"), el("dd", {}, destinataire ? destinataire.nom : "Non nommé"),
+        el("dt", {}, "Destinataire"), el("dd", {}, destinataire ? destinataire.nom : a.destinataireLibre || "Non nommé"),
         projet || a.projet ? [el("dt", {}, "Dossier"), el("dd", {}, projet ? projet.nom : a.projet)] : null,
         a.critere ? [el("dt", {}, "Critère"), el("dd", {}, a.critere)] : null,
         a.echeance ? [el("dt", {}, "Échéance"), el("dd", {}, O.joli(a.echeance))] : null,

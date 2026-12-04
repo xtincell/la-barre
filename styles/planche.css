@@ -11,6 +11,10 @@
 .an-toile { position: relative; cursor: crosshair; }
 .an-toile .vignette { height: 340px; }
 .an-aide { font-size: var(--t-eti); line-height: var(--lh-eti); letter-spacing: var(--ls-eti); color: var(--clair-terne); }
+/* Une pièce en plusieurs pages : une page à la fois, chacune ses repères. */
+.an-pages { display: flex; flex-wrap: wrap; gap: .35rem; }
+.an-pages .b.nu.actif { color: var(--clair); border-color: var(--or); }
+.an-ailleurs { margin: 0; font-size: var(--t-eti); line-height: var(--lh-eti); letter-spacing: var(--ls-eti); color: var(--clair-terne); }
 
 .an-point {
   position: absolute; transform: translate(-50%, -50%);

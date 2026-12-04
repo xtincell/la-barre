@@ -12,7 +12,11 @@
  *   - une pièce (poser, juger, origine, remise, version historique) et une piste ;
  *   - Décisions, Planning, Bilan et Ressources, mode par mode ;
  *   - Plus, la recherche ouverte, Nouveau projet ouvert, la demande de
- *     proposition ouverte, la page partagée.
+ *     proposition ouverte, la page partagée ;
+ *   - la page que le client ouvre depuis son lien de revue
+ *     (app/revue-client.js), hors de l'application, servie comme La Fusée la
+ *     sert : la coquille, la liste exacte des fichiers, donnees.json et les
+ *     médias sous media/.
  *
  * Sous 768 px, la page est vue comme sur un téléphone (écran tactile, densité
  * 2) ; au-dessus, comme sur un poste de bureau.
@@ -89,7 +93,7 @@ export const ESPACES = [
   ['planning', 'Planning'], ['bilan', 'Bilan'], ['ressources', 'Ressources'], ['plus', 'Plus'],
   ['recherche', 'Recherche ouverte'], ['nouveau-projet', 'Nouveau projet ouvert'],
   ['dossier', 'Dossier : chaque rubrique de chaque nature'], ['demande', 'Demande de proposition ouverte'],
-  ['partage', 'Page partagée'],
+  ['partage', 'Page partagée'], ['revue-client', 'Page client de revue'],
 ];
 
 /* La planche cible de chaque espace, dans le dossier des planches de
@@ -167,6 +171,13 @@ export function routesDe(inv) {
   else manquantes.push('demande');
   if (inv.jeton) ajouter('partage', 'partage', adresse('partage', inv.jeton), 'Page partagée');
   else manquantes.push('partage');
+  /* La page du client, à l'adresse que La Fusée lui donne : un lien de revue
+   * actif de la base d'abord ; à défaut, avec les témoins, un lien témoin sur
+   * une pièce qui a un visuel. */
+  const revue = inv.revue || (inv.temoins ? inv.revueTemoin : null);
+  if (revue) ajouter('revue-client', 'revue-client', PAGE_CLIENT.prefixe + revue.jeton + '/piece',
+    'Page client de revue' + (inv.revue ? '' : ' (lien témoin)'), 'page-client');
+  else manquantes.push('revue-client');
   return { routes, manquantes };
 }
 
@@ -203,12 +214,32 @@ function inventaire() {
   for (const p of projets) for (const d of Object.keys(p.partages || {}))
     if (!jeton && p.partages[d] && p.partages[d].jeton) jeton = p.partages[d].jeton;
   const nom = projets.map(p => String(p.nom || '')).find(x => x.trim().length >= 3) || 'KV';
+  /* La page du client : le paquet que La Fusée publie pour un lien
+   * (assets/review/revue/<jeton>.json), lu dans la pièce. L'échéance d'un
+   * lien témoin se compte depuis l'horloge figée de la page. */
+  const visuel = l => { const s = window.IMAGE && IMAGE.source ? IMAGE.source(l) : null;
+    return typeof s === 'string' && s && !/^([a-z]+:|\/)/i.test(s) ? s : null; };
+  const paquet = (p, l, version, expire) => {
+    const src = visuel(l);
+    const media = /\.(mp4|webm|mov|m4v)$/i.test(src) ? { type: 'video', src } : /\.pdf$/i.test(src) ? { type: 'pdf', src } : { type: 'image', src };
+    const points = (l.annotations || []).filter(a => a && a.source === 'lien' && Number(a.version) === version && a.texte)
+      .map(a => ({ texte: a.texte, x: a.x, y: a.y, page: a.page, instant: a.instant, quand: a.quand }));
+    return { schema: 1, titre: window.KV && KV.titre ? KV.titre(l) : (l.nom || l.id), projet: p.nom || null, version, expire_le: expire, media, points };
+  };
+  let revue = null, revueTemoin = null;
+  for (const x of pieces) {
+    const p = projets.find(y => y.id === x.p), l = p && (p.livrables || []).find(y => y && y.id === x.l);
+    if (!l || !visuel(l)) continue;
+    const lien = (l.liensRevue || []).find(y => y && /^[a-f0-9]{24}$/.test(y.jeton || '') && !y.revoque_le && !(Date.parse(y.expire_le) <= Date.now()));
+    if (lien && !revue) revue = { jeton: lien.jeton, paquet: paquet(p, l, Number(lien.version) || l.version || 1, lien.expire_le) };
+    if (!revueTemoin) revueTemoin = { jeton: 'c11e47'.repeat(4), paquet: paquet(p, l, l.version || 1, new Date(Date.now() + 30 * 86400000).toISOString()) };
+  }
   return {
     modes: { valider: modes(window.VUE_DECIDER), planning: modes(window.VUE_PLACER), reporting: modes(window.VUE_CONSTATER), referentiel: modes(window.VUE_MAISON) },
     natures, nomsSections, dossiers, pieces: { attente, approuvee, historique, piste },
     marque: (DEPOT.liste('marques').find(m => m && /^MQ-/.test(m.id)) || {}).id || null,
     campagne: (DEPOT.liste('campagnes').find(c => c && /^CMP-/.test(c.id)) || {}).id || null,
-    jeton, recherche: nom.trim().split(/\s+/)[0].slice(0, 12),
+    jeton, revue, revueTemoin, recherche: nom.trim().split(/\s+/)[0].slice(0, 12),
     volume: { projets: projets.length, livrables: pieces.length },
   };
 }
@@ -774,25 +805,59 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.pdf': 'application/pdf' };
 
-function serveur(racines) {
+/* La page du client telle que La Fusée la sert sous /la-barre/revue/<jeton>/ :
+ * une coquille qui porte <main id="revue-client">, et de La Barre ces
+ * fichiers-là, rien d'autre (comme tests/revue-client-page.mjs). */
+export const PAGE_CLIENT = {
+  prefixe: '/la-barre/revue/',
+  fichiers: { 'app/epingle.js': 'text/javascript', 'app/revue-client.js': 'text/javascript', 'styles/revue-client.css': 'text/css',
+    'styles/polices/asap-normal-latin.woff2': 'font/woff2', 'styles/polices/asap-normal-latin-ext.woff2': 'font/woff2' },
+  coquille: `<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Pièce à valider</title>
+<link rel="stylesheet" href="styles/revue-client.css"></head>
+<body><main id="revue-client"></main><script src="app/epingle.js"></script><script src="app/revue-client.js"></script></body></html>`,
+};
+
+/* Le premier fichier des racines à ce chemin, sans jamais en sortir. */
+async function depuisRacines(racines, chemin) {
+  for (const racine of racines) {
+    const base = racine.endsWith(sep) ? racine : racine + sep;
+    const absolu = resolve(racine, '.' + chemin);
+    if (!absolu.startsWith(base)) continue;
+    try { return { absolu, corps: await readFile(absolu) }; } catch { /* la racine suivante */ }
+  }
+  return null;
+}
+
+/* `paquets` : jeton → ce que donnees.json rend pour ce lien ; un jeton absent
+ * répond 404, comme un lien retiré. */
+function serveur(racines, paquets = new Map()) {
   return createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     let chemin;
     try { chemin = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); } catch { res.writeHead(400).end(); return; }
     if (chemin === '/') chemin = '/index.html';
+    const envoyer = (type, corps) => {
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : corps);
+    };
+    if (chemin.startsWith(PAGE_CLIENT.prefixe)) {
+      const m = /^([a-f0-9]{24})\/(.+)$/.exec(chemin.slice(PAGE_CLIENT.prefixe.length));
+      const paquet = m && paquets.get(m[1]);
+      if (!paquet) { res.writeHead(404).end(); return; }
+      const rel = m[2];
+      if (rel === 'piece') { envoyer('text/html; charset=utf-8', PAGE_CLIENT.coquille); return; }
+      if (rel === 'donnees.json') { envoyer('application/json', JSON.stringify(paquet)); return; }
+      const fichier = PAGE_CLIENT.fichiers[rel] ? await depuisRacines([RACINE], '/' + rel) : null;
+      if (fichier) { envoyer(PAGE_CLIENT.fichiers[rel], fichier.corps); return; }
+      const media = rel.startsWith('media/') && !/^\/depots(\/|$)/.test(rel.slice(5)) ? await depuisRacines(racines, rel.slice(5)) : null;
+      if (media) { envoyer(TYPES[extname(media.absolu).toLowerCase()] || 'application/octet-stream', media.corps); return; }
+      res.writeHead(404).end(); return;
+    }
     /* Aucune base servie : la recette ne voit que celle qu'on lui passe. */
     if (/^\/depots(\/|$)/.test(chemin)) { res.writeHead(404).end(); return; }
-    for (const racine of racines) {
-      const base = racine.endsWith(sep) ? racine : racine + sep;
-      const absolu = resolve(racine, '.' + chemin);
-      if (!absolu.startsWith(base)) continue;
-      try {
-        const corps = await readFile(absolu);
-        res.writeHead(200, { 'Content-Type': TYPES[extname(absolu).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-        res.end(req.method === 'HEAD' ? undefined : corps);
-        return;
-      } catch { /* la racine suivante */ }
-    }
+    const trouve = await depuisRacines(racines, chemin);
+    if (trouve) { envoyer(TYPES[extname(trouve.absolu).toLowerCase()] || 'application/octet-stream', trouve.corps); return; }
     res.writeHead(404).end();
   });
 }
@@ -1292,7 +1357,8 @@ async function principal() {
   }
 
   const { chromium } = await import('playwright');
-  const srv = serveur([RACINE, o.medias]);
+  const paquets = new Map();
+  const srv = serveur([RACINE, o.medias], paquets);
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const url = 'http://127.0.0.1:' + srv.address().port;
   let navigateur;
@@ -1329,22 +1395,42 @@ async function principal() {
     const pageDe = largeur => pages.get(largeur < TELEPHONE);
 
     let inv = await pageDe(o.largeurs[0]).evaluate(inventaire);
+    for (const x of [inv.revue, inv.revueTemoin]) if (x) paquets.set(x.jeton, x.paquet);
     Object.assign(r.base, inv.volume);
     const faites = new Set();
+
+    /* La page du client : un contexte à part, sans La Barre ni sa base, au
+     * même poste et à la même horloge. */
+    const pagesClient = new Map();
+    async function pageClient(largeur) {
+      const telephone = largeur < TELEPHONE;
+      if (!pagesClient.has(telephone)) {
+        const page = await (await navigateur.newContext(telephone ? POSTES.telephone : POSTES.bureau)).newPage();
+        page.setDefaultTimeout(15000);
+        await page.clock.setFixedTime(new Date(o.horloge));
+        page.on('pageerror', e => (courant ? courant.exceptions : r.horsCapture).push(String((e && e.message) || e)));
+        pagesClient.set(telephone, page);
+      }
+      return pagesClient.get(telephone);
+    }
 
     async function capturer(routes) {
       for (const route of routes) {
         if (o.routes && !o.routes.test(route.id)) continue;
         faites.add(route.id);
         for (const largeur of o.largeurs) {
-          const page = pageDe(largeur);
+          const client = route.action === 'page-client';
+          const page = client ? await pageClient(largeur) : pageDe(largeur);
           const c = { id: route.id, espace: route.espace, nom: route.nom, hash: route.hash, largeur, telephone: largeur < TELEPHONE,
             hauteurEcran: HAUTEURS[largeur] || 900, fichier: join('captures', nomFichier(route.id, largeur)), exceptions: [] };
           courant = c;
           try {
             await fermer(page);
             await page.setViewportSize({ width: largeur, height: c.hauteurEcran });
-            await aller(page, route.hash);
+            if (client) {
+              await page.goto(url + route.hash, { waitUntil: 'networkidle' });
+              await page.locator('.rc-titre, .rc-fin h1').first().waitFor();
+            } else await aller(page, route.hash);
             await stabiliser(page);
             if (route.action === 'recherche') await ouvrirRecherche(page, inv.recherche);
             if (route.action === 'nouveau-projet') await page.evaluate(() => VUE_PROJETS.nouveau());

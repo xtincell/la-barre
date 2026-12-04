@@ -297,9 +297,9 @@ test('la ligne de commande prévient : pas de passe « avant », horloge reprise
 /* La largeur d'un PNG, lue dans son en-tête. */
 async function largeurPng(fichier) { return (await readFile(fichier)).readUInt32BE(16); }
 
-test('l’outil entier tourne sur la base fictive : bureau, recherche, nouveau projet, demande, page partagée et bilan, au bureau et au téléphone', { ...sauter, timeout: 300000 }, async () => {
+test('l’outil entier tourne sur la base fictive : bureau, recherche, nouveau projet, demande, page partagée, page du client et bilan, au bureau et au téléphone', { ...sauter, timeout: 300000 }, async () => {
   const dossier = await mkdtemp(join(tmpdir(), 'recette-bout-en-bout-'));
-  const options = ['--sortie', dossier, '--routes', '^(bureau|recherche|nouveau-projet|demande|partage|reporting/bilan)$', '--largeurs', '390,1440',
+  const options = ['--sortie', dossier, '--routes', '^(bureau|recherche|nouveau-projet|demande|partage|revue-client|reporting/bilan)$', '--largeurs', '390,1440',
     '--horloge', '2026-11-26T09:00:00', '--commit', 'abc1234'];
   const env = { ...process.env };
   let reussi = false;
@@ -311,8 +311,13 @@ test('l’outil entier tourne sur la base fictive : bureau, recherche, nouveau p
     // Toutes les actions de l'outil trouvent encore ce qu'elles appellent dans l'application.
     assert.deepEqual(r.captures.flatMap(c => c.exceptions.map(e => c.id + '@' + c.largeur + ' : ' + e)), []);
     assert.equal(r.horsCapture.length, 0, r.horsCapture.join('\n'));
-    assert.deepEqual([...new Set(r.captures.map(c => c.id))].sort(), ['bureau', 'demande', 'nouveau-projet', 'partage', 'recherche', 'reporting/bilan']);
-    assert.equal(r.captures.length, 12);
+    assert.deepEqual([...new Set(r.captures.map(c => c.id))].sort(), ['bureau', 'demande', 'nouveau-projet', 'partage', 'recherche', 'reporting/bilan', 'revue-client']);
+    assert.equal(r.captures.length, 14);
+    // La page du client, servie comme La Fusée la sert : la pièce, son visuel, rien de cassé.
+    const client = r.captures.filter(c => c.id === 'revue-client');
+    assert.deepEqual(client.map(c => [c.largeur, c.nom, c.images.cassees, c.debordement, c.termes.length, c.introuvable]),
+      [[390, 'Page client de revue (lien témoin)', 0, 0, 0, false], [1440, 'Page client de revue (lien témoin)', 0, 0, 0, false]]);
+    assert.ok(client.every(c => c.titre && c.images.premierEcran >= 1), JSON.stringify(client.map(c => [c.titre, c.images])));
     assert.equal(r.commit, 'abc1234');
     assert.equal(r.mesure.version, versionMesure());
     // Peinte par le processeur, pas par la carte graphique : le poste de capture le dit.
@@ -332,7 +337,7 @@ test('l’outil entier tourne sur la base fictive : bureau, recherche, nouveau p
     assert.equal(cmp.mesure.identique, true);
     assert.deepEqual(cmp.modifiees, [], JSON.stringify(r.captures.filter(c => c.ecart).map(c => [c.id, c.largeur, c.ecart]))
       + (process.env.RECETTE_TEMOIN ? ' (passes gardées dans ' + process.env.RECETTE_TEMOIN + ')' : ''));
-    assert.equal(cmp.identiques + cmp.identiquesALOeil, 12);
+    assert.equal(cmp.identiques + cmp.identiquesALOeil, 14);
     for (const champ of ['exceptionsNouvelles', 'debordementsNouveaux', 'coupesNouvelles', 'horsEcranNouveaux', 'valeursNouvelles'])
       assert.deepEqual(cmp[champ], [], champ);
     assert.equal(cmp.termes.avant, cmp.termes.apres);

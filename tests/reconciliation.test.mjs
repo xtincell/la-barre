@@ -1,7 +1,8 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { JETON_MACHINE, lancer, fermer, semer, reponse, envoyer } from './revue-serveur.mjs';
 
 const context = vm.createContext({ window: {} });
 const source = await readFile(new URL('../app/reconciliation.js', import.meta.url), 'utf8').catch(() => '');
@@ -113,4 +114,125 @@ test('une attestation posée par le serveur se réunit sans arbitrage, journal c
   const autre = { ...remote, decisions: [{ ...decision, verdict: 'hors', attestation: ATTESTATION }] };
   const local2 = { ...local, decisions: [{ ...decision, verdict: 'reserve' }] };
   assert.equal(merge(base, local2, autre).conflits.length, 1);
+});
+
+/* Les versions d'une pièce n'ont pas d'identifiant ; elles ne font que
+ * s'ajouter. Elles se rapprochent rang par rang. */
+const pieceAvec = versions => ({ projets: [{ id: 'P1', livrables: [{ id: 'L1', version: versions.length || 1, versions }] }] });
+const versionsDe = r => plain(r.valeur.projets[0].livrables[0].versions);
+test('les versions d’une pièce se rapprochent rang par rang : un champ du serveur, une décision ou une version du poste', () => {
+  const base = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }]);
+  const serveur = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null, reponsesClient: [{ id: 'RC-1', decision: 'modifs' }] }]);
+  // Une décision prise au poste sur la même V1.
+  const decide = pieceAvec([{ n: 1, soumis_le: 'a', verdict: 'retour', juge_le: 'b' }]);
+  let r = merge(base, decide, serveur);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r), [{ n: 1, soumis_le: 'a', verdict: 'retour', juge_le: 'b', reponsesClient: [{ id: 'RC-1', decision: 'modifs' }] }]);
+  // Une V2 soumise au poste, pendant que le serveur écrit sur la V1.
+  const v2 = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }, { n: 2, soumis_le: 'c', verdict: null }]);
+  r = merge(base, v2, serveur);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r).map(v => [v.n, (v.reponsesClient || []).length]), [[1, 1], [2, 0]]);
+  // Et dans l'autre sens : la V2 venue d'ailleurs, la réponse écrite ici.
+  r = merge(base, serveur, v2);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r).map(v => [v.n, (v.reponsesClient || []).length]), [[1, 1], [2, 0]]);
+  // Deux réponses rangées de part et d'autre sur la même version : les deux restent.
+  const autre = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null, reponsesClient: [{ id: 'RC-2', decision: 'valide' }] }]);
+  r = merge(base, autre, serveur);
+  assert.deepEqual(plain(r.conflits), []);
+  assert.deepEqual(versionsDe(r)[0].reponsesClient.map(x => x.id).sort(), ['RC-1', 'RC-2']);
+});
+
+test('deux versions ajoutées de part et d’autre, ou deux décisions sur la même, restent à choisir', () => {
+  const base = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }]);
+  const ici = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }, { n: 2, soumis_le: 'c', verdict: null }]);
+  const la = pieceAvec([{ n: 1, soumis_le: 'a', verdict: null }, { n: 2, soumis_le: 'd', verdict: null }]);
+  assert.deepEqual(plain(merge(base, ici, la).conflits.map(c => c.chemin)), [['projets', 'P1', 'livrables', 'L1', 'versions']]);
+  // La même V2 des deux côtés n'est pas un conflit.
+  assert.deepEqual(plain(merge(base, ici, structuredClone(ici)).conflits), []);
+  const retour = pieceAvec([{ n: 1, soumis_le: 'a', verdict: 'retour' }]);
+  const approuve = pieceAvec([{ n: 1, soumis_le: 'a', verdict: 'approuve' }]);
+  const r = merge(base, retour, approuve);
+  assert.deepEqual(plain(r.conflits.map(c => c.chemin)), [['projets', 'P1', 'livrables', 'L1', 'versions', 0, 'verdict']]);
+  assert.equal(versionsDe(merge(base, retour, approuve, { [r.conflits[0].cle]: 'distant' }))[0].verdict, 'approuve');
+  // Hors d'une pièce, une liste sans identifiant reste entière.
+  assert.deepEqual(plain(merge({ versions: [{ n: 1 }] }, { versions: [{ n: 1, a: 1 }] }, { versions: [{ n: 1, b: 2 }] }).conflits.map(c => c.chemin)),
+    [['versions']]);
+});
+
+/* S2a : la réponse d'un client arrive par son lien de revue et s'écrit sur le
+ * serveur (servir.mjs, POST /revue-client/reponse) pendant que le poste
+ * travaille. Le poste écrit avec la version qu'il avait lue : 409. Il relit,
+ * rapproche et réécrit ; la réponse du client et son propre geste restent
+ * tous les deux, sans rien à arbitrer. */
+after(fermer);
+const lirePoste = async s => {
+  const r = await fetch(s.origin + '/depots/recette.json', { cache: 'no-store' });
+  return { valeur: await r.json(), revision: r.headers.get('etag') };
+};
+const ecrirePoste = (s, valeur, revision) => fetch(s.origin + '/depots/recette.json', { method: 'PUT',
+  headers: { 'Content-Type': 'application/json', 'If-Match': revision }, body: JSON.stringify(valeur, null, 1) });
+
+async function croiser(geste) {
+  const s = await lancer({ BARRE_REVUE_TOKEN: JETON_MACHINE });
+  await semer(s);
+  const lu = await lirePoste(s);
+  const ici = structuredClone(lu.valeur);
+  geste(ici);
+  ici.enregistre_le = new Date().toISOString();
+  const corps = reponse();
+  assert.equal((await envoyer(s, corps)).status, 200, 'le client répond pendant que le poste travaille');
+  const refus = await ecrirePoste(s, ici, lu.revision);
+  assert.equal(refus.status, 409, 'le poste écrit avec une version dépassée');
+  assert.equal((await refus.json()).code, 'REVISION_DEPASSEE');
+  const distant = await lirePoste(s);
+  const r = merge(lu.valeur, ici, distant.valeur);
+  assert.deepEqual(plain(r.conflits), [], 'rien à arbitrer');
+  const ecrit = await ecrirePoste(s, plain(r.valeur), distant.revision);
+  assert.equal(ecrit.status, 200);
+  const fin = (await lirePoste(s)).valeur;
+  const l = fin.projets[0].livrables[0];
+  const rangees = l.versions[0].reponsesClient || [];
+  assert.equal(rangees.length, 1, 'la réponse du client a survécu, sur la V1 qu’il a vue');
+  assert.equal(rangees[0].reponseId, corps.reponseId);
+  assert.equal(fin.feedbacks.length, 1);
+  assert.equal(fin.attentes.find(a => a.id === 'AT-1').resolu_le, rangees[0].recu_le);
+  assert.equal(fin.journal.filter(j => j.action === 'réponse du client').length, 1);
+  return { fin, l };
+}
+
+test('une réponse du client écrite par le serveur et une annotation du poste se rapprochent toutes les deux', async () => {
+  const { l } = await croiser(b => {
+    b.projets[0].livrables[0].annotations.push({ id: 'AN-ici', x: 50, y: 50, texte: 'Le fond est trop sombre', auteur: 'P-1',
+      instant: null, quand: '2026-11-26T08:00:00.000Z', statut: 'aTraiter', version: 1, reprise: false });
+  });
+  const ids = l.annotations.map(a => a.id);
+  assert.equal(ids.length, 4);
+  assert.ok(ids.includes('AN-poste') && ids.includes('AN-ici'), 'l’annotation du poste est là');
+  assert.equal(l.annotations.filter(a => a.source === 'lien').length, 2, 'les deux points du client sont là');
+});
+
+test('une décision prise au poste sur la même version, au même moment, se rapproche aussi', async () => {
+  const { fin, l } = await croiser(b => {
+    const v = b.projets[0].livrables[0].versions[0];
+    v.verdict = 'retour'; v.juge_le = '2026-11-26T08:00:00.000Z'; v.motif = 'Le pack plus grand';
+    b.decisions.push({ id: 'DEC-ICI', type: 'livrable', objet: 'L-1', projet: 'PRJ-1', verdict: 'retour', motif: 'Le pack plus grand',
+      quand: '2026-11-26T08:00:00.000Z', qui: 'direction-creation', titre: 'Affiche', version: 1 });
+  });
+  /* La même version porte la décision du poste et la réponse du client : les
+   * versions se rapprochent rang par rang. */
+  assert.deepEqual([l.versions.length, l.versions[0].verdict, l.versions[0].motif], [1, 'retour', 'Le pack plus grand'],
+    'la décision du poste est là');
+  assert.equal(fin.decisions.length, 1);
+  assert.equal(l.versions[0].reponsesClient[0].version, 1, 'la réponse du client aussi, sur la version qu’il a vue');
+});
+
+test('une V2 soumise au poste pendant que le client répond sur la V1 : les deux restent, chacune à sa place', async () => {
+  const { l } = await croiser(b => {
+    b.projets[0].livrables[0].versions.push({ n: 2, soumis_le: '2026-11-26T08:00:00.000Z', verdict: null });
+    b.projets[0].livrables[0].version = 2;
+  });
+  assert.deepEqual(l.versions.map(v => [v.n, (v.reponsesClient || []).length]), [[1, 1], [2, 0]]);
+  assert.equal(l.version, 2);
 });

@@ -26,6 +26,7 @@ jobs:
       - run: npm run test:provenances
       - run: npm run test:decisions
       - run: npm run test:fichiers
+      - run: npm run test:revue
       - run: npm run test:bilan
       - run: node --test tests/bilan-delai.test.mjs tests/ecarts.test.mjs tests/registre-radar.test.mjs
       - run: node outils/distribuer-approches.mjs --check
@@ -50,6 +51,7 @@ jobs:
             npx playwright install --with-deps chromium
           fi
           npm test
+          npm run test:revue-page
           npm run test:recette
       - name: Joindre les passes de la recette si elle échoue
         if: failure()

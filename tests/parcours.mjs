@@ -496,6 +496,30 @@ try {
   }, kvCI);
   assert.deepEqual(repere, [22, true, true, true, true], 'Cible d’un repère d’annotation');
   await page.keyboard.press('Escape');
+  // La réponse du client par son lien, rangée sur la version qu'il a vue, se
+  // lit dans la pièce, avec son nom et l'étiquette de sa décision ; hors de
+  // La Fusée, « Envoyer au client » dit pourquoi aucun lien ne se crée.
+  await page.evaluate(id => {
+    const p = DEPOT.trouve('projets', 'PRJ-demo'), l = p.livrables.find(x => x.id === id);
+    l.versions[0].reponsesClient = [{ id: 'RC-parcours', reponseId: 'parcours-reponse-1', lienRevue: 'ab'.repeat(12), version: 1, decision: 'modifs',
+      texte: 'Le logo plus grand', auteurLibre: 'Client du parcours', recu_le: '2026-11-26T10:00:00.000Z', feedback: 'FB-parcours',
+      annotations: [], versionDepassee: false }];
+    DEPOT.ajoute('feedbacks', { id: 'FB-parcours', projet: p.id, niveau: 'declinaison', portee: 'declinaison', cibles: [id], marches: [],
+      pistes: [], issue: 'ouvert', texte: 'Le logo plus grand', auteur: null, auteurLibre: 'Client du parcours', canal: 'lien',
+      quand: '2026-11-26', reponseId: 'parcours-reponse-1', version: 1 });
+  }, kvCI);
+  await page.goto(url + '/#/projets/PRJ-demo/livrables/' + kvCI + '/juger/1');
+  await page.locator('summary', { hasText: 'Retours et annotations' }).click();
+  const parLien = page.locator('.as-lien');
+  await parLien.waitFor();
+  const reponseLue = await parLien.innerText();
+  for (const attendu of ['Le client demande une modification', 'Client du parcours', '« Le logo plus grand »', 'sur la V1'])
+    assert.ok(reponseLue.includes(attendu), 'Réponse du client par le lien : ' + attendu);
+  assert.equal(await parLien.getByRole('button', { name: 'Décider', exact: true }).count(), 1, 'La demande du client se décide');
+  assert.equal(await page.locator('.as-fb').filter({ hasText: 'Le logo plus grand' }).count(), 0, 'Elle ne se lit pas deux fois');
+  await page.locator('summary', { hasText: 'Envoyer au client' }).click();
+  await page.getByText(/Le lien client se crée dans La Barre ouverte depuis La Fusée/).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Créer le lien et le copier' }).count(), 0, 'Hors de La Fusée, aucun lien ne se crée');
   // L'évaluation d'équipe n'est plus une vue du Bilan ; son adresse mène aux indicateurs.
   await page.goto(url + '/#/reporting/equipe');
   await page.getByRole('heading', { level:1, name:'Indicateurs' }).waitFor();
@@ -1377,7 +1401,7 @@ try {
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi, affiche d’un film tirée de sa première image, décision prise pendant un envoi suivie à son arrivée.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, réponse du client par son lien, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi, affiche d’un film tirée de sa première image, décision prise pendant un envoi suivie à son arrivée.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));
