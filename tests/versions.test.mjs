@@ -1022,8 +1022,9 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.deepEqual(copie(l.versions.map(v => v.n)), [1, 2], 'le refus ouvre la V2');
   assert.deepEqual([m.versions.length, m.review], [1, 'assets/review/livrables/m.mp4'], 'la version validée garde son visuel');
   assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 1, joints: 1, remplaces: 0, nonDeposes: 0 });
-  assert.equal(faits.pop(), '2 fichiers sont au dossier. «\u00a0l-v2.mp4\u00a0» devient la\u00a0V2 de Livrable L. '
-    + '1 fichier est joint à une version validée, sans en changer le visuel.', 'la pièce qui passe à la version suivante se nomme');
+  assert.equal(faits.pop(), '2 fichiers sont au dossier.\n«\u00a0l-v2.mp4\u00a0» devient la\u00a0V2 de Livrable L.\n'
+    + '«\u00a0m-final.mp4\u00a0» est joint à la\u00a0V1 validée de Livrable M, sans en changer le visuel.',
+    'la pièce qui passe à la version suivante se nomme, et celle du fichier joint aussi');
   /* Deux pièces dont la V1 attend sa décision : le lot remplace leurs
    * visuels, et le bilan le dit au lieu de le taire. */
   p.livrables.push(livrable('N', { versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z', verdict: null }], version: 1,
@@ -1037,7 +1038,7 @@ test('un lot : un refus « hors brief » passe à la version suivante, et le bil
   assert.deepEqual(copie(bilan), { faits: 2, refuses: 0, nouvelles: 0, joints: 0, remplaces: 2, nonDeposes: 0 });
   assert.deepEqual([n.versions.length, q.versions.length], [1, 1]);
   /* Chacun se nomme, comme un fichier déposé seul. */
-  assert.equal(faits.pop(), fr('2 fichiers sont au dossier. « n-v1b.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision. '
+  assert.equal(faits.pop(), fr('2 fichiers sont au dossier.\n« n-v1b.mp4 » remplace le visuel de la V1 de Livrable N, toujours en attente de décision.\n'
     + '« q-v1b.mp4 » remplace le visuel de la V1 de Livrable Q, toujours en attente de décision.'));
   /* Un seul, par la question : l'avis dit le remplacement. */
   s.ctx.IMAGE.accueillir(n, { name: 'n-v1c.mp4', size: 10 }, () => {});

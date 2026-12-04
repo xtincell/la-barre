@@ -32,9 +32,11 @@ window.AVIS = (function () {
 
   /* Une durée de 0 : l'avis reste jusqu'à ce qu'on le ferme, comme pour
    * action(). Un avis grave (« Ce navigateur est plein : vos gestes ne
-   * s'enregistrent plus ») ne s'efface plus au bout de cinq secondes. */
-  function poser(texte, ton, duree) {
-    var n = el("div.avis." + (ton || "neutre"), {},
+   * s'enregistrent plus ») ne s'efface plus au bout de cinq secondes.
+   * `classe` : sa forme, posée avant qu'il ne se mesure (« bilan », une
+   * phrase par ligne). */
+  function poser(texte, ton, duree, classe) {
+    var n = el("div.avis." + (ton || "neutre") + (classe ? "." + classe : ""), {},
       el("span.avis-t", {}, dit(texte)),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, duree === 0 ? 0 : duree || 5200);
@@ -135,7 +137,8 @@ window.AVIS = (function () {
   }
 
   function refus(texte) { oublierRefus(); return poser(texte, "refus"); }
-  function fait(texte) { oublierRefus(); return poser(texte, "fait"); }
+  /* `duree` 0 : un bilan qui reste jusqu'à ce qu'on le ferme. */
+  function fait(texte, duree, classe) { oublierRefus(); return poser(texte, "fait", duree, classe); }
   function grave(texte) { return poser(texte, "grave", 0); }
 
   return { poser: poser, action: action, attente: attente, suivi: suivi, redire: redire, refus: refus, fait: fait, grave: grave, retirer: retirer };

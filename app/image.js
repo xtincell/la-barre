@@ -1001,8 +1001,13 @@ window.IMAGE = (function () {
       var e = d.erreur || {};
       apres(fich || true, { geste: enAttente ? "remplacer" : visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
         version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose, revu: !!revu,
+        pendant: suitDecision, etage: etage, numero: numero,
         remplace: enAttente || (visuel && geste === "remplacer" ? numero : null),
-        pourquoi: !d.nonDepose ? null : d.trop || e.statut === 413 ? "trop lourd pour être déposé ici"
+        /* Trop lourd : de combien, et le plafond d'ici, pour le bilan d'un lot. */
+        pourquoi: !d.nonDepose ? null
+          : d.trop ? mo(f.size) + ", au-delà des " + plafondMo() + "\u00a0Mo acceptés ici"
+          : e.statut === 413 && e.plafondMo ? "au-delà des " + String(e.plafondMo).replace(".", ",") + "\u00a0Mo acceptés ici"
+          : e.statut === 413 ? "trop lourd pour être déposé ici"
           : e.relais ? "trop long à envoyer ici"
           : e.tronque ? "trop lourd pour La Barre en ligne"
           : e.statut === 403 ? (formatRefuse(e) && original && ext !== "pdf" ? "format pas encore reçu ici" : "refusé ici")
@@ -1472,19 +1477,19 @@ window.IMAGE = (function () {
   /* Poser un lot déjà tranché. `couples` = [{f, l}]. Les poses sont
    * séquentielles : le serveur écrit un fichier à la fois, et un compte-rendu
    * faux serait pire que pas de compte-rendu. `ici` : la pièce d'où le lot
-   * est parti, quand il vient d'une pièce (le bilan nomme celles où les
-   * fichiers sont allés). */
+   * est parti, quand il vient d'une pièce ; sans elle (la planche), le bilan
+   * nomme la pièce de chaque fichier. */
   function poserLot(couples, apres, ici) {
     var faits = 0, refuses = 0, nouvelles = 0, joints = 0, remplaces = [];
-    var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [], poses = [];
+    var raisons = [], parNom = [], visuels = {}, pieces = [], entres = [], ecartes = [], poses = [], revus = [];
     function titreDe(l) { return dePiece(nomDe(l)); }
+    function liste(noms) { return noms.map(cite).join(", "); }
     var reste = (couples || []).filter(function (c) { return c.f && c.l; });
 
     /* En démonstration, rien n'est enregistré : le bilan le dit d'abord, sur
      * un ton neutre, puis ce que chaque fichier serait devenu, et pourquoi
      * un visuel ne se dépose pas. */
     function bilanDemo() {
-      function liste(noms) { return noms.map(cite).join(", "); }
       return "Démonstration : rien n'est enregistré."
         + (entres.length ? " " + liste(entres) + (entres.length > 1 ? " seraient notés" : " serait noté") + " au dossier"
           + (ecartes.length ? " ;" : ".") : "")
@@ -1499,11 +1504,16 @@ window.IMAGE = (function () {
      * L'avis final remplace les refus dits en chemin : il en garde donc la
      * raison, nomme ce qui n'est noté que par son nom, et, quand deux
      * fichiers sont allés sur la même pièce, celui qui en est devenu le
-     * visuel.
+     * visuel. Une version jugée pendant l'envoi se dit, avec ce que le
+     * fichier en a suivi.
      *
      * Ce qui n'est noté que par son nom n'est pas compté « au dossier » : le
      * fichier n'y est pas. Le bilan ne se dit alors pas en vert, comme pour
-     * un fichier déposé seul. */
+     * un fichier déposé seul.
+     *
+     * Il reste à l'écran jusqu'à ce qu'on le ferme, une phrase par ligne :
+     * il arrive à la fin d'un envoi qui peut durer des minutes, quand on ne
+     * regarde plus l'écran, et c'est lui qui nomme les visuels remplacés. */
     function suivant() {
       if (!reste.length) {
         DEPOT.enregistrer();
@@ -1521,13 +1531,6 @@ window.IMAGE = (function () {
               : refuses ? ", 1 a été refusé — il reste à poser" : "") + ".");
         }
         if (raisons.length) dit.push(raisons.join(" "));
-        if (parNom.length) dit.push(parNom.join(", ") + (parNom.length > 1 ? " sont notés sans le fichier." : " est noté sans le fichier."));
-        /* Où sont allés les fichiers : la pièce dont un fichier devient le
-         * visuel ou la version suivante, et, pour un lot parti d'une pièce,
-         * celle où un fichier est allé sans en changer le visuel. Ce qui se
-         * nomme plus bas (un visuel remplacé sur une version en attente,
-         * deux visuels sur une pièce) ne se redit pas ici. Au-delà de trois
-         * pièces, la planche de livraison les montre. */
         var dernierRemplace = {};
         remplaces.forEach(function (r) { dernierRemplace[r.l.id] = r; });
         var remplacesVus = remplaces.filter(function (r) { return dernierRemplace[r.l.id] === r; });
@@ -1537,31 +1540,53 @@ window.IMAGE = (function () {
         var nommes = {};
         multiples.forEach(function (id) { nommes[id] = 1; });
         if (remplacesVus.length <= 2) remplacesVus.forEach(function (r) { nommes[r.l.id] = 1; });
+        /* Où sont allés les fichiers : la pièce dont un fichier devient le
+         * visuel ou la version suivante, celle d'un fichier joint à une
+         * version validée, d'un BAT déposé (non signé : c'est un autre que
+         * celui qui a pu l'être), d'un fichier noté sans le fichier, avec le
+         * plafond qui l'a arrêté, et celle où un fichier est allé sans en
+         * changer le visuel quand ce n'est pas la pièce d'où part le lot.
+         * Ce qui se nomme plus bas (un visuel remplacé sur une version en
+         * attente, deux visuels sur une pièce) ne se redit pas ici. Au-delà
+         * de trois pièces, la planche de livraison les montre. */
         var lieux = [], parLieu = {};
-        poses.forEach(function (x) {
-          var i = x.issue || {}, ailleurs = !!ici && x.l.id !== ici.id;
-          if (nommes[x.l.id] || i.geste === "remplacer" || (!i.visuel && !ailleurs)) return;
-          var z = parLieu[x.l.id];
-          if (!z) { z = parLieu[x.l.id] = { l: x.l, version: null, visuel: null, noms: [] }; lieux.push(z); }
-          if (i.version) z.version = { nom: x.nom, n: i.version };
-          else if (i.visuel) z.visuel = x.nom;
-          else z.noms.push(x.nom);
-        });
-        var versionsNommees = 0;
-        if (lieux.length > 3) dit.push(lieux.length + " pièces changent : " + (ici ? "voyez la planche de livraison." : "la planche de livraison les montre."));
-        else if (lieux.length) {
-          dit.push(lieux.map(function (z) {
-            var t = [];
-            if (z.version) { versionsNommees++; t.push(cite(z.version.nom) + " devient la\u00a0V" + z.version.n + " " + titreDe(z.l)); }
-            if (z.visuel) t.push(cite(z.visuel) + " devient le visuel " + titreDe(z.l));
-            if (z.noms.length) t.push(z.noms.map(cite).join(", ") + (z.noms.length > 1 ? " vont" : " va") + " au dossier " + titreDe(z.l));
-            return t.join(" ; ");
-          }).join(" ; ") + ".");
+        function lieu(l) {
+          var z = parLieu[l.id];
+          if (!z) { z = parLieu[l.id] = { l: l, version: null, visuel: null, joints: [], numero: null, bat: [], noms: [], notes: [] }; lieux.push(z); }
+          return z;
         }
+        poses.forEach(function (x) {
+          var i = x.issue || {}, ailleurs = !ici || x.l.id !== ici.id;
+          if (x.note) { lieu(x.l).notes.push(x.note); return; }
+          if (i.geste === "remplacer" || (i.visuel && nommes[x.l.id])) return;
+          if (i.version) { lieu(x.l).version = { nom: x.nom, n: i.version }; return; }
+          if (i.visuel) { lieu(x.l).visuel = x.nom; return; }
+          if (i.geste === "joindre") { var z = lieu(x.l); z.joints.push(x.nom); z.numero = i.numero || z.numero; return; }
+          if (i.etage === "bat") { lieu(x.l).bat.push(x.nom); return; }
+          if (ailleurs) lieu(x.l).noms.push(x.nom);
+        });
+        var versionsNommees = 0, jointsNommes = 0, notesNommees = lieux.length <= 3;
+        if (parNom.length && !notesNommees) dit.push(parNom.join(", ") + (parNom.length > 1 ? " sont notés sans le fichier." : " est noté sans le fichier."));
+        if (lieux.length > 3) dit.push(lieux.length + " pièces changent : " + (ici ? "voyez la planche de livraison." : "la planche de livraison les montre."));
+        else lieux.forEach(function (z) {
+          var t = [], de = titreDe(z.l);
+          if (z.version) { versionsNommees++; t.push(cite(z.version.nom) + " devient la\u00a0V" + z.version.n + " " + de); }
+          if (z.visuel) t.push(cite(z.visuel) + " devient le visuel " + de);
+          if (z.joints.length) {
+            jointsNommes += z.joints.length;
+            t.push(liste(z.joints) + (z.joints.length > 1 ? " sont joints" : " est joint") + " à la\u00a0V" + (z.numero || 1) + " validée "
+              + de + ", sans en changer le visuel");
+          }
+          if (z.bat.length) t.push(liste(z.bat) + (z.bat.length > 1 ? " vont" : " va") + " au BAT " + de + (z.bat.length > 1 ? ", non signés" : ", non signé"));
+          if (z.noms.length) t.push(liste(z.noms) + (z.noms.length > 1 ? " vont" : " va") + " au dossier " + de);
+          if (z.notes.length) t.push(z.notes.join(", ") + (z.notes.length > 1 ? " sont notés" : " est noté") + " au dossier " + de + ", sans le fichier");
+          dit.push(t.join(" ; ") + ".");
+        });
         var autresVersions = nouvelles - versionsNommees;
         if (autresVersions) dit.push((autresVersions > 1 ? autresVersions + (versionsNommees ? " autres pièces passent" : " pièces passent")
           : versionsNommees ? "1 autre pièce passe" : "1 pièce passe") + " à la version suivante.");
-        if (joints) dit.push((joints > 1 ? joints + " fichiers sont joints" : "1 fichier est joint") + " à une version validée, sans en changer le visuel.");
+        var autresJoints = joints - jointsNommes;
+        if (autresJoints) dit.push((autresJoints > 1 ? autresJoints + " fichiers sont joints" : "1 fichier est joint") + " à une version validée, sans en changer le visuel.");
         /* Un visuel remplacé sur une version qui attend sa décision se nomme,
          * comme pour un fichier déposé seul ; au-delà de deux, il se compte.
          * Deux fichiers du lot sur la même pièce : seul le dernier en reste
@@ -1578,25 +1603,38 @@ window.IMAGE = (function () {
           dit.push(dernier + " devient le visuel " + titreDe(v.l) + " ; "
             + noms.join(", ") + (noms.length > 1 ? " restent" : " reste") + " parmi ses fichiers.");
         });
-        var texte = O.typo(dit.join(" "));
-        if (parNom.length) AVIS.poser(texte, "neutre", 9000); else AVIS.fait(texte);
+        /* Une version jugée pendant l'envoi : ce qui s'est passé, et ce que
+         * le fichier en a suivi, comme l'avis d'un dépôt seul. */
+        revus.forEach(function (t) { dit.push(t); });
+        var texte = O.typo(dit.join("\n"));
+        if (parNom.length) AVIS.poser(texte, "neutre", 0, "bilan"); else AVIS.fait(texte, 0, "bilan");
         if (apres) apres(resultat);
         return;
       }
       var c = reste.shift();
       accueillir(c.l, c.f, function (ok, issue) {
+        var i = ok && issue ? issue : {};
         if (ok) faits++; else refuses++;
         (ok ? entres : ecartes).push(c.f.name);
         if (!ok && issue && issue.raison && raisons.indexOf(issue.raison) === -1) raisons.push(issue.raison);
-        if (ok && issue && issue.nonDepose) parNom.push(cite(c.f.name) + (issue.pourquoi ? " (" + issue.pourquoi + ")" : ""));
-        else if (ok) poses.push({ nom: c.f.name, l: c.l, issue: issue });
-        if (ok && issue && issue.visuel) {
-          if (!visuels[c.l.id]) { visuels[c.l.id] = { l: c.l, noms: [] }; pieces.push(c.l.id); }
-          visuels[c.l.id].noms.push(c.f.name);
+        if (ok && i.nonDepose) {
+          var note = cite(c.f.name) + (i.pourquoi ? " (" + i.pourquoi + ")" : "");
+          parNom.push(note);
+          poses.push({ nom: c.f.name, l: c.l, issue: i, note: note });
         }
-        if (ok && issue && issue.version) nouvelles++;
-        else if (ok && issue && issue.geste === "joindre") joints++;
-        else if (ok && issue && issue.geste === "remplacer") remplaces.push({ nom: c.f.name, numero: issue.remplace || c.l.version || 1, l: c.l });
+        /* Jugée pendant l'envoi : le fichier se dit avec la décision, et ne
+         * se compte pas une seconde fois parmi les autres. */
+        else if (ok && i.pendant) revus.push(i.pendant);
+        else if (ok) {
+          poses.push({ nom: c.f.name, l: c.l, issue: i });
+          if (i.visuel) {
+            if (!visuels[c.l.id]) { visuels[c.l.id] = { l: c.l, noms: [] }; pieces.push(c.l.id); }
+            visuels[c.l.id].noms.push(c.f.name);
+          }
+          if (i.version) nouvelles++;
+          else if (i.geste === "joindre") joints++;
+          else if (i.geste === "remplacer") remplaces.push({ nom: c.f.name, numero: i.remplace || c.l.version || 1, l: c.l });
+        }
         suivant();
       }, true);
     }
