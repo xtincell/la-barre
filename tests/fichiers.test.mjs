@@ -936,6 +936,20 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   const sure = tous(attente.s.dernier(), n => /^arb-l /.test(n.className))[0];
   assert.equal(tous(sure, e => e.className === 'arb-e')[0].textContent,
     'appariement sûr\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
+  /* Deux visuels du lot vont sur cette même pièce : le premier ne s'annonce
+   * pas remplaçant, puisque le dernier de la liste le remplacera ; et dans
+   * l'autre ordre, c'est le reconnu, dernier, qui s'annonce. */
+  const A = { name: 'KV-GH-Orvelle-V2-A.jpg', size: 10 }, B = { name: 'KV-GH-Orvelle-V2-B.jpg', size: 10 };
+  const issues = ordre => {
+    attente.s.ctx.IMAGE.apparier = () => ordre.map(f => f === A
+      ? { f, l: G1, etat: 'sur', score: 1, autres: [{ l: G1, s: 1 }] }
+      : { f, l: G1, etat: 'hesite', score: 0.9, autres: [{ l: G1, s: 0.9 }] });
+    attente.s.ctx.VUE_LIVRAISON.arbitrer(attente.p, attente.p.livrables, ordre, () => {}, null, attente.l);
+    return tous(attente.s.dernier(), n => /^arb-l /.test(n.className)).map(n => tous(n, e => e.className === 'arb-e')[0].textContent);
+  };
+  assert.deepEqual(issues([A, B]), ['appariement sûr', 'même pièce que «\u00a0KV-GH-Orvelle-V2-A.jpg\u00a0»\u00a0: le dernier de la liste remplacera '
+    + 'le visuel de sa\u00a0V1, en attente de décision\u00a0; l\'autre reste dans ses fichiers']);
+  assert.equal(issues([B, A])[1], 'appariement sûr\u00a0: remplacera le visuel de la\u00a0V1, en attente de décision');
   /* Un KV et sa maquette en PDF sur la même pièce, c'est le cas normal : le PDF
    * ne peut pas devenir le visuel, et garde sa vraie hésitation. */
   const maquette = await installation([livrable('G', { nom: 'Key visual — Ghana' }), livrable('S', { nom: 'Post social 1:1 — Ghana' })]);

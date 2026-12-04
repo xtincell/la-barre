@@ -261,16 +261,21 @@ window.VUE_LIVRAISON = (function () {
       var c = choixDe(l);
       return c && c.action === "demander" && c.parDefaut === "joindre"
         ? " ; sa\u00a0V" + c.numero + " est validée : tous deux y sont joints, sans changer son visuel"
+        : c && c.action === "demander" && c.parDefaut === "remplacer"
+        ? " : le dernier de la liste remplacera le visuel de sa\u00a0V" + c.numero + ", en attente de décision ; l'autre reste dans ses fichiers"
         : " : le dernier de la liste en devient le visuel, l'autre reste dans ses fichiers";
     }
 
-    /* Un visuel sûr de sa pièce, dont la version attend sa décision avec le
-     * sien : posé sans question, il le remplace (VERSIONS.choix), et la ligne
-     * le dit avant qu'on valide, comme le bilan après. */
-    function issueSure(x) {
+    /* Un visuel reconnu de sa pièce, dont la version attend sa décision avec
+     * le sien : posé sans question, il le remplace (VERSIONS.choix), et la
+     * ligne le dit avant qu'on valide, comme le bilan après. Pas quand un
+     * autre visuel du lot, plus bas dans la liste, vise la même pièce : c'est
+     * lui qui en restera le visuel, et sa ligne le dit. */
+    function issueSure(x, i) {
       var c = visuel(x.f) ? choixDe(x.l) : null;
-      return c && c.action === "demander" && c.parDefaut === "remplacer"
-        ? " : remplacera le visuel de la\u00a0V" + c.numero + ", en attente de décision" : "";
+      if (!c || c.action !== "demander" || c.parDefaut !== "remplacer") return "";
+      if (r.some(function (y, j) { return j > i && y.l === x.l && visuel(y.f); })) return "";
+      return " : remplacera le visuel de la\u00a0V" + c.numero + ", en attente de décision";
     }
 
     var surs = r.filter(function (x) { return x.etat === "sur"; }).length;
@@ -305,7 +310,7 @@ window.VUE_LIVRAISON = (function () {
       return el("div.arb-l." + (reste ? "reste" : x.etat), {},
         el("div.arb-f", {},
           el("span.arb-fn", {}, x.f.name),
-          el("span.arb-e", {}, (O.typoNoms || O.typo)(x.etat === "sur" ? "appariement sûr" + issueSure(x)
+          el("span.arb-e", {}, (O.typoNoms || O.typo)(x.etat === "sur" ? "appariement sûr" + issueSure(x, i)
             : autre ? "même pièce que " + cite(autre.f.name) + issueDouble(x.l)
             : x.etat === "hesite" ? "deux cases se valent — tranchez"
             : reste ? "ne ressemble à aucune autre pièce : reste sur " + cite(nomIci)
