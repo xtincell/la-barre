@@ -183,7 +183,8 @@ window.IMAGE = (function () {
   }
 
   /* Une image rendue à une largeur, en JPEG : un Blob, qui part en binaire ;
-   * à défaut (un navigateur sans toBlob), la donnée base64 d'avant. */
+   * à défaut (un navigateur sans toBlob), la donnée base64 d'avant. `img` :
+   * une image, ou { source, width, height } (l'image d'un film). */
   function rendre(img, largeur, qualite, apres) {
     /* Un canevas que le navigateur refuse (une image trop grande pour sa
      * mémoire) : le rendu manque, et celui qui attend le sait. */
@@ -193,11 +194,47 @@ window.IMAGE = (function () {
       c = document.createElement("canvas");
       c.width = Math.round(img.width * ratio);
       c.height = Math.round(img.height * ratio);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      c.getContext("2d").drawImage(img.source || img, 0, 0, c.width, c.height);
       if (c.toBlob && typeof Blob !== "undefined") { c.toBlob(function (b) { apres(b || null); }, "image/jpeg", qualite); return; }
       d = c.toDataURL("image/jpeg", qualite);
     } catch (e) { apres(null); return; }
     apres(versBlob(d) || d);
+  }
+
+  /* La première image d'un film du poste, rendue à la largeur d'une
+   * vignette : l'affiche des listes et du lecteur. Lue sur le fichier local,
+   * sans rien envoyer. `apres(rendu)`, ou `apres(null)` quand ce navigateur
+   * ne lit pas ce film (un ProRes), ou pas assez vite. La toute première
+   * image est souvent noire : on la prend un dixième de seconde après. */
+  var ATTENTE_AFFICHE = 8000;
+  function premiereImage(f, apres) {
+    var local = adresse(f);
+    var v = local && typeof HTMLVideoElement !== "undefined" ? document.createElement("video") : null;
+    if (!v || !(v instanceof HTMLVideoElement)) { if (local) local.liberer(); apres(null); return; }
+    var fini = false;
+    var minuteur = setTimeout(function () { finir(null); }, ATTENTE_AFFICHE);
+    function finir(rendu) {
+      if (fini) return;
+      fini = true;
+      clearTimeout(minuteur);
+      try { v.removeAttribute("src"); v.load(); } catch (e) { /* déjà vidé */ }
+      local.liberer();
+      apres(rendu || null);
+    }
+    function dessiner() {
+      if (fini) return;
+      if (!v.videoWidth || !v.videoHeight) { finir(null); return; }
+      rendre({ source: v, width: v.videoWidth, height: v.videoHeight }, LARGEUR, QUALITE, finir);
+    }
+    v.muted = true;
+    v.preload = "auto";
+    v.setAttribute("playsinline", "");
+    v.addEventListener("error", function () { finir(null); });
+    v.addEventListener("loadeddata", function () {
+      if (isFinite(v.duration) && v.duration > 0.2) { v.addEventListener("seeked", dessiner); v.currentTime = 0.1; }
+      else dessiner();
+    });
+    v.src = local.url;
   }
 
   /* Les deux rendus d'une photo : la vignette (900 px), pour les listes, et
@@ -1137,7 +1174,13 @@ window.IMAGE = (function () {
       envoyer(chemin, f, f.name, function (e) {
         if (e) { repli(e); return; }
         if (pdf) { inscrire({ emplacement: chemin }); return; }
-        if (FILMS[ext]) { inscrire({ emplacement: chemin, visuel: { review: chemin, original: chemin } }); return; }
+        if (FILMS[ext]) {
+          afficheFilm(function (affiche) {
+            inscrire({ emplacement: chemin, visuel: affiche ? { vignette: affiche, review: chemin, original: chemin }
+              : { review: chemin, original: chemin } });
+          });
+          return;
+        }
         imageFixe(function (fixe) {
           inscrire({ emplacement: chemin, visuel: fixe ? { vignette: fixe, review: chemin, original: chemin }
             : { vignette: chemin, original: chemin } });
@@ -1175,6 +1218,19 @@ window.IMAGE = (function () {
         return;
       }
       refuser(e);
+    }
+
+    /* Un film devenu visuel : sa première image devient son affiche, dans les
+     * listes, sur la planche et dans le lecteur, au lieu de l'image d'avant.
+     * Sans elle (un film que ce navigateur ne lit pas), l'image d'avant reste
+     * l'affiche, comme avant ; S5b la tirera côté serveur. */
+    function afficheFilm(suite) {
+      if (!(etage === "asset" && geste !== "joindre")) { suite(null); return; }
+      premiereImage(f, function (b) {
+        if (!b) { suite(null); return; }
+        var c = "assets/review/livrables/" + l.id + "-" + O.id("f") + ".jpg";
+        envoyer(c, b, f.name, function (e) { suite(e ? null : c); });
+      });
     }
 
     /* Un GIF devenu visuel : les listes montrent sa première image, fixe et

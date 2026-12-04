@@ -1239,6 +1239,42 @@ try {
       'La revue qu’on regarde montre le film reçu, plus le GIF');
     assert.match(principal.url(), /\/L-demo\/juger\/6$/, 'On reste sur « Critères et décision »');
     await principal.unroute(filmEnvoye, retenir);
+    // Un vrai film, enregistré depuis un canevas : sa première image devient
+    // son affiche, rendue en vignette, au lieu de l'image d'avant.
+    const filmLisible = Buffer.from(await principal.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+      const g = c.getContext('2d');
+      const enregistreur = new MediaRecorder(c.captureStream(25), { mimeType: 'video/webm' });
+      const bouts = []; enregistreur.ondataavailable = e => bouts.push(e.data);
+      const fini = new Promise(r => { enregistreur.onstop = r; });
+      enregistreur.start();
+      for (let i = 0; i < 20; i++) {
+        g.fillStyle = '#1f6fc7'; g.fillRect(0, 0, 1280, 720);
+        g.fillStyle = '#ffffff'; g.fillRect(200 + i * 20, 200, 300, 200);
+        await new Promise(r => setTimeout(r, 40));
+      }
+      enregistreur.stop(); await fini;
+      return Array.from(new Uint8Array(await new Blob(bouts).arrayBuffer()));
+    }));
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixAffiche] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    await choixAffiche.setFiles({ name: 'spot-affiche.webm', mimeType: 'video/webm', buffer: filmLisible });
+    await principal.getByText('« spot-affiche.webm » est au dossier', { exact: false }).waitFor();
+    const avecAffiche = await livrableServi();
+    assert.match(avecAffiche.review, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.webm$/);
+    assert.match(avecAffiche.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
+    assert.notEqual(avecAffiche.vignette, avecFilm.vignette, 'L’affiche est tirée du film, pas l’image d’avant');
+    const affiche = await principal.evaluate(src => new Promise(ok => {
+      const i = new Image(); i.onload = () => {
+        const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+        const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+        ok({ largeur: i.naturalWidth, coin: [...g.getImageData(10, 10, 1, 1).data.slice(0, 3)] });
+      };
+      i.onerror = () => ok(null); i.src = src;
+    }), avecAffiche.vignette);
+    assert.equal(affiche.largeur, 900, 'L’affiche fait la largeur d’une vignette');
+    assert.ok(Math.abs(affiche.coin[0] - 0x1f) < 40 && Math.abs(affiche.coin[2] - 0xc7) < 40, 'Elle montre le film : ' + affiche.coin);
     // La V6 soumise, un second film part pour remplacer son visuel. Pendant
     // l'envoi, la revue dit qu'un fichier est en route, et la V6 est validée.
     // À l'arrivée, le film suit la décision : il est joint à la V6, qui garde
@@ -1275,13 +1311,12 @@ try {
     lacherPendant();
     await principal.getByText(/^La\sV6 a été validée pendant l.envoi\s: «\sspot-pendant\.mp4\s» y est joint, sans changer son visuel\.$/).waitFor();
     const apresPendant = await livrableServi();
-    assert.equal(apresPendant.review, avecFilm.review, 'La V6 validée garde le film qu’on a validé');
+    assert.deepEqual([apresPendant.review, apresPendant.vignette], [avecAffiche.review, avecAffiche.vignette],
+      'La V6 validée garde le film qu’on a validé, et son affiche');
     assert.equal(apresPendant.versions.filter(v => v.n === 7).length, 0, 'Aucune V7 ne s’ouvre');
     const joint = apresPendant.fichiers.find(f => f.nom === 'spot-pendant.mp4');
     assert.match(joint.emplacement, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.mp4$/, 'Le film reçu est joint à la pièce');
-    // Le film de recette n'est fait que de zéros : la revue dit qu'il ne se
-    // lit pas, mais c'est bien celui de la V6, pas le film reçu après.
-    await principal.locator('.rvp-plan .rvp-toile .v-film').waitFor();
+    await principal.locator('.rvp-plan .rvp-toile .v-film video[src="' + avecAffiche.review + '"]').waitFor();
     assert.equal(await principal.locator('.rvp-plan [src="' + joint.emplacement + '"]').count(), 0, 'La revue ne montre pas le film reçu après');
     assert.equal(await principal.getByText('Visuel non conservé', { exact: false }).count(), 0, 'La revue montre la V6 validée');
     await principal.unroute(filmEnvoye, retenirPendant);
@@ -1291,7 +1326,7 @@ try {
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi, décision prise pendant un envoi suivie à son arrivée.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi, affiche d’un film tirée de sa première image, décision prise pendant un envoi suivie à son arrivée.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));

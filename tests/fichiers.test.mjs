@@ -136,6 +136,42 @@ test('un film .mov devient le visuel tel quel ; un PDF s’ouvre depuis la pièc
   assert.ok(s.ctx.REMISE.fichierServi('assets/review/originaux/L-f-anim.gif'), 'un GIF déposé s’ouvre aussi');
 });
 
+/* Un film devenu visuel prend sa première image pour affiche, dans les
+ * listes et le lecteur, au lieu de l'image d'avant ; un film que ce
+ * navigateur ne lit pas garde l'affiche d'avant. */
+test('un film devenu visuel prend sa première image pour affiche, tirée du fichier local', async () => {
+  const avec = async lisible => {
+    const { s, l, IMAGE } = await installation();
+    const nav = navigateur(s);
+    l.vignette = 'assets/review/livrables/L-canette.jpg';
+    class Video {
+      constructor() { this.ecouteurs = {}; this.videoWidth = 1920; this.videoHeight = 1080; this.duration = 16; }
+      addEventListener(t, f) { (this.ecouteurs[t] ||= []).push(f); }
+      setAttribute() {} removeAttribute() {} load() {}
+      set src(v) { this.adresse = v; queueMicrotask(() => (this.ecouteurs[lisible ? 'loadeddata' : 'error'] || []).forEach(f => f())); }
+      set currentTime(t) { this.instant = t; queueMicrotask(() => (this.ecouteurs.seeked || []).forEach(f => f())); }
+    }
+    const videos = [];
+    s.ctx.HTMLVideoElement = Video;
+    const creer = s.ctx.document.createElement;
+    s.ctx.document.createElement = t => t === 'video' ? (videos.push(new Video()), videos.at(-1)) : creer(t);
+    const spot = new File([new Uint8Array(1024)], 'spot-story.mp4', { type: 'video/mp4' });
+    await new Promise(r => IMAGE.accueillir(l, spot, r));
+    return { l, nav, videos };
+  };
+  const lu = await avec(true);
+  assert.match(lu.l.review, /^assets\/review\/originaux\/L-f-[a-z0-9]+\.mp4$/);
+  assert.match(lu.l.vignette, /^assets\/review\/livrables\/L-f-[a-z0-9]+\.jpg$/, 'l’affiche est la sienne, plus la canette');
+  const affiche = lu.nav.envois.find(e => e.chemin === lu.l.vignette);
+  assert.equal(await lire(affiche.corps), 'REDUIT-900', 'rendue à la largeur d’une vignette');
+  assert.equal(lu.videos[0].instant, 0.1, 'un dixième de seconde après le début, que la première image noire ne soit pas l’affiche');
+  assert.match(lu.videos[0].adresse, /^blob:/, 'lue sur le fichier local, sans rien télécharger');
+  const illisible = await avec(false);
+  assert.match(illisible.l.review, /\.mp4$/);
+  assert.equal(illisible.l.vignette, 'assets/review/livrables/L-canette.jpg', 'un film illisible ici garde l’affiche d’avant');
+  assert.equal(illisible.nav.envois.length, 1, 'seul le film est parti');
+});
+
 test('le plafond : 200 Mo par défaut, ou celui de la maison ; au-delà de celui du serveur, son plafond est dit', async () => {
   const { s, l, IMAGE } = await installation();
   const nav = navigateur(s, { reponse: chemin => /originaux/.test(chemin)
