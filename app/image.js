@@ -258,8 +258,9 @@ window.IMAGE = (function () {
        * passer un corps au-delà de sa limite. */
       var tronque = statut === 400 && j.code === "TAILLE_DIFFERENTE";
       /* Un droit refusé que le relais dirait en JSON, comme ses autres
-       * routes (ROLE_REFUSED, ORIGIN_REFUSED) : sa phrase est dans `quoi`. */
-      if (statut === 403 && (j.code === "ROLE_REFUSED" || j.code === "ORIGIN_REFUSED")) texte = j.quoi;
+       * routes (ROLE_REFUSED, ORIGIN_REFUSED) : sa phrase est dans `quoi`,
+       * ou, s'il n'en donne pas, la nôtre (DROITS). */
+      if (statut === 403 && droitCode(j.code)) texte = dire(j.quoi) || DROITS[j.code];
       fin({ statut: statut, code: j.code || null, plafondMo: j.plafond_mo || null, tronque: tronque, texte: dire(texte),
         recus: tronque && j.octets_recus >= 0 ? j.octets_recus : null,
         annonces: tronque && j.octets_annonces > 0 ? j.octets_annonces : null,
@@ -304,9 +305,17 @@ window.IMAGE = (function () {
    * autorisée à cette adresse. ») : ce refus-là se contourne, en revenant à
    * l'ancien dépôt. Un rôle sans droit d'écriture, une page ouverte hors de
    * La Barre, non : ils se disent tels que le relais les dit, et le reposer,
-   * sous une autre forme, n'y changerait rien. Sans texte, le refus est lu
-   * comme avant, comme un format refusé. */
-  function formatRefuse(e) { return !!e && e.statut === 403 && (!e.texte || /non autoris/i.test(e.texte)); }
+   * sous une autre forme, n'y changerait rien. Sans texte ni code, le refus
+   * est lu comme avant, comme un format refusé ; un code de droit
+   * (ROLE_REFUSED, ORIGIN_REFUSED) ne l'est jamais. */
+  var DROITS = {
+    ROLE_REFUSED: "L'enregistrement dans La Barre est pris en charge par votre équipe.",
+    ORIGIN_REFUSED: "Ouvrez La Barre pour enregistrer ce travail.",
+  };
+  function droitCode(code) { return typeof code === "string" && Object.prototype.hasOwnProperty.call(DROITS, code); }
+  function formatRefuse(e) {
+    return !!e && e.statut === 403 && !droitCode(e.code) && (!e.texte || /non autoris/i.test(e.texte));
+  }
   function droitRefuse(e) { return !!e && e.statut === 403 && !formatRefuse(e); }
 
   function mo(octets) {

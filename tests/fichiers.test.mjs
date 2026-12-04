@@ -504,6 +504,15 @@ test('un 403 du relais pour un droit qui manque se dit tel quel ; celui d’un f
   nav5.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
   for (let i = 0; i < 10 && !json.s.refus.length; i++) await attendre();
   assert.deepEqual([nav5.envois.length, plat(json.s.refus.pop())], [1, '« anim.gif » n\'a pas été enregistré. ' + role]);
+  /* Un code de droit sans phrase n'est jamais lu comme un format refusé : pas de repli, et la phrase est la nôtre. */
+  const code = await installation();
+  const nav6 = navigateur(code.s, { reponse: chemin => /originaux\//.test(chemin) ? { ok: false, status: 403,
+    json: () => Promise.resolve({ code: 'ORIGIN_REFUSED' }) } : null });
+  code.IMAGE.importer(code.l, () => {});
+  nav6.choisir({ name: 'anim.gif', type: 'image/gif', size: 3 * Mo });
+  for (let i = 0; i < 10 && !code.s.refus.length; i++) await attendre();
+  assert.deepEqual([nav6.envois.length, plat(code.s.refus.pop())], [1, '« anim.gif » n\'a pas été enregistré. Ouvrez La Barre pour enregistrer ce travail.']);
+  assert.deepEqual([code.l.vignette, (code.l.fichiers || []).length], [undefined, 0], 'rien n’entre');
   /* Une page HTML n'est pas dite : seul un texte court l'est. */
   const page = await installation();
   const nav4 = navigateur(page.s, { reponse: refus('<!doctype html><title>403</title>') });
