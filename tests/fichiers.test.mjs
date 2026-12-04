@@ -976,14 +976,15 @@ test('le panneau d’un lot posé depuis une pièce : ton neutre, le nom de la c
   assert.deepEqual(lignes.map(n => tous(n, e => e.className === 'arb-e')[0].textContent), [
     'reconnu',
     'même pièce que «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: le dernier de la liste en devient le visuel, l\'autre reste dans ses fichiers',
-    'ne ressemble à aucune autre pièce\u00a0: reste sur «\u00a0Key visual master · Orvelle\u00a0»'], 'les deux-points tiennent à ce qui les précède');
+    'ne ressemble à aucune autre pièce\u00a0: reste sur «\u00a0Key visual master\u00a0· Orvelle\u00a0»'],
+    'les deux-points tiennent à ce qui les précède ; le nom de la pièce ne passe pas à la ligne avant son point médian (IMAGE.nomDe)');
   assert.deepEqual(tous(lignes[1], e => e.className === 'nom-cite').map(n => n.textContent), ['«\u00a0kv-gh-variante-A.jpg\u00a0»'],
     'le nom du fichier cité se tient d’un bloc, sans se couper sur un trait d’union ; celui d’une pièce, non');
   assert.deepEqual(bannieres.at(-1), { ton: '', texte: '1 fichier trouve sa case, 1 va sur une pièce qu\'un autre fichier du lot vise aussi, '
-    + '1 ne ressemble à aucune autre pièce et reste sur «\u00a0Key visual master · Orvelle\u00a0».  Rien n\'est posé tant que vous n\'avez pas validé\u00a0: '
+    + '1 ne ressemble à aucune autre pièce et reste sur «\u00a0Key visual master\u00a0· Orvelle\u00a0».  Rien n\'est posé tant que vous n\'avez pas validé\u00a0: '
     + 'un fichier rangé sur la mauvaise pièce peut partir à l\'impression.' });
   const options = tous(lignes[2], n => n.tagName === 'OPTION').map(n => n.textContent);
-  assert.ok(options.includes('Key visual master · Orvelle'), 'la liste nomme la pièce comme la carte et la bannière');
+  assert.ok(options.includes('Key visual master\u00a0· Orvelle'), 'la liste nomme la pièce comme la carte et la bannière');
   cliquer(bouton(panneau, 'Poser ce qui est apparié'));
   for (let i = 0; i < 20 && !nav.faits.length; i++) await attendre();
   assert.deepEqual(traces.at(-1), ['fichier', 'livraison', 'P', '3 fichiers posés depuis la pièce «\u00a0Key visual master · Orvelle\u00a0»']);

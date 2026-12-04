@@ -238,7 +238,9 @@ window.VUE_LIVRAISON = (function () {
     var r = IMAGE.apparier(ls, fichiers);
     var choix = {};
     r.forEach(function (x, i) { choix[i] = x.l ? x.l.id : ici ? ici.id : ""; });
-    function nomDe(l) { return window.KV && KV.titre ? KV.titre(l) : l.nom; }
+    /* Le nom d'une pièce suit la règle des avis et du bilan (IMAGE.nomDe) :
+     * il ne passe jamais à la ligne avant son tiret ni son point médian. */
+    function nomDe(l) { return IMAGE.nomDe ? IMAGE.nomDe(l) : window.KV && KV.titre ? KV.titre(l) : l.nom; }
     var cite = IMAGE.cite || function (x) { return "«\u00a0" + x + "\u00a0»"; };
     var nomIci = ici ? nomDe(ici) : "";
     var visuel = IMAGE.peutEtreVisuel || function () { return false; };
@@ -348,9 +350,11 @@ window.VUE_LIVRAISON = (function () {
             return;
           }
           PANNEAU.fermerSur();
+          /* Le journal garde le nom tel qu'il est écrit, sans les espaces
+           * insécables de l'écran. */
           DEPOT.tracer("fichier", "livraison", p.id,
             O.pluriel(couples.length, "fichier") + (couples.length > 1 ? " posés" : " posé")
-            + (ici ? " depuis la pièce " + cite(nomIci) : " depuis la planche"));
+            + (ici ? " depuis la pièce " + cite(window.KV && KV.titre ? KV.titre(ici) : ici.nom) : " depuis la planche"));
           IMAGE.poserLot(couples, function () { rafraichir(); }, ici);
         } }, "Poser ce qui est apparié"),
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermerSur }, "Annuler"))

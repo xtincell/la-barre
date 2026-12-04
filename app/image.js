@@ -1695,5 +1695,5 @@ window.IMAGE = (function () {
     importer: importer, accueillir: accueillir, accepterDepot: accepterDepot, deposerPreuve: deposerPreuve,
     boutonImport: boutonImport, proche: proche, extension: extension,
     apparier: apparier, poserLot: poserLot, lot: lot, refuserLot: refuserLot, peutEtreVisuel: peutEtreVisuel,
-    mots: mots, plafondMo: plafondMo, cite: cite, enRoute: enRoute };
+    mots: mots, plafondMo: plafondMo, cite: cite, enRoute: enRoute, nomDe: nomDe };
 })();
