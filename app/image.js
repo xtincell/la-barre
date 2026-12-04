@@ -346,7 +346,9 @@ window.IMAGE = (function () {
         var p = Math.floor(pc / 25) * 25;
         if (p === palier) return;
         palier = p;
-        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = dire + "\u00a0: " + p + "\u00a0%";
+        var texte = dire + "\u00a0: " + p + "\u00a0%";
+        if (AVIS.redire && AVIS.redire(n, texte)) return;
+        if (t && t.firstChild && t.firstChild !== barre) t.firstChild.textContent = texte;
       },
       fin: function () {
         if (window.removeEventListener) window.removeEventListener("beforeunload", retenir);

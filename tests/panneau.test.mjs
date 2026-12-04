@@ -234,7 +234,13 @@ test('AVIS : le texte suit la typographie française, quel que soit l’avis', a
   assert.equal(texte(avis), '«\u00a0kv-gh-variante-B.jpg\u00a0» remplace «\u00a0kv-gh-variante-A.jpg\u00a0»\u00a0: demandé «\u00a0Agrandir le logo\u00a0».');
   const noms = avis.querySelector('.avis-t').childNodes.filter(n => n.classList && n.classList.contains('nom-cite'));
   assert.deepEqual(noms.map(n => n.textContent), ['«\u00a0kv-gh-variante-B.jpg\u00a0»', '«\u00a0kv-gh-variante-A.jpg\u00a0»']);
-  /* Le suivi d'un envoi garde un seul texte, que la progression récrit. */
+  /* Le suivi d'un envoi aussi ; son texte se récrit (redire) sans toucher à
+   * la barre que l'envoi y a ajoutée. */
   const suivi = d.A.suivi('Envoi de « kv-gh-variante-B.jpg » (3 Mo)…');
-  assert.deepEqual(suivi.querySelector('.avis-t').childNodes.map(n => n.textContent), ['Envoi de «\u00a0kv-gh-variante-B.jpg\u00a0» (3 Mo)…']);
+  const t = suivi.querySelector('.avis-t');
+  t.appendChild(d.document.createElement('progress'));
+  assert.equal(d.A.redire(suivi, 'Envoi de « kv-gh-variante-B.jpg » (3 Mo) : 25\u00a0%'), true);
+  assert.deepEqual(t.childNodes.map(n => n.tagName), ['SPAN', 'PROGRESS'], 'la barre reste');
+  assert.equal(texte(suivi), 'Envoi de «\u00a0kv-gh-variante-B.jpg\u00a0» (3 Mo)\u00a0: 25\u00a0%');
+  assert.equal(suivi.querySelector('.nom-cite').textContent, '«\u00a0kv-gh-variante-B.jpg\u00a0»');
 });

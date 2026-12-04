@@ -103,13 +103,21 @@ window.AVIS = (function () {
 
   /* Ce qui suit un geste encore en cours (l'envoi d'un film de 150 Mo, qui
    * met des minutes) : il reste jusqu'à ce que le geste le retire, sans
-   * minuterie, et les autres avis ne le poussent pas hors de la pile. */
+   * minuterie, et les autres avis ne le poussent pas hors de la pile. Son
+   * texte se récrit (redire) sans toucher à ce que le geste y a ajouté, la
+   * barre d'un envoi. */
   function suivi(texte) {
-    /* Un seul nœud de texte : celui qui suit l'envoi le récrit par quarts. */
     var n = el("div.avis.neutre.suivi", { role: "status" },
-      el("span.avis-t", {}, typeof texte === "string" ? O.typo(texte) : texte),
+      el("span.avis-t", {}, el("span.avis-l", {}, dit(texte))),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, 0);
+  }
+  function redire(n, texte) {
+    var l = n && n.querySelector ? n.querySelector(".avis-l") : null;
+    if (!l) return false;
+    [].slice.call(l.childNodes).forEach(function (c) { l.removeChild(c); });
+    [].slice.call(el("span", {}, dit(texte)).childNodes).forEach(function (c) { l.appendChild(c); });
+    return true;
   }
 
   function retirer(n) {
@@ -130,5 +138,5 @@ window.AVIS = (function () {
   function fait(texte) { oublierRefus(); return poser(texte, "fait"); }
   function grave(texte) { return poser(texte, "grave", 0); }
 
-  return { poser: poser, action: action, attente: attente, suivi: suivi, refus: refus, fait: fait, grave: grave, retirer: retirer };
+  return { poser: poser, action: action, attente: attente, suivi: suivi, redire: redire, refus: refus, fait: fait, grave: grave, retirer: retirer };
 })();
