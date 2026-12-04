@@ -20,9 +20,15 @@ window.AVIS = (function () {
     return pile;
   }
 
+  /* Le texte d'un avis suit la typographie française, comme le reste de
+   * l'outil : une espace insécable avant « : ; ? ! » et dans les guillemets.
+   * À 390 px, « : la pièce a changé depuis » commençait une ligne de l'avis
+   * grave. */
+  function dit(texte) { return typeof texte === "string" ? O.typo(texte) : texte; }
+
   function poser(texte, ton, duree) {
     var n = el("div.avis." + (ton || "neutre"), {},
-      el("span.avis-t", {}, texte),
+      el("span.avis-t", {}, dit(texte)),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, duree || 5200);
   }
@@ -40,7 +46,13 @@ window.AVIS = (function () {
   function decaler() {
     var g = pile && pile.querySelector(".avis-graves");
     var haut = g && g.children.length && window.matchMedia && matchMedia(TELEPHONE).matches;
-    document.body.style.paddingTop = haut ? Math.ceil(g.getBoundingClientRect().height) + 14 + "px" : "";
+    var h = haut ? Math.ceil(g.getBoundingClientRect().height) + 14 : 0;
+    document.body.style.paddingTop = haut ? h + "px" : "";
+    /* La comparaison et la question « Nouveau fichier », qui passent devant
+     * les autres avis, descendent sous ceux-ci : leur titre et leur croix
+     * restent visibles (revue-remise.css). */
+    if (haut) document.body.style.setProperty("--avis-graves", "calc(" + h + "px + env(safe-area-inset-top, 0px))");
+    else document.body.style.removeProperty("--avis-graves");
     /* Sans cela, le navigateur garderait la page où elle était (ancrage du
      * défilement) et l'avis recouvrirait encore le titre. */
     document.body.style.overflowAnchor = haut ? "none" : "";
@@ -63,10 +75,20 @@ window.AVIS = (function () {
    * geste peut se reprendre ; le fermer ne reprend rien. */
   function action(texte, libelle, quand, duree) {
     var n = el("div.avis.action", { role: "status" },
-      el("span.avis-t", {}, texte),
+      el("span.avis-t", {}, dit(texte)),
       el("button.avis-a", { type: "button", onclick: function () { retirer(n); if (quand) quand(); } }, libelle || "Annuler"),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
     return empiler(n, duree === 0 ? 0 : duree || 8000);
+  }
+
+  /* Un travail qui prend du temps — une photo lourde qu'on réduit, un film
+   * qu'on envoie : il se dit dès qu'il commence, et reste jusqu'à ce que
+   * celui qui l'a lancé le retire (retirer). */
+  function attente(texte) {
+    var n = el("div.avis.attente", { role: "status" },
+      el("span.avis-t", {}, dit(texte)),
+      el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
+    return empiler(n, 0);
   }
 
   function retirer(n) {
@@ -87,5 +109,5 @@ window.AVIS = (function () {
   function fait(texte) { oublierRefus(); return poser(texte, "fait"); }
   function grave(texte) { return poser(texte, "grave", 0); }
 
-  return { poser: poser, action: action, refus: refus, fait: fait, grave: grave, retirer: retirer };
+  return { poser: poser, action: action, attente: attente, refus: refus, fait: fait, grave: grave, retirer: retirer };
 })();

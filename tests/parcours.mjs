@@ -8,7 +8,29 @@ import { createServer as reserver } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
+// Un PNG lourd, comme l'export d'une affiche : du bruit, que la compression ne
+// réduit pas. Il se lit et se réduit en plusieurs secondes : de quoi vérifier
+// que l'écran répond avant.
+function pngLourd(largeur, hauteur) {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xffffffff; for (const o of b) c = table[(c ^ o) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const bloc = (type, donnees) => {
+    const t = Buffer.concat([Buffer.from(type, 'latin1'), donnees]);
+    const lg = Buffer.alloc(4); lg.writeUInt32BE(donnees.length);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc(t));
+    return Buffer.concat([lg, t, c]);
+  };
+  const tete = Buffer.alloc(13);
+  tete.writeUInt32BE(largeur, 0); tete.writeUInt32BE(hauteur, 4); tete[8] = 8; tete[9] = 2;
+  const brut = randomBytes((largeur * 3 + 1) * hauteur);
+  for (let y = 0; y < hauteur; y++) brut[y * (largeur * 3 + 1)] = 0;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), bloc('IHDR', tete),
+    bloc('IDAT', deflateSync(brut, { level: 0 })), bloc('IEND', Buffer.alloc(0))]);
+}
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixture = await readFile(new URL('./fixtures/studio.json', import.meta.url), 'utf8');
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.woff2':'font/woff2' };
@@ -34,8 +56,16 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.evaluate(data => { DEPOT.importer(data); APP.rendre(); }, fixture);
   await page.getByRole('heading', { name: "À valider aujourd’hui" }).waitFor();
+  // Sous « Réduire les animations », la feuille commune donne 1 ms de
+  // transition à toute propriété : après un changement de taille, chaque
+  // marge passe par une image intermédiaire. La mise en page se mesure une
+  // fois ces transitions finies, sinon deux mesures prises de part et d'autre
+  // d'une image ne se comparent pas.
+  const transitionsFinies = p => p.evaluate(() =>
+    Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))));
   // Un écran de studio très large doit commencer au même endroit que sur un portable.
   await page.setViewportSize({width: 3200, height: 1694});
+  await transitionsFinies(page);
   const bureau = await page.locator('#contenu h1').boundingBox();
   const rail = await page.locator('.lb-rail').boundingBox();
   assert.ok(bureau.y < 150 && bureau.x < rail.width + 100, 'Le travail commence en haut, près de la navigation');
@@ -44,6 +74,7 @@ try {
   assert.ok(dossiersBureau.x >= pieceBureau.x + pieceBureau.width && dossiersBureau.y < pieceBureau.y + 10,
     'Les dossiers sont accessibles à côté de la pièce sur un grand écran');
   await page.setViewportSize({width: 1440, height: 1050});
+  await transitionsFinies(page);
   // La file de revue est dépliée : chaque pièce se voit sans un clic, en
   // vignette d'au moins 160 px. « + Nouveau projet » est sur le Bureau.
   assert.equal(await page.locator('.studio-piece').count(), 3);
@@ -80,7 +111,7 @@ try {
   // De quoi juger sans ouvrir le dossier : qui en répond, pour quand, le
   // brief en extrait et le critère principal.
   const contexte = await page.locator('.lb-piece .lb-contexte').innerText();
-  for (const attendu of ['Responsable', 'Sacha Martin', 'Échéance', '15 oct.', 'Une maison d’objets', 'Un seul objet au centre de la composition'])
+  for (const attendu of ['Responsable', 'Sacha Martin', 'Échéance', '15\u00a0oct.', 'Une maison d’objets', 'Un seul objet au centre de la composition'])
     assert.ok(contexte.includes(attendu), `Le Bureau dit « ${attendu} » : ${contexte}`);
   // Le 15 octobre est passé : l'échéance le dit, dans le ton qui bloque, avec
   // le même compte de jours que Planning > Livraisons.
@@ -736,6 +767,32 @@ try {
     const visuel = (await livrableServi()).vignette;
     assert.match(visuel, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
     assert.equal((await telecharger(visuel)).statut, 200);
+    // La V3 est validée : un nouveau visuel se joint d'abord, et rouvrir la
+    // pièce vient en second ; Entrée ne la rouvre pas par réflexe.
+    const avantValidee = await livrableServi();
+    // Une photo que le navigateur ne sait pas ouvrir est refusée avant la
+    // question, sans être lue : son adresse locale suffit pour le savoir.
+    const [choixIlisible] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Déposer un nouveau visuel', exact: true }).click()]);
+    await choixIlisible.setFiles({ name: 'photo.heic', mimeType: 'image/heic', buffer: randomBytes(4096) });
+    await principal.getByText("« photo.heic » ne s'ouvre pas dans ce navigateur", { exact: false }).waitFor();
+    assert.equal(await principal.getByRole('dialog', { name: 'Nouveau fichier' }).count(), 0, 'Aucune question pour une image illisible');
+    assert.equal(await principal.locator('.avis.attente').count(), 0);
+    const [choixValidee] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Déposer un nouveau visuel', exact: true }).click()]);
+    await choixValidee.setFiles({ name: 'simulation.png', mimeType: 'image/png', buffer: PNG });
+    const surValidee = principal.getByRole('dialog', { name: 'Nouveau fichier' });
+    const principalValidee = surValidee.locator('.form-actions .b').first();
+    assert.equal(await principalValidee.textContent(), 'Joindre à la\u00a0V3 sans changer son visuel', 'Le bouton principal joint le fichier');
+    assert.match(await principalValidee.getAttribute('class'), /\bor\b/);
+    assert.ok(await principalValidee.evaluate(n => n === document.activeElement), 'Le focus est sur le bouton principal');
+    await surValidee.getByRole('button', { name: 'Rouvrir la pièce en\u00a0V4', exact: true }).waitFor();
+    await surValidee.getByText('le BAT et la remise attendront', { exact: false }).waitFor();
+    await surValidee.getByRole('button', { name: 'Annuler', exact: true }).click();
+    await surValidee.waitFor({ state: 'detached' });
+    const apresValidee = await livrableServi();
+    assert.deepEqual([apresValidee.version, apresValidee.vignette, (apresValidee.fichiers || []).length, apresValidee.versions.length],
+      [3, visuel, (avantValidee.fichiers || []).length, avantValidee.versions.length], 'Annuler ne change rien');
     await poserEtage(/Poser le BAT/, { name: 'bon-signe.png', mimeType: 'image/png', buffer: PNG });
     const avecBat = await livrableServi();
     const batPose = avecBat.fichiers.filter(f => f.type === 'bat');
@@ -813,13 +870,269 @@ try {
     await archive.locator('.rvp-docs li', { hasText: 'Fichiers finaux · V3' }).waitFor();
     await archive.locator('summary', { hasText: 'Justificatifs de remise de la V3' }).click();
     await archive.getByText('Remise déclarée · Fichiers envoyés sur clé USB', { exact: true }).waitFor();
+    // Les versions s'empilent. La V4 reçoit « Demander des modifs » ; le
+    // fichier déposé dessus devient la V5 d'un geste, et la page suit ; la
+    // V4 garde son visuel, et les deux se comparent au clavier comme au doigt.
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
+    await principal.getByRole('button', { name: 'Demander des modifs', exact: true }).click();
+    const demandeV4 = principal.getByRole('dialog', { name: 'Demander des modifs' });
+    await demandeV4.getByLabel("Ce qu'il faut changer", { exact: true }).fill('Agrandir le logo');
+    await demandeV4.getByRole('button', { name: 'Envoyer la demande', exact: true }).click();
+    await principal.locator('.rvp-etat').getByText('Modifs demandées', { exact: true }).waitFor();
+    await principal.getByRole('link', { name: 'Visuels et fichiers', exact: true }).first().click();
+    await principal.waitForURL('**/L-demo/poser/4');
+    // La V5 est un export lourd (un PNG de plus de 20 Mo) : la question
+    // s'ouvre dès le choix, et l'avis de préparation dès la réponse, en moins
+    // de 300 ms chacun, alors que la réduction prend des secondes.
+    await principal.evaluate(() => {
+      window.__retour = { debut: null, fin: null, avis: [] };
+      new MutationObserver(() => {
+        const r = window.__retour, attente = document.querySelector('.avis.attente');
+        if (attente && r.avis.indexOf(attente.getAttribute('role') + ' ' + attente.textContent) === -1)
+          r.avis.push(attente.getAttribute('role') + ' ' + attente.textContent);
+        if (r.debut !== null && r.fin === null && document.querySelector('.panneau[role="dialog"], .avis.attente')) r.fin = performance.now();
+      }).observe(document.body, { childList: true, subtree: true });
+      const top = () => { window.__retour.debut = performance.now(); window.__retour.fin = null; };
+      document.addEventListener('click', top, true);
+      // Le sélecteur de fichier n'est pas dans la page : son « change » se
+      // guette dès sa création, avant l'écouteur de l'application.
+      const creer = document.createElement;
+      window.__creer = creer;
+      document.createElement = function (t, o) {
+        const n = creer.call(document, t, o);
+        if (String(t).toLowerCase() === 'input') n.addEventListener('change', top);
+        return n;
+      };
+    });
+    const delai = () => principal.evaluate(() => window.__retour.fin - window.__retour.debut);
+    const [choixV5] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Poser un fichier', exact: true }).click()]);
+    const lourd = pngLourd(3200, 2200);
+    assert.ok(lourd.length > 20 * 1048576, 'Le fichier pèse ' + lourd.length + ' octets');
+    await choixV5.setFiles({ name: 'kv-recette-v5.png', mimeType: 'image/png', buffer: lourd });
+    await principal.evaluate(() => { document.createElement = window.__creer; });
+    const nouveauFichier = principal.getByRole('dialog', { name: 'Nouveau fichier' });
+    await nouveauFichier.getByText('La V4 a reçu « Modifs demandées »', { exact: false }).waitFor();
+    const question = await delai();
+    assert.ok(question >= 0 && question < 300, 'La question s’ouvre en ' + question + ' ms');
+    await nouveauFichier.getByText('Demandé : « Agrandir le logo »', { exact: true }).waitFor();
+    assert.equal(await nouveauFichier.getByRole('button', { name: /^Remplacer/ }).count(), 0, 'Une version jugée ne change pas d’image');
+    await nouveauFichier.getByRole('button', { name: 'Déposer comme\u00a0V5', exact: true }).click();
+    const preparation = await delai();
+    assert.ok(preparation >= 0 && preparation < 300, 'L’avis de préparation s’affiche en ' + preparation + ' ms');
+    await principal.getByText('« kv-recette-v5.png » devient la V5').waitFor({ timeout: 60000 });
+    assert.deepEqual(await principal.evaluate(() => window.__retour.avis), ['status Préparation de «\u00a0kv-recette-v5.png\u00a0»…✕'],
+      'Un avis dit la préparation, lu par les lecteurs d’écran');
+    assert.equal(await principal.locator('.avis.attente').count(), 0, 'L’avis de préparation s’efface quand la V5 est posée');
+    await principal.waitForURL('**/L-demo/poser/5');
+    const empile = await livrableServi();
+    const [v4, v5] = [4, 5].map(n => empile.versions.find(v => v.n === n));
+    assert.equal(v4.verdict, 'retour');
+    assert.equal(v4.visuel.vignette, visuel, 'La V4 garde le visuel qu’elle montrait');
+    assert.match(v5.visuel.vignette, /^assets\/review\/livrables\/L-demo-f-[a-z0-9]+\.jpg$/);
+    assert.notEqual(v5.visuel.vignette, visuel);
+    assert.deepEqual([empile.version, empile.vignette, v5.verdict], [5, v5.visuel.vignette, null]);
+    assert.equal((await telecharger(v4.visuel.vignette)).statut, 200, 'Le fichier de la V4 est toujours servi');
+    // La pile des versions, dans « Versions et dépendances » : la plus récente
+    // en haut, chacune avec son visuel et sa décision ; une version d'avant
+    // que La Barre garde chaque visuel le dit, avec la date.
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/origine');
+    const pile = principal.locator('.vsp-liste > li');
+    await pile.first().waitFor();
+    assert.deepEqual(await pile.evaluateAll(ns => ns.map(n => n.getAttribute('data-version'))), ['5', '4', '3', '2', '1'], 'La V5, puis la V4');
+    assert.equal(await pile.nth(0).locator('img').getAttribute('src'), v5.visuel.vignette, 'La V5 montre son visuel');
+    assert.equal(await pile.nth(1).locator('img').getAttribute('src'), visuel, 'La V4 montre le sien');
+    await pile.nth(0).locator('.vsp-t').getByText('actuelle', { exact: true }).waitFor();
+    await pile.nth(1).locator('.vsp-t').getByText('Modifs demandées', { exact: true }).waitFor();
+    await pile.nth(1).getByText('Agrandir le logo', { exact: true }).waitFor();
+    assert.match(await pile.nth(1).getByRole('link', { name: 'Voir la V4', exact: true }).getAttribute('href'), /\/L-demo\/juger\/4$/);
+    assert.equal(await pile.nth(0).getByRole('link', { name: 'Voir la V5' }).count(), 0, 'La version actuelle ne renvoie pas à elle-même');
+    await principal.locator('.vsp').getByRole('button', { name: 'Comparer la V4 et la V5', exact: true }).waitFor();
+    assert.match(await pile.nth(4).locator('.vsp-vide').textContent(),
+      /^Visuel non conservé \(avant le\u00a0\d+(er)?\u00a0[a-zéû.]+\u00a0\d{4}\)\u00a0: La Barre ne gardait alors que le dernier visuel d'une pièce\.$/);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/4');
+    const archiveV4 = principal.locator('.rvp-archive');
+    await archiveV4.getByRole('heading', { name: 'Version 4 · historique' }).waitFor();
+    assert.equal(await archiveV4.locator('.rvp-toile img').getAttribute('src'), visuel, 'La V4 reste visible, avec son visuel');
+    await archiveV4.getByRole('button', { name: 'Comparer avec la V5', exact: true }).waitFor();
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/5');
+    await principal.locator('.rvp-demande', { hasText: 'Modifs demandées sur la V4 :' }).getByText('« Agrandir le logo »').waitFor();
+    const comparerV4 = principal.getByRole('button', { name: 'Comparer avec la V4', exact: true });
+    await comparerV4.focus();
+    await principal.keyboard.press('Enter');
+    const comparaison = principal.getByRole('dialog', { name: 'Comparer les versions' });
+    await comparaison.locator('.cmp-cote img').first().waitFor();
+    assert.deepEqual(await comparaison.locator('.cmp-cote img').evaluateAll(ns => ns.map(n => n.getAttribute('src'))),
+      [visuel, v5.visuel.vignette], 'Côte à côte : la V4 puis la V5');
+    const rideau = comparaison.getByRole('button', { name: 'Rideau', exact: true });
+    for (let i = 0; i < 10 && !(await rideau.evaluate(n => n === document.activeElement)); i++) await principal.keyboard.press('Tab');
+    await principal.keyboard.press('Space');
+    assert.equal(await rideau.getAttribute('aria-pressed'), 'true', 'Le rideau se choisit au clavier');
+    await principal.keyboard.press('Tab');
+    const curseurRideau = comparaison.getByLabel('Position du rideau');
+    assert.ok(await curseurRideau.evaluate(n => n === document.activeElement), 'Le curseur du rideau suit au clavier');
+    for (let i = 0; i < 5; i++) await principal.keyboard.press('ArrowLeft');
+    assert.equal(await curseurRideau.inputValue(), '45');
+    assert.equal(await comparaison.locator('.cmp-pile').evaluate(n => n.style.getPropertyValue('--cmp-rideau')), '45%');
+    assert.equal(await curseurRideau.getAttribute('aria-valuetext'), 'V4 sur 45 % à gauche, V5 sur 55 % à droite');
+    await principal.keyboard.press('Escape');
+    await comparaison.waitFor({ state: 'detached' });
+    assert.ok(await comparerV4.evaluate(n => n === document.activeElement), 'Retour à « Comparer avec la V4 » après Échap');
+    // Au doigt, sur un téléphone de 390 px : le rideau se tire, la
+    // superposition se règle en glissant sur l'image, rien ne déborde.
+    for (let i = 0; i < 80; i++) {
+      const l = JSON.parse(await readFile(join(racine, 'depots', 'parcours.json'), 'utf8')).projets.find(p => p.id === 'PRJ-demo').livrables[0];
+      if ((l.versions || []).some(v => v.n === 5)) break;
+      assert.ok(i < 79, 'La V5 est dans le fichier servi');
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const doigt = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+    const mobile = await doigt.newPage();
+    mobile.on('pageerror', e => { errors.push(e.message); console.error('Erreur navigateur (doigt):', e.stack); });
+    mobile.setDefaultTimeout(10000);
+    await mobile.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/juger/5', { waitUntil: 'networkidle' });
+    // Les avis des gestes d'avant, comme après des dépôts enchaînés au
+    // téléphone : ils passent sous la comparaison et sous la question. Ceux
+    // d'ici restent jusqu'à ce qu'on les retire, pour que l'attente du
+    // navigateur ne les efface pas avant la mesure.
+    await mobile.evaluate(() => {
+      AVIS.attente('« kv-recette-v5.png » devient la V5 de Key visual. La V4 garde son visuel, et reste visible dans l’historique de la pièce.');
+      AVIS.action('Un geste qu’on peut encore reprendre pendant un moment.', 'Annuler', () => {}, 0);
+    });
+    // Ce qui se voit au centre d'un nœud, avis compris : sur la page d'une
+    // pièce, les avis laissent passer le clic, et elementFromPoint les
+    // ignorerait sans qu'on leur rende la main un instant.
+    const enVue = sel => mobile.evaluate(sel => {
+      const n = document.querySelector(sel);
+      const avis = [...document.querySelectorAll('.avis-pile .avis')];
+      avis.forEach(a => { a.style.pointerEvents = 'auto'; });
+      n.scrollIntoView({ block: 'nearest' });
+      const r = n.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      avis.forEach(a => { a.style.pointerEvents = ''; });
+      return !!e && (n === e || n.contains(e) || e.contains(n));
+    }, sel);
+    const avisDessus = () => mobile.evaluate(() => [...document.querySelectorAll('.avis-pile .avis')].map(a => {
+      a.style.pointerEvents = 'auto';
+      const r = a.getBoundingClientRect();
+      const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      a.style.pointerEvents = '';
+      return a.classList.contains('grave') ? 'grave ' + a.contains(e) : a.contains(e);
+    }));
+    await mobile.getByRole('button', { name: 'Comparer avec la V4', exact: true }).tap();
+    const surMobile = mobile.getByRole('dialog', { name: 'Comparer les versions' });
+    await surMobile.locator('.cmp-cote img').first().waitFor();
+    const debordeMobile = () => mobile.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.equal(await debordeMobile(), 0, 'Côte à côte tient dans 390 px');
+    assert.deepEqual(await avisDessus(), [false, false], 'Les avis d’avant passent sous la comparaison');
+    assert.ok(await enVue('.cmp-panneau .cmp-cote img'), 'La V4 reste visible, sous aucun avis');
+    const cdp = await doigt.newCDPSession(mobile);
+    const glisser = async (de, vers) => {
+      const r = await surMobile.locator('.cmp-pile').boundingBox();
+      const y = r.y + r.height / 2;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width * de, y }] });
+      for (let i = 1; i <= 4; i++)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: r.x + r.width * (de + (vers - de) * i / 4), y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    // Le doigt ne glisse qu'une fois la façon de comparer changée : la pile
+    // du mode d'avant, encore là, recevrait sinon le geste.
+    await surMobile.getByRole('button', { name: 'Rideau', exact: true }).tap();
+    await surMobile.locator('.cmp[data-mode="rideau"]').waitFor();
+    await glisser(0.5, 0.2);
+    const tire = Number(await surMobile.getByLabel('Position du rideau').inputValue());
+    assert.ok(tire >= 18 && tire <= 22, 'Le rideau se tire au doigt : ' + tire);
+    // Sous Chrome Linux (la CI), un toucher synthétique qui suit un
+    // glissement envoyé par CDP ne devient jamais un clic : la superposition
+    // se choisit donc d'un clic, et se règle toujours au doigt.
+    await surMobile.getByRole('button', { name: 'Superposition', exact: true }).click();
+    await surMobile.locator('.cmp[data-mode="superposition"]').waitFor();
+    await glisser(0.5, 0.8);
+    const opacite = Number(await surMobile.locator('.cmp-dessus').evaluate(n => n.style.opacity));
+    assert.ok(opacite >= 0.78 && opacite <= 0.82, 'La superposition se règle au doigt : ' + opacite);
+    assert.ok(await enVue('.cmp-panneau .cmp-curseur'), 'Le réglage d’opacité reste visible, sous aucun avis');
+    // Un avis grave, lui, reste au-dessus de la comparaison, et seul : les
+    // avis d'avant ne remontent pas avec lui. Sur un téléphone, il se tient
+    // en haut de l'écran, et la comparaison descend sous lui : son titre, sa
+    // croix et l'image restent visibles.
+    const visibles = () => mobile.evaluate(() => [...document.querySelectorAll('.avis-pile .avis')]
+      .filter(a => getComputedStyle(a).display !== 'none').map(a => a.className));
+    const hauts = () => mobile.evaluate(() => {
+      const g = document.querySelector('.avis-graves'), p = document.querySelector('.panneau[role="dialog"]');
+      return { panneau: Math.round(p.getBoundingClientRect().top),
+        graves: g && g.children.length ? Math.round(g.getBoundingClientRect().bottom) : null };
+    });
+    const sansGrave = await hauts();
+    await mobile.evaluate(() => { window.__grave = AVIS.grave('Avis grave de recette : il doit se lire par-dessus la comparaison.'); });
+    assert.deepEqual(await avisDessus(), ['grave true', false, false], 'Un avis grave reste au-dessus de la comparaison');
+    assert.deepEqual(await visibles(), ['avis grave'], 'Les avis d’avant ne remontent pas avec lui');
+    const avecGrave = await hauts();
+    assert.ok(avecGrave.graves > 0 && avecGrave.panneau >= avecGrave.graves, 'La comparaison descend sous l’avis grave : ' + JSON.stringify(avecGrave));
+    assert.ok(await enVue('.cmp-panneau .panneau-fermer'), 'La croix de la comparaison reste visible sous un avis grave');
+    assert.ok(await enVue('.cmp-panneau .panneau-tete h2'), 'Son titre aussi');
+    assert.ok(await enVue('.cmp-panneau .cmp-pile'), 'L’image reste visible, sous aucun avis');
+    await mobile.evaluate(() => AVIS.retirer(window.__grave));
+    assert.deepEqual(await hauts(), sansGrave, 'L’avis grave retiré, la comparaison remonte');
+    assert.equal((await visibles()).length, 2, 'et les avis d’avant reprennent leur place, sous elle');
+    assert.equal(await debordeMobile(), 0, 'Rien ne déborde à 390 px');
+    const croix = await surMobile.locator('.panneau-fermer').boundingBox();
+    assert.ok(croix.x >= 0 && croix.x + croix.width <= 390 && croix.width >= 44, 'La croix reste à l’écran et se touche au doigt');
+    // Même raison qu'à la superposition : après un glissement envoyé par
+    // CDP, la croix se ferme d'un clic ; sa taille au doigt est vérifiée
+    // juste au-dessus.
+    await surMobile.locator('.panneau-fermer').click();
+    await surMobile.waitFor({ state: 'detached' });
+    // À 320 px, la question « Nouveau fichier » passe devant les avis des
+    // dépôts d'avant : sa phrase et ses deux boutons restent visibles. Fermée
+    // par Échap, elle vaut « Annuler ».
+    await mobile.setViewportSize({ width: 320, height: 700 });
+    await mobile.evaluate(() => {
+      AVIS.action('« kv-recette-v6.jpg » remplace le visuel de la V5 de Key visual, toujours en attente de décision.', 'Annuler', () => {}, 0);
+      AVIS.action('2 fichiers sont au dossier. 2 visuels sont remplacés sur des versions en attente de décision.', 'Annuler', () => {}, 0);
+      const p = DEPOT.trouve('projets', 'PRJ-demo'), l = p.livrables[0];
+      window.__reponse = 'aucune';
+      VERSIONS.proposer(p, l, 'kv-recette-v6.jpg', VERSIONS.choix(l), r => { window.__reponse = r; }, null);
+    });
+    const questionMobile = mobile.getByRole('dialog', { name: 'Nouveau fichier' });
+    await questionMobile.waitFor();
+    assert.deepEqual(await avisDessus(), [false, false, false], 'Les avis d’avant passent sous la question');
+    assert.ok(await enVue('.vsd [data-geste="remplacer-visuel"]'), '« Remplacer le visuel de la V5 » reste visible à 320 px');
+    assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » reste visible à 320 px');
+    // Un avis grave arrivé pendant la question : seul au-dessus d'elle, et la
+    // question descend sous lui, sa croix et ses boutons à portée du doigt.
+    await mobile.evaluate(() => { window.__grave = AVIS.grave('Avis grave de recette : il doit se lire par-dessus la question.'); });
+    assert.deepEqual(await visibles(), ['avis grave'], 'Les avis d’avant restent sous la question');
+    const surQuestion = await hauts();
+    assert.ok(surQuestion.graves > 0 && surQuestion.panneau >= surQuestion.graves, 'La question descend sous l’avis grave : ' + JSON.stringify(surQuestion));
+    assert.ok(await enVue('.panneau:has(.vsd) .panneau-fermer'), 'La croix de la question reste visible à 320 px');
+    assert.ok(await enVue('.vsd [data-geste="deposer-version"]'), '« Déposer comme V6 » aussi');
+    await mobile.evaluate(() => AVIS.retirer(window.__grave));
+    await mobile.keyboard.press('Escape');
+    await questionMobile.waitFor({ state: 'detached' });
+    assert.equal(await mobile.evaluate(() => window.__reponse), null, 'Refermée par Échap, la question vaut « Annuler »');
+    await doigt.close();
+    // « Nouvelle version » depuis la page de la version en cours : la V6
+    // s'ouvre, et la page la suit, au lieu de rester sur l'historique de la V5.
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/5');
+    await principal.getByRole('button', { name: 'Nouvelle version', exact: true }).click();
+    const ouvrirV6 = principal.getByRole('dialog', { name: /^Nouvelle version/ });
+    await ouvrirV6.locator('textarea').fill('Le client change le prix');
+    await ouvrirV6.getByRole('button', { name: 'Ouvrir la version', exact: true }).click();
+    await principal.waitForURL('**/L-demo/poser/6');
+    await principal.locator('.asset-page').getByText('Version 5 · historique').waitFor({ state: 'detached' });
+    for (let i = 0; i < 80; i++) {
+      const l = JSON.parse(await readFile(join(racine, 'depots', 'parcours.json'), 'utf8')).projets.find(p => p.id === 'PRJ-demo').livrables[0];
+      if (l.version === 6) break;
+      assert.ok(i < 79, 'La V6 est ouverte dans le fichier servi');
+      await new Promise(r => setTimeout(r, 100));
+    }
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));

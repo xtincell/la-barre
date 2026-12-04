@@ -33,6 +33,11 @@ window.VERSION = (function () {
   function ouvrir(o, origine, motif, par, options) {
     if (!o.versions) o.versions = [];
     var n = num(o);
+    /* Une pièce : la version qui se ferme garde d'abord le visuel qui est
+     * vraiment le sien, d'après les dates (VERSIONS.figer). L'état archivé
+     * ci-dessous n'est qu'une photo de la pièce, qui laisse de côté une image
+     * posée après la décision, pour la version suivante (instantane). */
+    if (window.VERSIONS && VERSIONS.projetDe(o)) VERSIONS.figer(o);
     o.versions.push({
       n: n, close_le: new Date().toISOString(),
       origine: origine, motif: motif, par: par || MAISON.titulaire,
@@ -51,16 +56,32 @@ window.VERSION = (function () {
     return JSON.parse(JSON.stringify(g));
   }
 
-  /* Ce qu'on garde d'une version : de quoi comparer, pas de quoi restaurer. */
+  /* Ce qu'on garde d'une version : de quoi comparer, pas de quoi restaurer.
+   * Le visuel en fait partie : ses chemins, pas ses octets. Ne garder qu'une
+   * case cochée (« avaitVisuel ») laissait la V1 sans image dès la V2. Une
+   * image restée en base64 dans la base n'est pas recopiée : elle pèserait
+   * deux fois. Un visuel posé après la décision de la version qui se ferme
+   * est celui de la suivante (VERSIONS.posteApres) : la photo ne le garde
+   * pas, pour qu'aucune lecture de l'archive, même d'une version de La Barre
+   * qui ne connaît pas les dates, ne le donne à cette version. Sauf quand
+   * elle l'a reçu (VERSIONS.recu) : une version validée sans visuel reçoit
+   * le fichier qui arrive après sa décision, et il est bien le sien. */
+  var VISUEL = { vignette: 1, review: 1, hd: 1, original: 1, pages: 1 };
   function instantane(o) {
     var g = {};
+    var visuel = { vignette: o.vignette, review: o.review };
+    var suivant = !!(window.VERSIONS && VERSIONS.posteApres && VERSIONS.projetDe(o)
+      && VERSIONS.posteApres(o, num(o), visuel) && !(VERSIONS.recu && VERSIONS.recu(o, num(o), visuel)));
     ["idee", "campagne", "signature", "titre", "concept", "accroches", "sacrifice",
      "argument", "positionnement", "promesse", "idee_directrice", "probleme",
-     "territoire", "insight"].forEach(function (c) {
-      if (o[c] !== undefined && o[c] !== null && o[c] !== "") g[c] = o[c];
+     "territoire", "insight", "vignette", "review", "hd", "original", "pages"].forEach(function (c) {
+      if (o[c] === undefined || o[c] === null || o[c] === "") return;
+      if (suivant && VISUEL[c]) return;
+      if (typeof o[c] === "string" && o[c].slice(0, 5) === "data:") return;
+      g[c] = o[c];
     });
     if (o.kv) g.kv = Object.assign({}, o.kv);
-    if (o.vignette) g.avaitVisuel = true;
+    if (o.vignette || o.review) g.avaitVisuel = true;
     return g;
   }
 
@@ -138,13 +159,15 @@ window.VERSION = (function () {
         : t.vendus ? el("div.vs-t", {}, t.faits + " / " + t.vendus + " allers-retours consommés") : null,
 
       el("div.vs-l", {}, h.slice().reverse().map(function (v) {
-        var o = ORIGINES[v.origine] || { nom: v.origine, cout: false };
+        /* Une soumission n'a ni origine ni date de fermeture : elle dit sa
+         * date, sans « undefined » ni tiret. */
+        var o = ORIGINES[v.origine] || { nom: v.origine || (v.close_le ? "" : "Soumise"), cout: false };
         return el("div.vs-v" + (o.cout ? ".cout" : ""), {},
           el("span.vsv-n", {}, "V" + v.n),
           el("div.vsv-c", {},
             el("div.vsv-o", {}, o.nom, o.cout ? UI.eti("comptée", "alerte") : null),
-            el("div.vsv-m", {}, v.motif),
-            el("div.vsv-q", {}, O.joli(v.close_le))
+            v.motif ? el("div.vsv-m", {}, v.motif) : null,
+            el("div.vsv-q", {}, O.joli(v.close_le || v.juge_le || v.soumis_le))
           ));
       })),
       el("div.vs-v.actuelle", {},

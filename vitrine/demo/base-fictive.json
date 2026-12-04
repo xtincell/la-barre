@@ -914,16 +914,21 @@
        "n": 1,
        "soumis_le": "2026-10-24T17:00:00.000Z",
        "verdict": "retour",
+       "visuel": {
+        "vignette": "visuels/kv-master-v1.jpg",
+        "type": "image"
+       },
        "motif": "La canette ne se lit pas à trois mètres : un critère écrit de la big idea.",
-       "juge_le": "2026-10-26T09:00:00.000Z",
-       "etat": {
-        "vignette": "visuels/kv-master-v1.jpg"
-       }
+       "juge_le": "2026-10-26T09:00:00.000Z"
       },
       {
        "n": 2,
        "soumis_le": "2026-10-28T17:00:00.000Z",
        "verdict": "approuve",
+       "visuel": {
+        "vignette": "visuels/kv-master.jpg",
+        "type": "image"
+       },
        "motif": "",
        "juge_le": "2026-10-29T10:00:00.000Z"
       }
@@ -982,6 +987,10 @@
        "n": 1,
        "soumis_le": "2026-11-04T16:00:00.000Z",
        "verdict": "approuve",
+       "visuel": {
+        "vignette": "visuels/kv-ci.jpg",
+        "type": "image"
+       },
        "motif": "",
        "juge_le": "2026-11-05T09:00:00.000Z"
       }
@@ -1059,6 +1068,10 @@
        "n": 1,
        "soumis_le": "2026-11-04T16:30:00.000Z",
        "verdict": "approuve",
+       "visuel": {
+        "vignette": "visuels/kv-sn.jpg",
+        "type": "image"
+       },
        "motif": "",
        "juge_le": "2026-11-05T09:10:00.000Z"
       }
@@ -1136,7 +1149,11 @@
       {
        "n": 1,
        "soumis_le": "2026-11-06T16:00:00.000Z",
-       "verdict": null
+       "verdict": null,
+       "visuel": {
+        "vignette": "visuels/kv-gh.jpg",
+        "type": "image"
+       }
       }
      ],
      "estime": 2,
@@ -1212,6 +1229,10 @@
        "n": 1,
        "soumis_le": "2026-11-07T15:00:00.000Z",
        "verdict": "approuve",
+       "visuel": {
+        "vignette": "visuels/affiche-ci.jpg",
+        "type": "image"
+       },
        "motif": "",
        "juge_le": "2026-11-08T09:00:00.000Z"
       }
@@ -1278,7 +1299,11 @@
       {
        "n": 1,
        "soumis_le": "2026-11-11T15:00:00.000Z",
-       "verdict": null
+       "verdict": null,
+       "visuel": {
+        "vignette": "visuels/social-ci.jpg",
+        "type": "image"
+       }
       }
      ],
      "estime": 1,
@@ -1324,6 +1349,10 @@
        "n": 1,
        "soumis_le": "2026-11-09T15:00:00.000Z",
        "verdict": "approuve",
+       "visuel": {
+        "vignette": "visuels/affiche-sn.jpg",
+        "type": "image"
+       },
        "motif": "",
        "juge_le": "2026-11-10T09:00:00.000Z"
       }
@@ -1585,7 +1614,11 @@
       {
        "n": 1,
        "soumis_le": "2026-11-10T16:00:00.000Z",
-       "verdict": null
+       "verdict": null,
+       "visuel": {
+        "vignette": "visuels/noro-story.jpg",
+        "type": "image"
+       }
       }
      ],
      "estime": 1,
@@ -2255,7 +2288,7 @@
      "creation"
     ]
    },
-   "action": "soumission",
+   "action": "version déposée",
    "type": "livrables",
    "id": "PRJ-zeste",
    "detail": "KV master commun · Orvelle V2"

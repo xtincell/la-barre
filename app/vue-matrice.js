@@ -869,11 +869,7 @@ window.VUE_MATRICE = (function () {
         el("button.b", {
           type: "button",
           onclick: function () {
-            var n = (l.versions || []).length + 1;
-            if (!l.versions) l.versions = [];
-            l.versions.push({ n: n, soumis_le: new Date().toISOString(), verdict: null });
-            l.version = n;
-            DEPOT.tracer("soumission", "livrables", p.id, l.nom + " V" + n);
+            VERSIONS.soumettre(p, l);
             DEPOT.enregistrer(); PANNEAU.fermer(); rafraichir();
           },
         }, "Soumettre une version"),

@@ -92,7 +92,12 @@ dépendent de la nature du projet (`MAISON.natures`, dans `app/maison-base.js`) 
 | Présentation | `vue-presentation.js` |
 
 Un livrable s'ouvre en panneau (`vue-asset.js`, avec les onglets de
-`vue-livrable.js`). L'adresse `#/partage/<jeton>` affiche un document compilé
+`vue-livrable.js`). Ses versions s'empilent (`versions-livrable.js`) : chacune
+garde son visuel. Un fichier déposé après des modifs demandées ou un refus
+propose d'abord « Déposer comme V2 » ; sur une version validée, « Joindre à la
+V1 » d'abord, « Rouvrir la pièce » en second ; sur une version qui attend sa
+décision, « Remplacer le visuel de la V1 » d'abord. Deux versions se comparent
+côte à côte, en superposition ou sous un rideau (`comparer.js`). L'adresse `#/partage/<jeton>` affiche un document compilé
 ou la présentation, sans la navigation (`partage.js`). Depuis les pistes,
 « Explorer des approches » ouvre l'atelier `app/ateliers/approches/index.html` ;
 son résultat revient par un fichier JSON (voir
@@ -744,10 +749,10 @@ Les scripts de `package.json` :
 | `npm start` | `node servir.mjs` |
 | `npm test` | `node tests/parcours.mjs` |
 | `npm run test:persistance` | `node --test tests/persistance.test.mjs tests/reconciliation.test.mjs tests/depot-reprise.test.mjs tests/identifiants-unicite.test.mjs tests/references.test.mjs` |
-| `npm run test:manuel` | `node --test tests/saisie-manuelle.test.mjs tests/acteur.test.mjs tests/formulaire.test.mjs tests/lecture-dependances.test.mjs` |
+| `npm run test:manuel` | `node --test tests/saisie-manuelle.test.mjs tests/acteur.test.mjs tests/formulaire.test.mjs tests/lecture-dependances.test.mjs tests/valider-dire.test.mjs tests/naviguer.test.mjs` |
 | `npm run test:marches` | `node --test tests/marches.test.mjs tests/grille.test.mjs tests/ecarts-marche.test.mjs tests/hors-ecart.test.mjs` |
 | `npm run test:provenances` | `node --test tests/provenances-plateformes.test.mjs tests/vault-contexte.test.mjs` |
-| `npm run test:decisions` | `node --test tests/reference-campagne.test.mjs tests/decisions.test.mjs tests/decisions-unicite.test.mjs tests/attestation.test.mjs` |
+| `npm run test:decisions` | `node --test tests/reference-campagne.test.mjs tests/decisions.test.mjs tests/decisions-unicite.test.mjs tests/attestation.test.mjs tests/remise.test.mjs tests/versions.test.mjs tests/panneau.test.mjs` |
 | `npm run test:bilan` | `node --test tests/bilan-preuves.test.mjs tests/bilan-campagne.test.mjs` |
 | `npm run test:radar` | `node --test tests/radar-decisions.test.mjs` |
 | `npm run test:vitrine` | `node --test tests/vitrine.test.mjs` |

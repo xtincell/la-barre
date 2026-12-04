@@ -83,7 +83,7 @@ async function bac() {
   const ctx = vm.createContext(sandbox);
   const lire = chemin => readFile(join(RACINE, chemin), 'utf8');
   for (const f of ['app/maison-base.js', 'vitrine/demo/maison.js', 'app/outils.js', 'app/reconciliation.js', 'app/depot.js',
-    'app/decision.js', 'app/acteur.js', 'app/version.js', 'app/kv-modele.js', 'app/ecarts-marche.js', 'app/production.js',
+    'app/decision.js', 'app/acteur.js', 'app/version.js', 'app/versions-livrable.js', 'app/kv-modele.js', 'app/ecarts-marche.js', 'app/production.js',
     'app/campagne.js', 'app/cloture.js',
     /* Le relevé des écarts et ce qu'il lit : le bilan de campagne s'arrête avec ses reprises. */
     'app/regles.js', 'app/annotation.js', 'app/feedback.js', 'app/ecarts.js']) {
@@ -235,23 +235,20 @@ function points(ctx, etat) {
   return p;
 }
 
-/* Soumettre une version, puis la juger : les deux gestes de la matrice et du
- * panneau du livrable (vue-matrice.js, vue-livrable.js). */
+/* Soumettre une version, puis la juger : les gestes de la matrice et du
+ * panneau du livrable, écrits par le module des versions
+ * (versions-livrable.js). Chaque version garde le visuel qu'elle montrait. */
 function soumettre(c, l, quand, projet = 'PRJ-zeste') {
   c.Date.aller(quand);
-  l.versions = l.versions || [];
-  const n = l.versions.length + 1;
-  l.versions.push({ n, soumis_le: new c.Date().toISOString(), verdict: null });
-  l.version = n;
-  c.ctx.DEPOT.tracer('soumission', 'livrables', projet, l.nom + ' V' + n);
+  c.ctx.VERSIONS.soumettre({ id: projet }, l, { quand: new c.Date().toISOString() });
 }
 
-/* Une nouvelle version remplace le visuel de la pièce ; l'ancien reste sur sa
- * version, où l'historique de la pièce le montre (vue-asset.js, archive). */
-function nouveauVisuel(l, vignette) {
-  const derniere = l.versions[l.versions.length - 1];
-  if (derniere && l.vignette) derniere.etat = { vignette: l.vignette };
-  l.vignette = vignette;
+/* Un nouveau visuel déposé sur une version qui attend des modifs devient la
+ * version suivante, d'un geste ; la précédente garde le sien, et la pièce
+ * les compare (comparer.js). */
+function deposer(c, l, vignette, quand, projet = 'PRJ-zeste') {
+  c.Date.aller(quand);
+  c.ctx.VERSIONS.deposer({ id: projet }, l, { vignette }, { quand: new c.Date().toISOString() });
 }
 
 function juger(c, p, l, verdict, motif, quand) {
@@ -468,8 +465,7 @@ export async function construire() {
   Object.assign(master, { vignette: 'visuels/kv-master-v1.jpg', estime: 4, remise: '2026-10-28', echeance: '2026-10-29' });
   soumettre(c, master, '2026-10-24T17:00:00.000Z');
   juger(c, p, master, 'retour', 'La canette ne se lit pas à trois mètres : un critère écrit de la big idea.', '2026-10-26T09:00:00.000Z');
-  nouveauVisuel(master, 'visuels/kv-master.jpg');
-  soumettre(c, master, '2026-10-28T17:00:00.000Z');
+  deposer(c, master, 'visuels/kv-master.jpg', '2026-10-28T17:00:00.000Z');
   juger(c, p, master, 'approuve', '', '2026-10-29T10:00:00.000Z');
 
   /* Les adaptations par marché, nées du master validé. */

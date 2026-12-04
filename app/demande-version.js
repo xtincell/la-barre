@@ -128,13 +128,9 @@ window.DEMANDE_VERSION = (function () {
   /* Le designer a rendu : la demande se ferme, la version s'ouvre. */
   function rendue(p, l, dm, apres) {
     dm.rendu_le = new Date().toISOString();
-    var n = (l.versions || []).length + 1;
-    if (!l.versions) l.versions = [];
-    l.versions.push({ n: n, soumis_le: dm.rendu_le, origine: "interne",
-      motif: dm.quoi, verdict: null, par: dm.qui });
-    l.version = n;
-    dm.version = n;
-    DEPOT.tracer("version rendue", "livrables", p.id, l.nom + " V" + n);
+    var v = VERSIONS.soumettre(p, l, { quand: dm.rendu_le, origine: "interne", motif: dm.quoi,
+      par: dm.qui, trace: "version rendue" });
+    dm.version = v.n;
     DEPOT.enregistrer();
     if (apres) apres();
   }
