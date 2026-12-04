@@ -1290,9 +1290,9 @@ try {
     // son affiche, rendue en vignette, au lieu de l'image d'avant.
     const filmLisible = Buffer.from(await principal.evaluate(async () => {
       const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
-      // Le canevas est opaque et déjà peint quand la capture commence : sous
-      // Chrome Linux, en CI, la première image du film est une fois sortie
-      // noire, celle d'un canevas encore vide. Toute image prise est bleue.
+      // Le canevas est opaque et déjà peint quand la capture commence : toute
+      // image enregistrée est bleue, quelle que soit celle que Chrome prend
+      // en premier. Une affiche noire vient donc du poste (premiereImage).
       const g = c.getContext('2d', { alpha: false });
       g.fillStyle = '#1f6fc7'; g.fillRect(0, 0, 1280, 720);
       const enregistreur = new MediaRecorder(c.captureStream(25), { mimeType: 'video/webm' });
