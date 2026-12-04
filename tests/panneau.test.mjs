@@ -201,7 +201,9 @@ test('AVIS.attente : un statut qui reste jusqu’à ce qu’on le retire, et qu�
 test('AVIS.grave sur un téléphone : la comparaison descend sous lui, et remonte quand il part', async () => {
   const d = await dom({ telephone: true });
   const corps = d.document.body.style;
+  const minuteries = d.minuteries.length;
   const g = d.A.grave('Avis grave.');
+  assert.equal(d.minuteries.length, minuteries, 'un avis grave reste jusqu’à ce qu’on le ferme');
   /* Le faux DOM donne 40 px à la colonne des avis graves : 14 de plus. */
   assert.equal(corps.paddingTop, '54px');
   assert.equal(corps.proprietes['--avis-graves'], 'calc(54px + env(safe-area-inset-top, 0px))');

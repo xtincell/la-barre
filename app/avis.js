@@ -30,11 +30,14 @@ window.AVIS = (function () {
     return O.typoNoms ? O.typoNoms(texte) : O.typo(texte);
   }
 
+  /* Une durée de 0 : l'avis reste jusqu'à ce qu'on le ferme, comme pour
+   * action(). Un avis grave (« Ce navigateur est plein : vos gestes ne
+   * s'enregistrent plus ») ne s'efface plus au bout de cinq secondes. */
   function poser(texte, ton, duree) {
     var n = el("div.avis." + (ton || "neutre"), {},
       el("span.avis-t", {}, dit(texte)),
       el("button.avis-x", { type: "button", "aria-label": "Fermer", onclick: function () { retirer(n); } }, "✕"));
-    return empiler(n, duree || 5200);
+    return empiler(n, duree === 0 ? 0 : duree || 5200);
   }
 
   /* Les avis graves ont leur propre colonne, en tête de la pile. Sur
