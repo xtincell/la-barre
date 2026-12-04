@@ -641,6 +641,60 @@ test('un fichier arrivé en partie (400 TAILLE_DIFFERENTE) est noté sans le fic
     + 'qui n\'en a reçu que 16 Mo sur 20 Mo. Déposez un rendu de revue plus léger ; le master reste sur le Drive.');
 });
 
+/* Un film met des minutes à partir, et la V1 peut être jugée pendant ce
+ * temps, depuis cet écran ou un autre poste. À l'arrivée, le fichier suit la
+ * décision au lieu de la contredire : joint à la V1 validée, qui garde le
+ * visuel qu'on a validé ; la V2 après des modifs. L'écran qui juge la pièce
+ * sait qu'un fichier est en route. */
+test('une décision prise pendant l’envoi : le fichier la suit à l’arrivée, sans changer le visuel jugé', async () => {
+  const avec = async (verdict, reponse) => {
+    const x = await installation([livrable('L', { nom: 'Key visual — Ghana · Orvelle', version: 1,
+      versions: [{ n: 1, soumis_le: '2026-11-03T08:00:00.000Z' }], vignette: 'assets/review/livrables/L-v1.jpg' })]);
+    let lacher = null;
+    const nav = navigateur(x.s, { reponse: chemin => /originaux\//.test(chemin)
+      ? new Promise(r => { lacher = () => r({ ok: true, json: () => Promise.resolve({ ok: true }) }); }) : null });
+    const durees = [];
+    x.s.ctx.AVIS.poser = (m, ton, duree) => { nav.faits.push(m); nav.tons.push(ton); durees.push(duree); };
+    let issue = null;
+    x.IMAGE.importer(x.l, (fiche, i) => { issue = i; }, 'asset', undefined, true);
+    nav.choisir({ name: 'spot-kv-gh.mp4', type: 'video/mp4', size: 12 * Mo });
+    cliquer(bouton(x.s.dernier(), reponse));
+    for (let i = 0; i < 10 && !lacher; i++) await attendre();
+    assert.ok(lacher, 'le film part');
+    assert.deepEqual(copie(x.IMAGE.enRoute({ id: 'L' })), { nom: 'spot-kv-gh.mp4', envoi: true },
+      'l’écran qui juge la pièce sait qu’un fichier est en route, même s’il en tient une autre copie');
+    if (verdict) Object.assign(x.l.versions[0], { verdict, juge_le: '2026-11-04T08:00:00.000Z' });
+    lacher();
+    for (let i = 0; i < 10 && !issue; i++) await attendre();
+    assert.equal(x.IMAGE.enRoute(x.l), null, 'arrivé, il n’est plus en route');
+    return { ...x, nav, issue, durees };
+  };
+  const film = /^assets\/review\/originaux\/L-f-[a-z0-9]+\.mp4$/;
+  /* « Remplacer le visuel de la V1 », puis la V1 validée pendant l'envoi. */
+  const validee = await avec('approuve', 'Remplacer le visuel de la\u00a0V1');
+  assert.deepEqual([validee.l.vignette, validee.l.review, validee.l.versions.length], ['assets/review/livrables/L-v1.jpg', undefined, 1],
+    'le visuel validé ne change pas, et aucune V2 ne s’ouvre');
+  assert.equal(validee.s.ctx.VERSIONS.visuelDe(validee.l, 1).vignette, 'assets/review/livrables/L-v1.jpg', 'la V1 montre ce qui a été validé');
+  assert.match(validee.l.fichiers.at(-1).emplacement, film);
+  assert.equal(validee.issue.geste, 'joindre');
+  assert.equal(plat(validee.nav.faits.pop()), 'La V1 a été validée pendant l\'envoi : « spot-kv-gh.mp4 » y est joint, sans changer son visuel.');
+  assert.deepEqual([validee.nav.tons.pop(), validee.durees.pop()], ['neutre', 0], 'l’avis reste jusqu’à ce qu’on le ferme');
+  /* « Déposer comme V2 », puis la V1 validée : la pièce validée ne se rouvre pas d'elle-même. */
+  const rouverte = await avec('approuve', 'Déposer comme\u00a0V2');
+  assert.deepEqual([rouverte.l.review, rouverte.l.versions.length, rouverte.issue.geste], [undefined, 1, 'joindre']);
+  /* Des modifs demandées pendant l'envoi : le film devient la V2, la V1 garde son visuel. */
+  const modifs = await avec('retour', 'Remplacer le visuel de la\u00a0V1');
+  assert.deepEqual([modifs.l.version, modifs.l.versions.length, modifs.issue.version], [2, 2, 2]);
+  assert.match(modifs.l.review, film);
+  assert.equal(modifs.s.ctx.VERSIONS.visuelDe(modifs.l, 1).vignette, 'assets/review/livrables/L-v1.jpg');
+  assert.equal(plat(modifs.nav.faits.pop()), 'La V1 a reçu « Modifs demandées » pendant l\'envoi : « spot-kv-gh.mp4 » devient '
+    + 'la V2 de Key visual — Ghana · Orvelle. La V1 garde son visuel.');
+  /* Rien n'a changé pendant l'envoi : la réponse donnée vaut. */
+  const tel = await avec(null, 'Remplacer le visuel de la\u00a0V1');
+  assert.match(tel.l.review, film);
+  assert.match(plat(tel.nav.faits.pop()), /^« spot-kv-gh\.mp4 » remplace le visuel de la V1 de Key visual — Ghana · Orvelle, toujours en attente de décision\.$/);
+});
+
 /* La pièce occupée et l'envoi binaire : tant qu'un original part au
  * serveur, ce qui peut durer des minutes pour un film, la pièce n'accepte
  * pas un second fichier, et le refus dit que le premier est en route. Elle se

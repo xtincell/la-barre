@@ -647,13 +647,25 @@ window.IMAGE = (function () {
     return communs * 2 >= Math.min(ma.length, mb.length);
   }
 
-  /* Les pièces dont un fichier est en préparation ou en route : { l, envoi }
-   * (envoi : le fichier est parti au serveur, ce qui peut durer des minutes
-   * pour un film). */
+  /* Les pièces dont un fichier est en préparation ou en route : { l, envoi,
+   * nom } (envoi : le fichier est parti au serveur, ce qui peut durer des
+   * minutes pour un film). Une pièce se reconnaît aussi à son identifiant :
+   * l'écran qui la juge peut en tenir une autre copie. */
   var EN_COURS = [];
   function occupant(l) {
-    for (var i = 0; i < EN_COURS.length; i++) if (EN_COURS[i].l === l) return EN_COURS[i];
+    if (!l) return null;
+    for (var i = 0; i < EN_COURS.length; i++) {
+      if (EN_COURS[i].l === l || (!!l.id && EN_COURS[i].l.id === l.id)) return EN_COURS[i];
+    }
     return null;
+  }
+
+  /* Ce qui est en route vers une pièce, pour l'écran qui la juge : { nom,
+   * envoi }, ou null. Décider pendant l'envoi ne change pas le visuel
+   * regardé : à l'arrivée, le fichier suit la décision (accueillir, revoir). */
+  function enRoute(l) {
+    var o = occupant(l);
+    return o ? { nom: o.nom, envoi: !!o.envoi } : null;
   }
 
   /* Le refus d'un envoi impossible ici : la démonstration, ou une page
@@ -812,7 +824,7 @@ window.IMAGE = (function () {
         occupation = null;
         return;
       }
-      if (!occupe) { occupation = { l: l, envoi: false }; EN_COURS.push(occupation); occupe = true; }
+      if (!occupe) { occupation = { l: l, envoi: false, nom: f.name }; EN_COURS.push(occupation); occupe = true; }
       occupation.envoi = !!envoi;
       if (!discret) statut = AVIS.attente ? AVIS.attente(O.typo(texte)) : null;
     }
@@ -853,6 +865,10 @@ window.IMAGE = (function () {
      * L'emplacement est le fichier servi (la vignette, pour une photo devenue
      * visuel) ; le visuel, ses rendus ({vignette, hd}, {review, original}…). */
     function inscrire(d) {
+      var revu = d.visuel ? revoir() : null;
+      /* Une photo qui devait devenir le visuel et n'est plus que jointe : le
+       * fichier joint est son plus grand rendu, comme pour une photo jointe. */
+      if (revu && geste === "joindre" && d.visuel.hd && d.emplacement === d.visuel.vignette) d.emplacement = d.visuel.hd;
       var chemin = d.emplacement || "";
       var regardable = !!chemin;
       var visuel = !!d.visuel && etage === "asset" && geste !== "joindre";
@@ -896,6 +912,15 @@ window.IMAGE = (function () {
         /* Noté sans le fichier : ce n'est pas une réussite, et l'avis ne se
          * dit pas en vert. */
         if (d.nonDepose) AVIS.poser(O.typo(cite(f.name) + " est noté au dossier " + titre + ", sans le fichier : " + parNom(d) + ecart), "neutre", 9000);
+        /* La version a changé pendant l'envoi : l'avis dit ce qui s'est passé
+         * et ce que devient le fichier, et reste jusqu'à ce qu'on le ferme. */
+        else if (revu) AVIS.poser(O.typo(pendant(revu) + " : " + cite(f.name)
+          + (nouvelle ? " devient la\u00a0V" + nouvelle.n + " " + titre + "." + (gardait ? " La\u00a0V" + numero + " garde son visuel." : "")
+            : !visuel ? " y est joint, sans changer son visuel."
+            : geste === "remplacer" ? " remplace son visuel, toujours en attente de décision."
+            : enAttente ? " devient son visuel, toujours en attente de décision."
+            : " devient le visuel " + titre + ".")
+          + fixe + (d.horsHd ? HORS_HD : "") + ecart), "neutre", 0);
         /* Un visuel remplacé sur une version qui attend sa décision : l'avis
          * le dit, et pas seulement que le fichier est au dossier. Les
          * guillemets et les deux-points tiennent à ce qui les précède. */
@@ -917,7 +942,7 @@ window.IMAGE = (function () {
       }
       var e = d.erreur || {};
       apres(fich || true, { geste: enAttente ? "remplacer" : visuel ? geste : geste === "joindre" && regardable ? "joindre" : "ranger",
-        version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose,
+        version: nouvelle ? nouvelle.n : null, visuel: visuel, nonDepose: !!d.nonDepose, revu: !!revu,
         remplace: enAttente || (visuel && geste === "remplacer" ? numero : null),
         pourquoi: !d.nonDepose ? null : d.trop || e.statut === 413 ? "trop lourd pour être déposé ici"
           : e.relais ? "trop long à envoyer ici"
@@ -932,12 +957,49 @@ window.IMAGE = (function () {
      * vient seul, sans question avant. */
     var visuelPossible = etage === "asset" && montrable && (!original || f.size <= plafond) && serveur;
     var choix = visuelPossible && projet ? VERSIONS.choix(l) : null;
+    /* L'état de la version quand le geste se choisit, relu à l'arrivée du
+     * fichier (revoir). */
+    var depart = choix ? etatVersion() : null;
     if (choix && choix.action === "demander") {
       if (muet) { geste = choix.parDefaut; recevoir(); return; }
       if (aReduire && !PHOTOS[ext]) verifier(demander); else demander(null);
       return;
     }
     recevoir();
+
+    function etatVersion() {
+      var c = VERSIONS.courante(l);
+      return { numero: c ? c.numero : null, verdict: c ? c.objet.verdict || null : null };
+    }
+
+    /* Le fichier arrive, parfois des minutes après la réponse : la version a
+     * pu être jugée entre-temps, depuis cet écran ou un autre poste, ou une
+     * autre s'ouvrir. La réponse donnée ne vaut plus : le fichier prend celle
+     * d'un lot posé sans question (VERSIONS.choix), joint à une version
+     * validée, version suivante après des modifs. Jamais le visuel d'une
+     * version jugée ne change à l'insu de qui l'a jugée. Rend ce qui a
+     * changé, ou null. */
+    function revoir() {
+      if (!depart) return null;
+      var maintenant = etatVersion();
+      if (maintenant.numero === depart.numero && maintenant.verdict === depart.verdict) return null;
+      choix = VERSIONS.choix(l);
+      geste = choix.action === "demander" ? choix.parDefaut : "poser";
+      return { avant: depart, apres: maintenant };
+    }
+
+    /* « La V1 a été validée pendant l'envoi ». */
+    function pendant(r) {
+      var a = r.apres, v = "La\u00a0V" + a.numero;
+      var nom = a.verdict ? ((window.MAISON && MAISON.verdicts) || []).filter(function (x) { return x.cle === a.verdict; })[0] : null;
+      var recu = a.verdict === "approuve" ? "validée" : "jugée";
+      if (a.numero !== r.avant.numero) {
+        return v + " a été " + (r.avant.numero ? "ouverte" : "soumise") + (a.verdict ? " et " + recu : "") + " pendant l'envoi";
+      }
+      if (!a.verdict) return "La décision de la\u00a0V" + a.numero + " a été retirée pendant l'envoi";
+      if (a.verdict === "approuve") return v + " a été validée pendant l'envoi";
+      return v + " a reçu « " + (nom ? nom.nom : "une décision") + " » pendant l'envoi";
+    }
 
     function demander(pret) {
       var vue = apercu(f, ext);
@@ -1452,5 +1514,5 @@ window.IMAGE = (function () {
     importer: importer, accueillir: accueillir, accepterDepot: accepterDepot, deposerPreuve: deposerPreuve,
     boutonImport: boutonImport, proche: proche, extension: extension,
     apparier: apparier, poserLot: poserLot, lot: lot, refuserLot: refuserLot, peutEtreVisuel: peutEtreVisuel,
-    mots: mots, plafondMo: plafondMo, cite: cite };
+    mots: mots, plafondMo: plafondMo, cite: cite, enRoute: enRoute };
 })();

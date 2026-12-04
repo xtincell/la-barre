@@ -1239,13 +1239,59 @@ try {
       'La revue qu’on regarde montre le film reçu, plus le GIF');
     assert.match(principal.url(), /\/L-demo\/juger\/6$/, 'On reste sur « Critères et décision »');
     await principal.unroute(filmEnvoye, retenir);
+    // La V6 soumise, un second film part pour remplacer son visuel. Pendant
+    // l'envoi, la revue dit qu'un fichier est en route, et la V6 est validée.
+    // À l'arrivée, le film suit la décision : il est joint à la V6, qui garde
+    // le visuel validé, et l'avis le dit.
+    await principal.evaluate(() => {
+      const p = DEPOT.trouve('projets', 'PRJ-demo');
+      VERSIONS.soumettre(p, p.livrables[0], {});
+      DEPOT.enregistrer();
+    });
+    let lacherPendant = null;
+    const pendantRetenu = new Promise(r => { lacherPendant = r; });
+    const retenirPendant = async route => {
+      if (route.request().method() === 'PUT') await pendantRetenu;
+      await route.continue();
+    };
+    await principal.route(filmEnvoye, retenirPendant);
+    await principal.goto(adresse + '/#/projets/PRJ-demo/livrables/L-demo/poser/6');
+    const [choixPendant] = await Promise.all([principal.waitForEvent('filechooser'),
+      principal.getByRole('button', { name: 'Remplacer le visuel', exact: true }).click()]);
+    await choixPendant.setFiles({ name: 'spot-pendant.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(3 * 1024 * 1024, 1) });
+    await principal.getByRole('dialog', { name: 'Nouveau fichier' })
+      .getByRole('button', { name: 'Remplacer le visuel de la\u00a0V6', exact: true }).click();
+    await principal.locator('.avis.suivi').getByText('Envoi de « spot-pendant.mp4 »', { exact: false }).waitFor();
+    await principal.getByRole('navigation', { name: 'Vues du livrable' })
+      .getByRole('link', { name: 'Critères et décision', exact: true }).click();
+    await principal.waitForURL('**/L-demo/juger/6');
+    const enRoute = principal.locator('.rvp-decision .rvp-route');
+    await enRoute.waitFor();
+    assert.equal((await enRoute.textContent()).replace(/\u00a0/g, ' '),
+      '« spot-pendant.mp4 » est en route vers cette pièce : si vous décidez avant son arrivée, la V6 garde le visuel que vous regardez.');
+    await principal.getByRole('button', { name: 'Valider la V6', exact: true }).click();
+    await principal.waitForFunction(() => DEPOT.trouve('projets', 'PRJ-demo').livrables[0].versions
+      .some(v => v.n === 6 && v.verdict === 'approuve'), null, { timeout: 30000 });
+    lacherPendant();
+    await principal.getByText(/^La\sV6 a été validée pendant l.envoi\s: «\sspot-pendant\.mp4\s» y est joint, sans changer son visuel\.$/).waitFor();
+    const apresPendant = await livrableServi();
+    assert.equal(apresPendant.review, avecFilm.review, 'La V6 validée garde le film qu’on a validé');
+    assert.equal(apresPendant.versions.filter(v => v.n === 7).length, 0, 'Aucune V7 ne s’ouvre');
+    const joint = apresPendant.fichiers.find(f => f.nom === 'spot-pendant.mp4');
+    assert.match(joint.emplacement, /^assets\/review\/originaux\/L-demo-f-[a-z0-9]+\.mp4$/, 'Le film reçu est joint à la pièce');
+    // Le film de recette n'est fait que de zéros : la revue dit qu'il ne se
+    // lit pas, mais c'est bien celui de la V6, pas le film reçu après.
+    await principal.locator('.rvp-plan .rvp-toile .v-film').waitFor();
+    assert.equal(await principal.locator('.rvp-plan [src="' + joint.emplacement + '"]').count(), 0, 'La revue ne montre pas le film reçu après');
+    assert.equal(await principal.getByText('Visuel non conservé', { exact: false }).count(), 0, 'La revue montre la V6 validée');
+    await principal.unroute(filmEnvoye, retenirPendant);
     await navigateur.close();
   } finally {
     if (servi && servi.exitCode === null) { servi.kill(); await once(servi, 'exit'); }
     await rm(racine, { recursive: true, force: true });
   }
   assert.deepEqual(errors, []);
-  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi.');
+  console.log('PASS — revue, validation en un clic avec annulation (échéance, écran rouvert, page fermée en poste seul et en base servie, reprise par un onglet resté ouvert, Décisions à jour à l’échéance), demande de modifs, décision persistante, retours distincts, recherche, création, identifiant et référence du projet (poste seul et base servie), 9 routes, clavier, 3 formats, identifiant de décision et import, base vide, fichiers posés et pièce jointe du BAT sur le serveur, loupe hors de l’image, documents d’une version, versions empilées et comparées au clavier et au doigt, nouvelle version suivie par la page, plusieurs fichiers d’un coup, rendu HD, PDF et GIF tels quels, page à jour à la fin d’un long envoi, décision prise pendant un envoi suivie à son arrivée.');
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.close(r));
