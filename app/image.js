@@ -318,8 +318,9 @@ window.IMAGE = (function () {
   }
   function droitRefuse(e) { return !!e && e.statut === 403 && !formatRefuse(e); }
 
+  /* « 4,2 Mo » : l'unité ne passe pas seule à la ligne. */
   function mo(octets) {
-    return octets < 10485760 ? (Math.round(octets / 104857.6) / 10).toString().replace(".", ",") + " Mo" : Math.round(octets / 1048576) + " Mo";
+    return (octets < 10485760 ? (Math.round(octets / 104857.6) / 10).toString().replace(".", ",") : Math.round(octets / 1048576)) + "\u00a0Mo";
   }
 
   /* L'avis qui suit un envoi : le nom, la taille, la part envoyée. Il reste
