@@ -3260,3 +3260,29 @@ ul.bia-l li::before { content: ""; position: absolute; left: 2px; top: .7em; wid
   .mqv-pilier { padding: 14px; }
   .mqv-champs { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* L'import d'informations de marque */
+.ing { display: grid; gap: 14px; }
+.ing-note { margin: 0; font-size: 14px; line-height: 1.5; color: var(--clair-doux); }
+.ing-depot { display: grid; gap: 8px; }
+.ing-depot label { font: 600 13px var(--affichage); color: var(--clair); }
+.ing-depot small { font-size: 12px; color: var(--clair-terne); }
+.ing-depot input[type="file"] { min-height: 44px; }
+.ing-depot textarea { width: 100%; min-height: 110px; padding: 10px 12px; border: 1px solid var(--trait-clair); border-radius: 8px;
+  font: 14px/1.5 var(--affichage); color: var(--clair); background: var(--surface-1); resize: vertical; }
+.ing-etat { margin: 0; font-size: 13px; color: var(--clair-terne); }
+.ing-fin { display: grid; gap: 12px; margin-top: 8px; }
+.ing-fin h3 { margin: 0; font: 650 16px var(--affichage); }
+.ing-props { display: grid; gap: 8px; }
+.ing-prop { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 4px 10px; padding: 12px; border: 1px solid var(--trait);
+  border-radius: 8px; background: var(--surface-1); }
+.ing-prop input[type="checkbox"] { width: 20px; height: 20px; margin: 2px 0 0; }
+.ing-prop label { display: grid; gap: 4px; cursor: pointer; }
+.ing-prop.ecrit { background: var(--surface-4); }
+.ing-champ { font-size: 12px; font-weight: 600; color: var(--clair-terne); }
+.ing-valeur { font-size: 14px; line-height: 1.5; color: var(--clair); overflow-wrap: anywhere; }
+.ing-actuel { font-size: 12px; color: var(--arbitrage); }
+.ing-pourquoi { font-size: 12px; color: var(--clair-terne); }
+.ing-extrait { grid-column: 2; font-size: 12px; color: var(--clair-terne); }
+.ing-extrait summary { min-height: 28px; display: inline-flex; align-items: center; cursor: pointer; }
+.ing-extrait blockquote { margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--trait-clair); font-style: italic; }

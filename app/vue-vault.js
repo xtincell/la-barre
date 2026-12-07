@@ -225,7 +225,7 @@ window.VUE_VAULT = (function () {
       return;
     }
     var n = { type: type, id: id, nom: VAULT.nomDe(type, id) };
-    hote.appendChild(el("div.mqv-page", {}, identite(n), dossier(n, hote)));
+    hote.appendChild(el("div.mqv-page", {}, identite(n, hote), dossier(n, hote)));
   }
 
   function enfantsDe(n) {
@@ -241,7 +241,7 @@ window.VUE_VAULT = (function () {
     return trouve ? trouve.enfants || [] : [];
   }
 
-  function identite(n) {
+  function identite(n, hote) {
     var r = remplissage(n.type, n.id);
     var par = VAULT.parent(n.type, n.id);
     var pf = VAULT.plateforme ? VAULT.plateforme(n.type, n.id) : null;
@@ -262,6 +262,9 @@ window.VUE_VAULT = (function () {
               enfants.map(function (k) { return el("a.mqv-puce", { href: adresseDe(k.type, k.id) }, k.nom); }))
           : null),
       el("div.mqv-id-actions", {},
+        window.INGESTION_MARQUE ? el("button.b.or", { type: "button",
+          onclick: function () { INGESTION_MARQUE.ouvrir(n.type, n.id, function () { rendre(hote); }); } },
+          "Importer des informations") : null,
         n.type === "marque" ? el("a.b", { href: APP.adresse("projets", n.id) }, "Projets de la marque") : null,
         pf && pf.url ? el("a.b.nu", { href: pf.url }, "Ouvrir dans La Fusée") : null));
   }
