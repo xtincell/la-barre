@@ -3303,3 +3303,11 @@ ul.bia-l li::before { content: ""; position: absolute; left: 2px; top: .7em; wid
 .pj-suite-t p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--clair-doux); }
 .pj-suite-t .studio-date { font-size: 12px; color: var(--clair-terne); }
 .pj-suite-a { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+
+/* Les éditions annuelles d'une plateforme. */
+.mqv-editions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.mqv-ed { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--trait); border-radius: 999px;
+  font: 600 13px var(--affichage); color: var(--clair); background: var(--surface-1); text-decoration: none; }
+.mqv-ed.actif { border-color: var(--studio-bleu); background: var(--studio-bleu); color: #fff; }
+.mqv-ed.nouvelle { border-style: dashed; color: var(--studio-bleu); }
+.mqv-ed-note { flex: 1 1 260px; font-size: 12px; line-height: 1.45; color: var(--clair-terne); }

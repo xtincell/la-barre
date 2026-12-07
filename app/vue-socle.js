@@ -138,15 +138,16 @@ window.VUE_SOCLE = (function () {
     var g = window.VAULT && VAULT.gammeDuDossier ? VAULT.gammeDuDossier(p) : null;
     if (!g || !mqs.length) return null;
     var m0 = mqs[0];
-    var noeud = { type: "gamme", id: m0.id + "|" + g };
+    var annee = VAULT.anneeDuDossier ? VAULT.anneeDuDossier(p) : null;
+    var noeud = { type: "gamme", id: VAULT.avecAnnee ? VAULT.avecAnnee(m0.id + "|" + g, annee) : m0.id + "|" + g };
     var ecrits = VAULT.CHAMPS.filter(function (c) {
-      var x = (VAULT.vaultDe("gamme", noeud.id) || {})[c.cle];
+      var x = VAULT.valeurNoeud ? VAULT.valeurNoeud("gamme", noeud.id, c.cle).valeur : (VAULT.vaultDe("gamme", noeud.id) || {})[c.cle];
       return Array.isArray(x) ? x.length : x !== undefined && x !== null && String(x).trim(); }).length;
     var infs = VAULT.inferencesDe("gamme", noeud.id).length;
     return el("div.svm.gamme", {},
       el("div.svm-h", {},
         el("div.svm-i", {},
-          el("span.svm-n", {}, "La plateforme " + g),
+          el("span.svm-n", {}, "La plateforme " + g + (annee ? " " + annee : "")),
           el("span.svm-q", {}, "commune à " + mqs.map(function (m) { return m.nom; }).join(", ")
             + " · " + ecrits + " champs sur " + VAULT.CHAMPS.length
             + (infs ? " · " + infs + " inférés à contresigner" : ""))),
@@ -161,7 +162,8 @@ window.VUE_SOCLE = (function () {
   }
 
   function blocMarqueSocle(p, m) {
-    var e = VAULT.etatNiveau("marque", m.id);
+    var noeud = { type: "marque", id: VAULT.avecAnnee ? VAULT.avecAnnee(m.id, VAULT.anneeDuDossier(p)) : m.id };
+    var e = VAULT.etatNiveau("marque", noeud.id);
     var logo = m.logo ? DEPOT.trouve("assets", m.logo) : null;
     var gammes = ((m.gammes && Object.keys(m.gammes)) || []);
     var reste = VAULT.CHAMPS.filter(function (c) { return TETE.indexOf(c.cle) === -1; });
@@ -182,7 +184,7 @@ window.VUE_SOCLE = (function () {
       /* Les deux qui servent à refuser passent devant et en grand. */
       el("div.svm-f", {}, TETE.map(function (cle) {
         var c = VAULT.CHAMPS.filter(function (x) { return x.cle === cle; })[0];
-        return champSocle(m, c, true);
+        return champSocle(m, c, true, noeud);
       })),
 
       /* Le logo et la gamme sous les yeux : un DA ne doit pas aller les chercher. */
@@ -198,7 +200,7 @@ window.VUE_SOCLE = (function () {
             return h.valeur !== null && h.valeur !== undefined
               && (Array.isArray(h.valeur) ? h.valeur.length : String(h.valeur).trim());
           }).length + " sur " + reste.length + " écrits")),
-        el("div.svm-rc", {}, reste.map(function (c) { return champSocle(m, c, false); }))),
+        el("div.svm-rc", {}, reste.map(function (c) { return champSocle(m, c, false, noeud); }))),
 
       /* Les gammes : une marque × type de produit peut avoir son propre socle. */
       gammes.length

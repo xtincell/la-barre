@@ -31,39 +31,89 @@ window.INGESTION_MARQUE = (function () {
   }
 
   /* Les missions qui écrivent cette plateforme : celles de la marque, et pour une
-   * gamme, celles qui déclarent cette gamme. */
+   * gamme, celles qui déclarent cette gamme. Pour une édition annuelle, celles
+   * de cette année seulement. */
   function missionsDe(type, id) {
-    var marque = String(id).split("|")[0], gamme = type === "gamme" ? String(id).split("|")[1] : null;
+    var ed = VAULT.edition ? VAULT.edition(id) : { base: id, annee: null };
+    var marque = String(ed.base).split("|")[0], gamme = type === "gamme" ? String(ed.base).split("|")[1] : null;
     if (type !== "marque" && type !== "gamme") return [];
     return DEPOT.liste("projets").filter(function (p) {
       var i = (p.sections && p.sections.identite) || {};
       if (p.fusionne || (i.marqueIds || []).indexOf(marque) === -1) return false;
+      if (ed.annee && VAULT.anneeDuDossier && VAULT.anneeDuDossier(p) !== ed.annee) return false;
       var g = VAULT.gammeDuDossier ? VAULT.gammeDuDossier(p) : i.gamme;
       return gamme ? g === gamme : true;
-    }).filter(function (p) { return !vide(texteCadrage(p).replace(/^[^\n]*\n/, "")); });
+    }).filter(function (p) { return SECTIONS_CADRAGE.some(function (sec) { return !vide(lignesSection(p, sec).join("")); }); });
   }
 
-  /* Le cadrage d'une mission, en texte : ce que le moteur lit pour rédiger. */
+  /* Ce que le moteur lit pour rédiger : le cadrage de la mission, et tout ce
+   * que l'étape précédente a établi autour — les réserves des insights, les
+   * chiffres des dossiers de la même marque, le brief de plateforme de la
+   * marque, et la plateforme déjà écrite, pour qu'il ne la recopie pas. */
   var SECTIONS_CADRAGE = ["identite", "brief", "briefback", "socle", "strategie"];
-  function texteCadrage(p) {
-    var lignes = ["Mission « " + (p.nom || p.id) + " »" + (p.ref ? " (" + p.ref + ")" : "")];
+  function enTexte(x) {
+    if (Array.isArray(x)) return x.map(enTexte).filter(Boolean).join(" · ");
+    if (x && typeof x === "object") return Object.keys(x).filter(function (k) { return !/^_|^id$|Ids?$/.test(k); })
+      .map(function (k) { var v = enTexte(x[k]); return v ? k + " : " + v : ""; }).filter(Boolean).join(" ; ");
+    return x == null ? "" : String(x);
+  }
+  function lignesSection(p, sec) {
+    var v = (p.sections || {})[sec], out = [];
+    if (!v || typeof v !== "object") return out;
+    Object.keys(v).forEach(function (k) {
+      var x = v[k];
+      if (/Id$|Ids$/.test(k) || vide(x) || (typeof x === "object" && !Array.isArray(x))) return;
+      var aSigner = p.inferences && p.inferences[sec + "." + k] ? " [proposé, à contresigner]" : "";
+      out.push("- " + k + aSigner + " : " + (Array.isArray(x) ? "\n    · " + x.map(enTexte).join("\n    · ") : String(x)));
+    });
+    return out;
+  }
+  function texteCadrage(p, type, id) {
+    var annee = VAULT.anneeDuDossier ? VAULT.anneeDuDossier(p) : null;
+    var lignes = ["Mission « " + (p.nom || p.id) + " »" + (p.ref ? " (" + p.ref + ")" : "") + (annee ? ", plateforme de " + annee : "")];
     SECTIONS_CADRAGE.forEach(function (sec) {
-      var v = (p.sections || {})[sec];
-      if (!v || typeof v !== "object") return;
-      var bloc = [];
-      Object.keys(v).forEach(function (k) {
-        var x = v[k];
-        if (/Id$|Ids$/.test(k) || vide(x) || typeof x === "object" && !Array.isArray(x)) return;
-        bloc.push("- " + k + " : " + (Array.isArray(x) ? "\n    · " + x.map(String).join("\n    · ") : String(x)));
-      });
+      var bloc = lignesSection(p, sec);
       if (bloc.length) lignes.push("", "## " + sec, bloc.join("\n"));
     });
     (p.insights || []).forEach(function (n, i) {
-      var ps = n.passes || {};
+      var ps = n.passes || {}, t = ps.temps || {};
       if (i === 0) lignes.push("", "## insights");
       lignes.push("- " + (ps.phrase || "") + (ps.longue ? "\n  " + ps.longue : "")
-        + (n.sources || []).map(function (s) { return "\n  source : " + s.quoi; }).join(""));
+        + (t.situation || t.tension || t.empeche ? "\n  situation : " + (t.situation || "") + " / tension : " + (t.tension || "") + " / ce qui empêche : " + (t.empeche || "") : "")
+        + (n.sources || []).map(function (s) { return "\n  source : " + s.quoi; }).join("")
+        + (n.infere && n.infere.pourquoi ? "\n  réserves : " + n.infere.pourquoi : ""));
     });
+    /* Les chiffres : ceux de la mission, puis ceux des dossiers de la même marque
+     * (et de la même gamme), où l'étape précédente les a rangés. */
+    var ident = (p.sections && p.sections.identite) || {};
+    var mid = (ident.marqueIds || [])[0], g = VAULT.gammeDuDossier ? VAULT.gammeDuDossier(p) : ident.gamme;
+    var chiffres = [];
+    [p].concat(DEPOT.liste("projets").filter(function (x) {
+      var xi = (x.sections && x.sections.identite) || {};
+      return x !== p && !x.fusionne && mid && (xi.marqueIds || []).indexOf(mid) !== -1 && (!g || !VAULT.gammeDuDossier || VAULT.gammeDuDossier(x) === g);
+    })).forEach(function (x) {
+      (x.chiffres || []).forEach(function (c) {
+        if (chiffres.length < 60) chiffres.push("- " + (c.quoi || "") + " : " + (c.valeur || "") + (c.source ? " — " + c.source : "")
+          + (x !== p ? " (dossier « " + (x.nom || x.id) + " »)" : ""));
+      });
+    });
+    if (chiffres.length) lignes.push("", "## chiffres", chiffres.join("\n"));
+    var m = mid ? DEPOT.trouve("marques", mid) : null;
+    var t = window.BRIEFS && BRIEFS.def ? BRIEFS.def("plateforme") : null;
+    var bp = m && t ? BRIEFS.lire(t, m) : null;
+    if (bp) {
+      var bl = Object.keys(bp).filter(function (k) { return k !== "inferences" && !vide(bp[k]); })
+        .map(function (k) { return "- " + k + " : " + enTexte(bp[k]); });
+      if (bl.length) lignes.push("", "## brief de plateforme de la marque (socle commun à ses gammes)", bl.join("\n"));
+    }
+    if (type && id) {
+      var deja = VAULT.CHAMPS.map(function (c) {
+        var h = VAULT.herite(type, id, c.cle);
+        if (vide(h.valeur)) return null;
+        return "- " + c.cle + (h.propre ? " (écrit pour " + VAULT.nomDe(type, id) + ")" : " (hérité de " + h.source.nom + ")") + " : " + texte(h.valeur);
+      }).filter(Boolean);
+      if (deja.length) lignes.push("", "## plateforme déjà écrite", deja.join("\n"));
+    }
     return lignes.join("\n");
   }
 
@@ -225,7 +275,7 @@ window.INGESTION_MARQUE = (function () {
     bouton.onclick = function () {
       var p = missions.filter(function (x) { return x.id === choix; })[0];
       etat.textContent = "Le moteur rédige depuis « " + (p.nom || p.id) + " ». Deux à cinq minutes ; fermer ce panneau abandonne la rédaction.";
-      lancer(Object.assign(demande(type, id, champs), { mode: "rediger", texte: texteCadrage(p) }),
+      lancer(Object.assign(demande(type, id, champs), { mode: "rediger", texte: texteCadrage(p, type, id) }),
         "la mission " + (p.ref || p.id), bouton, libelle, etat, resultat, type, id, champs, quand);
     };
     return boite;
@@ -292,8 +342,8 @@ window.INGESTION_MARQUE = (function () {
       var actuel = VAULT.herite(type, id, c.cle);
       var ecrit = !vide(actuel.valeur);
       var coche = el("input", { type: "checkbox", id: "ing-" + c.cle });
-      coche.checked = !ecrit;
-      return { c: c, p: p, valeur: valeur, coche: coche, noeud: el("div.ing-prop" + (ecrit ? ".ecrit" : ""), {},
+      coche.checked = !actuel.propre;
+      return { c: c, p: p, valeur: valeur, coche: coche, noeud: el("div.ing-prop" + (actuel.propre ? ".ecrit" : ""), {},
         coche,
         el("label", { for: "ing-" + c.cle },
           el("span.ing-champ", {}, c.nom),
