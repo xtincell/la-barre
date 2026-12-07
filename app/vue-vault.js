@@ -174,7 +174,10 @@ window.VUE_VAULT = (function () {
   function ligneMarque(k, o, r, active, acompleter) {
     var st = VAULT.etat(k.id);
     var gammes = (k.enfants || []).length;
+    var eds = VAULT.editions ? VAULT.editions("marque", k.id) : [];
+    (k.enfants || []).forEach(function (g) { (VAULT.editions ? VAULT.editions("gamme", g.id) : []).forEach(function (a) { if (eds.indexOf(a) === -1) eds.push(a); }); });
     var precis = [gammes ? pluriel(gammes, "gamme", "gammes") : null,
+      eds.length ? "éditions " + eds.sort().join(", ") : null,
       k.statut ? k.statut.texte : null].filter(Boolean).join(" · ");
     return el("a.mqv-ligne", { href: adresseDe("marque", k.id), role: "listitem",
       "data-nom": plat(k.nom + " " + (o.nom || "")),
@@ -206,6 +209,7 @@ window.VUE_VAULT = (function () {
   ];
 
   function existe(type, id) {
+    id = VAULT.edition ? VAULT.edition(id).base : id;
     if (type === "marque") return !!DEPOT.trouve("marques", id);
     if (type === "ombrelle") return !!DEPOT.trouve("clients", id);
     if (type === "gamme") return !!DEPOT.trouve("marques", String(id).split("|")[0]);
@@ -224,12 +228,37 @@ window.VUE_VAULT = (function () {
         el("a", { href: APP.adresse("referentiel", "marques") }, "Revenir aux marques")));
       return;
     }
-    var n = { type: type, id: id, nom: VAULT.nomDe(type, id) };
-    hote.appendChild(el("div.mqv-page", {}, identite(n, hote), dossier(n, hote)));
+    var ed = VAULT.edition ? VAULT.edition(id) : { base: id, annee: null };
+    var n = { type: type, id: id, base: ed.base, annee: ed.annee, nom: VAULT.nomDe(type, id) };
+    hote.appendChild(el("div.mqv-page", {}, identite(n, hote), barreEditions(n), dossier(n, hote)));
+  }
+
+  /* Les éditions de la plateforme : la permanente, et une par année. Une
+   * mission de 2027 écrit l'édition 2027 sans toucher à celle de 2026. */
+  function barreEditions(n) {
+    if (!VAULT.editions) return null;
+    var annees = VAULT.editions(n.type, n.base);
+    if (n.annee && annees.indexOf(n.annee) === -1) annees.push(n.annee);
+    annees.sort();
+    var suivante = String(Math.max(new Date().getFullYear() + 1, annees.length ? Number(annees[annees.length - 1]) + 1 : 0));
+    var lien = function (a, nom, actif) {
+      return el("a.mqv-ed" + (actif ? ".actif" : ""), { href: adresseDe(n.type, a ? n.base + "@" + a : n.base),
+        "aria-current": actif ? "page" : null }, nom);
+    };
+    return el("nav.mqv-editions", { "aria-label": "Éditions de la plateforme" },
+      el("span.mqv-etiq-id", {}, "Édition"),
+      lien(null, "Permanente", !n.annee),
+      annees.map(function (a) { return lien(a, a, n.annee === a); }),
+      annees.indexOf(suivante) === -1 ? el("a.mqv-ed.nouvelle", { href: adresseDe(n.type, n.base + "@" + suivante),
+        title: "Une édition vide, qui hérite de la plateforme permanente tant qu’on ne l’écrit pas" }, "+ " + suivante) : null,
+      el("small.mqv-ed-note", {}, n.annee
+        ? "Les dossiers de " + n.annee + " lisent cette édition ; un champ vide reprend la plateforme permanente, jamais une autre année."
+        : "Ce qui vaut toutes les années. Une édition annuelle s’écrit par-dessus, sans la modifier."));
   }
 
   function enfantsDe(n) {
     if (n.type === "gamme") return [];
+    n = { type: n.type, id: n.base || n.id };
     var trouve = null;
     VAULT.arbre().some(function (o) {
       if (n.type === "ombrelle" && o.id === n.id) { trouve = o; return true; }
@@ -243,38 +272,40 @@ window.VUE_VAULT = (function () {
 
   function identite(n, hote) {
     var r = remplissage(n.type, n.id);
-    var par = VAULT.parent(n.type, n.id);
-    var pf = VAULT.plateforme ? VAULT.plateforme(n.type, n.id) : null;
-    var st = n.type === "marque" ? VAULT.etat(n.id) : null;
+    var b = n.base || n.id;
+    var par = VAULT.parent(n.type, b);
+    var pf = VAULT.plateforme ? VAULT.plateforme(n.type, b) : null;
+    var st = n.type === "marque" ? VAULT.etat(b) : null;
     var enfants = enfantsDe(n);
     var reste = r.e.vides.length;
     return el("section.mqv-id", {},
-      signe(n.type, n.id, n.nom),
+      signe(n.type, b, n.nom),
       el("div.mqv-id-t", {},
         el("p.mqv-rang", {}, RANGS[n.type],
-          par && existe(par.type, par.id) ? [" de ", el("a", { href: adresseDe(par.type, par.id) }, VAULT.nomDe(par.type, par.id))] : null),
+          par && existe(par.type, par.id) ? [" de ", el("a", { href: adresseDe(par.type, n.annee ? par.id + "@" + n.annee : par.id) }, VAULT.nomDe(par.type, par.id))] : null),
         el("div.mqv-id-jauge", {}, el("span.mqv-etiq-id", {}, "Plateforme"), jauge(r),
           el("span.mqv-reste" + (reste ? "" : ".ok"), {}, reste ? pluriel(reste, "champ à écrire", "champs à écrire") : "Complète")),
         st ? el("p.mqv-id-meta", {}, [pluriel(st.packs, "pack", "packs"), pluriel(st.marches, "marché", "marchés"),
           pluriel(st.campagnes.length, "campagne", "campagnes")].join(" · ")) : null,
         enfants.length
           ? el("p.mqv-enfants", {}, el("span", {}, n.type === "ombrelle" ? "Marques" : "Gammes"),
-              enfants.map(function (k) { return el("a.mqv-puce", { href: adresseDe(k.type, k.id) }, k.nom); }))
+              enfants.map(function (k) { return el("a.mqv-puce", { href: adresseDe(k.type, n.annee ? k.id + "@" + n.annee : k.id) }, k.nom); }))
           : null),
       el("div.mqv-id-actions", {},
         window.INGESTION_MARQUE ? el("button.b.or", { type: "button",
           onclick: function () { INGESTION_MARQUE.ouvrir(n.type, n.id, function () { rendre(hote); }); } },
           "Importer des informations") : null,
-        n.type === "marque" ? el("a.b", { href: APP.adresse("projets", n.id) }, "Projets de la marque") : null,
+        n.type === "marque" ? el("a.b", { href: APP.adresse("projets", b) }, "Projets de la marque") : null,
         pf && pf.url ? el("a.b.nu", { href: pf.url }, "Ouvrir dans La Fusée") : null));
   }
 
   function dossier(n, hote) {
     if (n.type !== "marque") return el("div.mqv-dossier", {}, ongletPlateforme(n, hote, null));
-    var m = DEPOT.trouve("marques", n.id);
-    var courant = ONGLETS.some(function (o) { return o.cle === ONGLET[n.id]; }) ? ONGLET[n.id] : "plateforme";
-    var st = VAULT.etat(n.id);
-    var onglets = UI.modes(ONGLETS, courant, function (cle) { ONGLET[n.id] = cle; rendre(hote); }, {
+    var b = n.base || n.id;
+    var m = DEPOT.trouve("marques", b);
+    var courant = ONGLETS.some(function (o) { return o.cle === ONGLET[b]; }) ? ONGLET[b] : "plateforme";
+    var st = VAULT.etat(b);
+    var onglets = UI.modes(ONGLETS, courant, function (cle) { ONGLET[b] = cle; rendre(hote); }, {
       titre: "Rubriques de la marque",
       compte: function (o) { return o.cle === "catalogue" ? st.packs : 0; } });
     var contenu = courant === "catalogue" ? blocCatalogue(m, hote, true)

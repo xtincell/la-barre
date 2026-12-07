@@ -418,13 +418,16 @@ window.COMPILATEUR = (function () {
   function plateformeGammeBloc(p, mqs) {
     var g = window.VAULT ? VAULT.gammeDuDossier(p) : null;
     if (!g || !mqs.length) return null;
+    var annee = VAULT.anneeDuDossier ? VAULT.anneeDuDossier(p) : null;
+    var idDe = function (m) { return VAULT.avecAnnee ? VAULT.avecAnnee(m.id + "|" + g, annee) : m.id + "|" + g; };
     var lignes = [];
     (VAULT.CHAMPS || []).map(function (c) { return c.cle; }).forEach(function (cle) {
       var champ = (VAULT.CHAMPS || []).filter(function (c) { return c.cle === cle; })[0];
-      var inf = VAULT.inference("gamme", mqs[0].id + "|" + g, cle);
+      var n0 = VAULT.valeurNoeud ? VAULT.valeurNoeud("gamme", idDe(mqs[0]), cle) : { id: idDe(mqs[0]) };
+      var inf = n0.id ? VAULT.inference("gamme", n0.id, cle) : null;
       var vus = {};
       mqs.forEach(function (m) {
-        var v = (VAULT.vaultDe("gamme", m.id + "|" + g) || {})[cle];
+        var v = VAULT.valeurNoeud ? VAULT.valeurNoeud("gamme", idDe(m), cle).valeur : (VAULT.vaultDe("gamme", idDe(m)) || {})[cle];
         if (Array.isArray(v)) v = v.join(" · ");
         if (v && String(v).trim()) (vus[v] = vus[v] || []).push(m.nom);
       });
@@ -434,19 +437,20 @@ window.COMPILATEUR = (function () {
           + (inf ? " · inféré" : ""), v: v });
       });
     });
-    return { t: "La plateforme " + g, fort: true, lignes: lignes,
+    return { t: "La plateforme " + g + (annee ? " " + annee : ""), fort: true, lignes: lignes,
       siVide: "aucune plateforme écrite pour la gamme " + g,
       source: "commune aux marques " + g + " de la campagne — c'est à elle que la big idea se rattache" };
   }
 
   function plateformeMarqueBloc(p, m) {
-    var v = (window.VAULT ? VAULT.vaultDe("marque", m.id) : null) || {};
+    var mid = VAULT.avecAnnee ? VAULT.avecAnnee(m.id, VAULT.anneeDuDossier(p)) : m.id;
+    var lu = function (cle) { return VAULT.valeurNoeud ? VAULT.valeurNoeud("marque", mid, cle) : { valeur: ((VAULT.vaultDe("marque", m.id) || {})[cle]), id: m.id }; };
     var lignes = (VAULT.CHAMPS || []).filter(function (c) {
-      var x = v[c.cle];
+      var x = lu(c.cle).valeur;
       return (Array.isArray(x) ? x.length : x !== undefined && x !== null && String(x).trim());
     }).map(function (c) {
-      var x = v[c.cle];
-      return { q: c.nom + (VAULT.inference("marque", m.id, c.cle) ? " · inféré" : ""),
+      var r = lu(c.cle), x = r.valeur;
+      return { q: c.nom + (VAULT.inference("marque", r.id, c.cle) ? " · inféré" : ""),
         v: Array.isArray(x) ? x.join(" · ") : String(x) };
     });
     var docs = MARQUE.assets(m.id, "plateforme");

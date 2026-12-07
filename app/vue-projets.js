@@ -1419,6 +1419,8 @@ window.VUE_PROJETS = (function () {
     if (!window.INGESTION_MARQUE || !marque || p.nature !== "branding") return null;
     var g = VAULT.gammeDuDossier ? VAULT.gammeDuDossier(p) : i.gamme;
     var type = g ? "gamme" : "marque", id = g ? marque + "|" + g : marque;
+    /* La mission écrit l'édition de son année : celle de 2027 ne touche pas à 2026. */
+    if (VAULT.avecAnnee && VAULT.anneeDuDossier) id = VAULT.avecAnnee(id, VAULT.anneeDuDossier(p));
     var nom = VAULT.nomDe(type, id);
     var ecrits = VAULT.CHAMPS.filter(function (c) {
       var v = VAULT.herite(type, id, c.cle); return v && v.propre && !(v.valeur == null || v.valeur === "" || (Array.isArray(v.valeur) && !v.valeur.length)); }).length;

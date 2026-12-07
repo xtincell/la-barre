@@ -269,7 +269,42 @@ window.VAULT = (function () {
    * sans s'en apercevoir. */
   var NIVEAUX = { ombrelle: "clients", marque: "marques", gamme: null };
 
-  function noeud(type, id) {
+  /* ————— Les éditions d'une plateforme, par année —————
+   *
+   * Une plateforme se réécrit d'une année sur l'autre : « The We » est la
+   * plateforme EVAP de 2026 ; la mission de 2027 en écrit une autre. Les deux
+   * ne doivent pas se marcher dessus. Chaque niveau garde donc sa plateforme
+   * permanente (`vault`) et, à côté, une édition par année
+   * (`editions["2027"].vault`). Une édition s'adresse par l'identifiant du
+   * niveau suivi de l'année : « MQ-br|EVAP@2027 ».
+   *
+   * Une édition hérite d'abord de la plateforme permanente de son niveau, puis
+   * du niveau au-dessus pour la même année, puis de sa plateforme permanente.
+   * Elle n'hérite jamais d'une autre année : 2027 ne reprend pas 2026 en douce. */
+  var ANNEE = /@(\d{4})$/;
+  function edition(id) {
+    var s = String(id == null ? "" : id), m = ANNEE.exec(s);
+    return m ? { base: s.slice(0, -m[0].length), annee: m[1] } : { base: id, annee: null };
+  }
+  function avecAnnee(id, annee) {
+    var b = edition(id).base;
+    return annee ? b + "@" + annee : b;
+  }
+  function editions(type, id) {
+    var n = noeud(type, edition(id).base);
+    return n && n.editions ? Object.keys(n.editions).filter(function (a) { return /^\d{4}$/.test(a); }).sort() : [];
+  }
+
+  function noeud(type, id, creer) {
+    var ed = edition(id);
+    if (ed.annee) {
+      var b = noeud(type, ed.base, creer);
+      if (!b) return null;
+      var e = b.editions && b.editions[ed.annee];
+      if (!e && creer) { b.editions = b.editions || {}; e = b.editions[ed.annee] = { vault: {} }; }
+      /* Lire une édition qui n'existe pas ne la crée pas dans la base. */
+      return e || { vault: {} };
+    }
     if (type === "ombrelle") return DEPOT.trouve("clients", id);
     if (type === "marque") return marque(id);
     if (type === "gamme") {
@@ -284,6 +319,8 @@ window.VAULT = (function () {
   }
 
   function nomDe(type, id) {
+    var ed = edition(id);
+    if (ed.annee) return nomDe(type, ed.base) + " " + ed.annee;
     if (type === "gamme") {
       var parts = String(id).split("|");
       var m = marque(parts[0]);
@@ -294,6 +331,9 @@ window.VAULT = (function () {
   }
 
   function parent(type, id) {
+    var ed = edition(id);
+    /* Une édition remonte d'abord à la plateforme permanente de son niveau. */
+    if (ed.annee) return { type: type, id: ed.base };
     if (type === "gamme") return { type: "marque", id: String(id).split("|")[0] };
     if (type === "marque") {
       var m = marque(id);
@@ -302,8 +342,8 @@ window.VAULT = (function () {
     return null;
   }
 
-  function vaultLocal(type, id) {
-    var n = noeud(type, id);
+  function vaultLocal(type, id, creer) {
+    var n = noeud(type, id, creer);
     if (!n) return null;
     if (!n.vault) n.vault = {};
     return n.vault;
@@ -325,15 +365,40 @@ window.VAULT = (function () {
 
   /* La valeur d'un champ à ce niveau : la sienne si elle existe, sinon celle
    * héritée — et l'écran dit d'où elle vient. */
+  /* L'ordre de lecture d'un niveau : lui-même, puis ses parents ; pour une
+   * édition, à chaque niveau l'édition de l'année puis la plateforme permanente. */
+  function chaine(type, id) {
+    var ed = edition(id), out = [], t = type, b = ed.base;
+    while (t) {
+      if (ed.annee) out.push({ type: t, id: b + "@" + ed.annee });
+      out.push({ type: t, id: b });
+      var p = parent(t, b);
+      t = p && p.type; b = p && p.id;
+    }
+    return out;
+  }
+
+  function plein(x) { return Array.isArray(x) ? x.length : (x !== undefined && x !== null && String(x).trim() !== ""); }
+
   function herite(type, id, cle) {
-    var v = vaultDe(type, id) || {};
-    var x = v[cle];
-    var plein = Array.isArray(x) ? x.length : (x !== undefined && x !== null && String(x).trim() !== "");
-    if (plein) return { valeur: x, propre: true, source: { type: type, id: id, nom: nomDe(type, id) } };
-    var p = parent(type, id);
-    if (!p) return { valeur: null, propre: false, source: null };
-    var h = herite(p.type, p.id, cle);
-    return { valeur: h.valeur, propre: false, source: h.source };
+    var c = chaine(type, id);
+    for (var i = 0; i < c.length; i++) {
+      var x = (vaultDe(c[i].type, c[i].id) || {})[cle];
+      if (plein(x)) return { valeur: x, propre: i === 0, source: { type: c[i].type, id: c[i].id, nom: nomDe(c[i].type, c[i].id) } };
+    }
+    return { valeur: null, propre: false, source: null };
+  }
+
+  /* La valeur d'un niveau sans ses parents : l'édition de l'année, sinon la
+   * plateforme permanente de ce même niveau. */
+  function valeurNoeud(type, id, cle) {
+    var ed = edition(id);
+    var ids = ed.annee ? [id, ed.base] : [id];
+    for (var i = 0; i < ids.length; i++) {
+      var x = (vaultDe(type, ids[i]) || {})[cle];
+      if (plein(x)) return { valeur: x, id: ids[i] };
+    }
+    return { valeur: null, id: null };
   }
 
   /* La plateforme qu'un dossier doit lire pour une marque.
@@ -349,9 +414,20 @@ window.VAULT = (function () {
     return (c && c.gamme) || ((p && p.sections && p.sections.identite) || {}).gamme || null;
   }
 
+  /* L'année d'un dossier : celle qu'il déclare, sinon celle de sa campagne,
+   * de son échéance ou de sa création. Il lit l'édition de cette année. */
+  function anneeDuDossier(p) {
+    if (!p) return null;
+    var i = (p.sections && p.sections.identite) || {};
+    var c = window.CAMPAGNE && p.campagneId ? CAMPAGNE.de(p.campagneId) : null;
+    var an = function (d) { var m = /^(\d{4})/.exec(String(d || "")); return m ? m[1] : null; };
+    return (i.millesime && an(i.millesime)) || (c && (an(c.annee) || an((c.fenetre || {}).debut)))
+      || an(i.echeance) || an(p.cree_le) || null;
+  }
+
   function pourDossier(p, marqueId, cle) {
-    var g = gammeDuDossier(p);
-    return g ? herite("gamme", marqueId + "|" + g, cle) : herite("marque", marqueId, cle);
+    var g = gammeDuDossier(p), a = anneeDuDossier(p);
+    return g ? herite("gamme", avecAnnee(marqueId + "|" + g, a), cle) : herite("marque", avecAnnee(marqueId, a), cle);
   }
 
   var META = ["inferences", "inferencesLevees", "sources", "revisions", "propositionsNonRetenues"];
@@ -393,8 +469,9 @@ window.VAULT = (function () {
           /* Une gamme qui porte déjà sa plateforme existe, même sans pièce au
            * catalogue : Bonnet Rouge Gold a sa stratégie avant d'avoir son pack. */
           Object.keys(m.gammes || {}).forEach(function (k) {
-            var gv = (m.gammes[k] || {}).vault || {};
-            if (Object.keys(gv).some(function (c) { return META.indexOf(c) === -1 && !vide(gv[c]); })) cats[k] = true;
+            var gk = m.gammes[k] || {};
+            var vaults = [gk.vault || {}].concat(Object.keys(gk.editions || {}).map(function (a) { return gk.editions[a].vault || {}; }));
+            if (vaults.some(function (gv) { return Object.keys(gv).some(function (c) { return META.indexOf(c) === -1 && !vide(gv[c]); }); })) cats[k] = true;
           });
           return { type: "marque", id: m.id, nom: m.nom, statut: statutMarque(m),
             enfants: Object.keys(cats).sort().map(function (k) {
@@ -423,7 +500,7 @@ window.VAULT = (function () {
    * consigne que ce qui bouge. */
   function ecrireNiveau(type, id, cle, val, motif) {
     if (plateforme(type, id) || reference(type, id, cle)) return false;
-    var v = vaultLocal(type, id);
+    var v = vaultLocal(type, id, true);
     if (!v) return false;
     var avant = v[cle];
     if (JSON.stringify(avant === undefined ? null : avant) === JSON.stringify(val === undefined ? null : val)) {
@@ -448,8 +525,9 @@ window.VAULT = (function () {
         motif: (motif || "").trim() || null,
       });
     }
-    DEPOT.tracer(estVide ? "socle écrit" : "socle révisé", "marques", id,
-      nomDe(type, id) + " · " + cle, type === "marque" ? [id] : null);
+    var base = edition(id).base;
+    DEPOT.tracer(estVide ? "socle écrit" : "socle révisé", "marques", base,
+      nomDe(type, id) + " · " + cle, type === "marque" ? [base] : type === "gamme" ? [String(base).split("|")[0]] : null);
     return true;
   }
 
@@ -467,7 +545,7 @@ window.VAULT = (function () {
   function proposer(type, id, cle, val, motif) {
     motif = motif || {};
     if (!ecrireNiveau(type, id, cle, val, motif.document ? "Lu dans « " + motif.document + " »" : null)) return false;
-    var v = vaultLocal(type, id);
+    var v = vaultLocal(type, id, true);
     v.inferences = v.inferences || {};
     v.inferences[cle] = { nature: "ingestion", pourquoi: motif.pourquoi || "Lu dans un document.",
       extrait: motif.extrait || null, document: motif.document || null,
@@ -477,14 +555,14 @@ window.VAULT = (function () {
 
   function contresigner(type, id, cle) {
     if (plateforme(type, id) || reference(type, id, cle)) return false;
-    var v = vaultLocal(type, id);
+    var v = vaultLocal(type, id, true);
     if (!v || !v.inferences || !v.inferences[cle]) return false;
     v.inferencesLevees = v.inferencesLevees || [];
     v.inferencesLevees.push({ champ: cle, quand: new Date().toISOString(), qui: MAISON.titulaire,
       comment: "contresigné", inference: v.inferences[cle] });
     delete v.inferences[cle];
-    DEPOT.tracer("socle contresigné", "marques", id, nomDe(type, id) + " · " + cle,
-      type === "marque" ? [id] : null);
+    DEPOT.tracer("socle contresigné", "marques", edition(id).base, nomDe(type, id) + " · " + cle,
+      type === "marque" ? [edition(id).base] : null);
     return true;
   }
 
@@ -1035,7 +1113,8 @@ window.VAULT = (function () {
     clientDe: clientDe, marchesDuClient: marchesDuClient, categoriesDuClient: categoriesDuClient,
     marchesPossibles: marchesPossibles, categoriesPossibles: categoriesPossibles,
     ajouterCategorie: ajouterCategorie,
-    arbre: arbre, statutMarque: statutMarque, herite: herite, pourDossier: pourDossier, gammeDuDossier: gammeDuDossier, vaultDe: vaultDe, ecrireNiveau: ecrireNiveau,
+    arbre: arbre, statutMarque: statutMarque, herite: herite, pourDossier: pourDossier,
+    edition: edition, avecAnnee: avecAnnee, editions: editions, anneeDuDossier: anneeDuDossier, valeurNoeud: valeurNoeud, chaine: chaine, gammeDuDossier: gammeDuDossier, vaultDe: vaultDe, ecrireNiveau: ecrireNiveau,
     etatNiveau: etatNiveau, nomDe: nomDe, parent: parent, campagnesDe: campagnesDe,
     decideurs: decideurs, promos: promos, ajouterPromo: ajouterPromo,
     fautesDe: fautesDe, fautesSur: fautesSur,

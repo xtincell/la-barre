@@ -40,6 +40,9 @@ window.CHAMPS = {
           aide: "Le jour où le travail a été commandé. Avec l'échéance, il donne la durée "
               + "accordée — et permet de dire si la charge y tenait dès le départ." },
         { cle: "echeance", nom: "Échéance client", type: "date", requis: true },
+        { cle: "millesime", nom: "Année de la plateforme", type: "texte",
+          aide: "L'édition de la plateforme que ce dossier lit — et qu'une mission de plateforme écrit. "
+              + "Vide : l'année de la campagne, de l'échéance ou de l'ouverture du dossier." },
         { cle: "budget", nom: "Budget", type: "nombre", aide: "En FCFA. Absent est une information, pas un vide." },
         { cle: "decideurId", nom: "Décideur final", type: "objet", source: function (v) {
             var t = DEPOT.liste("contacts");
