@@ -11,137 +11,53 @@
 
 window.VUE_VAULT = (function () {
   var el = O.el;
-  var ouverte = null;
   /* Trente-deux packs sans filtre, c'est une liste où l'on se perd. Le tri se
    * fait sur ce qui distingue réellement un pack d'un autre : sa catégorie et
    * sa variante. */
   var filtre = { categorie: null, variante: null, etat: null };
-  var PILIERS_OUVERTS = {};
-  var ARBRE_OUVERT = {};
-  var CATALOGUE_OUVERT = {};
-
-  function rendre(hote) {
-    /* Le dossier d'une marque, rendu dans sa page, se redessine lui-même : sans
-     * ce renvoi, le moindre geste du socle (un filtre, un décideur) remplaçait
-     * la page de la marque par l'arbre du portefeuille, l'adresse inchangée. */
-    if (hote && hote.redessiner) return hote.redessiner();
-    var arbre = VAULT.arbre();
-    O.vider(hote);
-
-    if (!arbre.length) {
-      hote.appendChild(el("p.rien", {}, "Aucune marque associée à un dossier."));
-      return;
-    }
-
-    var orphelins = VAULT.orphelins();
-
-    hote.appendChild(el("div.vt", {},
-      orphelins.length ? blocOrphelins(orphelins, DEPOT.liste("marques"), hote) : null,
-
-      window.COUVERTURE ? COUVERTURE.inclassables() : null,
-
-      el("div.vt-arbre", {}, arbre.map(function (n) { return noeud(n, 0, hote); })),
-      el("details.pilotage-contexte", {},
-        el("summary", {}, "Héritage de la plateforme"),
-        el("p", {}, "La gamme hérite de la marque et la marque de l’ombrelle. "
-          + "Les campagnes utilisent ces références. Les champs canoniques se modifient dans La Fusée."))
-    ));
-  }
-
-  /* ————————————————————— Un nœud de l'arbre ————————————————————— */
-
-  /* Trois niveaux : l'ombrelle, la marque, la gamme. Chacun porte un socle et
-   * hérite du précédent. FrieslandCampina dit ce qui vaut pour tout le
-   * portefeuille ; Bonnet Rouge dit « Réussir dès le matin » ; Bonnet Rouge IMP
-   * parle d'enfance et de famille. Sans cet arbre on écrit trois fois la même
-   * promesse — ou on la contredit sans s'en apercevoir. */
+  /* L'onglet ouvert de chaque marque et le filtre du portefeuille survivent
+   * aux gestes : écrire un champ redessine la page, il ne doit pas renvoyer
+   * ailleurs que là où l'on était. */
+  var ONGLET = {};
+  var PORTEFEUILLE = { q: "", vue: "toutes" };
   var RANGS = { ombrelle: "Ombrelle", marque: "Marque", gamme: "Gamme" };
 
-  function cle(n) { return n.type + ":" + n.id; }
+  function pluriel(n, un, plusieurs) { return n + " " + (n > 1 ? plusieurs : un); }
+  function plat(s) {
+    return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  }
+  function adresseDe(type, id) { return APP.adresse("referentiel", "marques", type, id); }
 
-  function noeud(n, profondeur, hote) {
-    if (!n.id) return sansOmbrelle(n, hote);
-    var ici = ouverte === cle(n);
-    var e = VAULT.etatNiveau(n.type, n.id);
-    var m = n.type === "marque" ? DEPOT.trouve("marques", n.id) : null;
-    var logo = m && m.logo ? DEPOT.trouve("assets", m.logo) : null;
-    var couleur = (VAULT.vaultDe(n.type, n.id) || {}).couleur;
-
-    return el("div.vn.n" + profondeur + (ici ? ".ici" : ""), {},
-      el("button.vn-h", { type: "button", "aria-expanded": ici ? "true" : "false", "data-marque-noeud": cle(n),
-        onclick: function () {
-          ouverte = ici ? null : cle(n);
-          rendre(hote);
-          Array.from(hote.querySelectorAll("[data-marque-noeud]")).find(function (item) {
-            return item.dataset.marqueNoeud === cle(n);
-          })?.focus();
-        } },
-        el("span.vn-e", { "aria-hidden": "true" }, ici ? "−" : "+"),
-        logo && logo.vignette
-          ? el("span.vn-l", {}, el("img", { src: logo.vignette, alt: n.nom }))
-          : el("span.vn-p", couleur ? { style: { background: couleur } } : {}),
-        el("span.vn-n", {}, n.nom),
-        el("span.vn-r", {}, RANGS[n.type]),
-        n.type === "marque" && window.STRUCTURE ? STRUCTURE.deMarque(n.id).filter(function (s) { return s.id !== STRUCTURE.principale(); })
-          .map(function (s) { return el("span.st-badge.st-" + s.id, { title: s.nom }, s.court); }) : null,
-        n.statut ? el("span.vn-st" + (n.statut.eteinte ? ".eteinte" : ""),
-          n.statut.motif ? { title: n.statut.motif } : {}, n.statut.texte) : null,
-        el("span.vn-q", {}, resume(n, e))),
-
-      /* La conséquence, avant d'ouvrir. */
-      /* Une gamme qui hérite tout sans rien dire de particulier n'a rien à
-       * signaler : son résumé le dit, et la même phrase répétée trente fois
-       * sous Panzani noyait les marques qui manquent vraiment. */
-      n.type === "gamme" && !e.propres && e.herites ? null
-        : el("div.vn-c" + (e.propres || e.herites ? "" : ".manque"), {},
-            e.propres || e.herites ? null : el("span.vn-signe", { "aria-hidden": "true" }, "◐ "),
-            consequence(n, e)),
-
-      ici ? corps(n, hote) : null,
-
-      /* Les enfants restent visibles même replié : c'est l'arbre qu'on lit.
-       * Sauf sous une ombrelle dont aucune marque n'a de dossier ouvert : le
-       * corpus en a versé une vingtaine, et l'arbre faisait douze mille pixels.
-       * Elles se replient sous leur compte ; l'état ouvert survit aux gestes. */
-      (n.enfants || []).length
-        ? (profondeur === 0 && !vivante(n)
-            ? (function () {
-                var dedans = (n.enfants || []).some(function (k) {
-                  return ouverte === cle(k) || (k.enfants || []).some(function (g) { return ouverte === cle(g); }); });
-                var d = el("details.vn-kd", ARBRE_OUVERT[cle(n)] || dedans ? { open: true } : {},
-                  el("summary.vn-kdt", {}, n.enfants.length + (n.enfants.length > 1 ? " marques" : " marque"),
-                    el("span", {}, "aucun dossier ouvert")),
-                  el("div.vn-k", {}, n.enfants.map(function (k) { return noeud(k, profondeur + 1, hote); })));
-                d.addEventListener("toggle", function () { ARBRE_OUVERT[cle(n)] = d.open; });
-                return d;
-              })()
-            : profondeur === 0
-              ? enfantsVivants(n, hote)
-              : el("div.vn-k", {}, n.enfants.map(function (k) {
-                  return noeud(k, profondeur + 1, hote); })))
-        : null
-    );
+  function remplissage(type, id) {
+    var e = VAULT.etatNiveau(type, id);
+    return { e: e, remplis: e.propres + e.herites, total: e.total };
   }
 
-  /* Sous une ombrelle vivante, les marques qui travaillent restent dépliées ;
-   * les autres se replient sous leur compte — Panzani en porte dix-huit pour
-   * un seul dossier ouvert. */
-  function enfantsVivants(n, hote) {
-    var vifs = n.enfants.filter(function (k) { return vivante({ enfants: [k] }); });
-    var dormants = n.enfants.filter(function (k) { return vifs.indexOf(k) === -1; });
-    var cleD = cle(n) + ":dormants";
-    /* Le nœud qu'on vient d'ouvrir ne disparaît pas dans un repli. */
-    var contient = dormants.some(function (k) {
-      return ouverte === cle(k) || (k.enfants || []).some(function (g) { return ouverte === cle(g); }); });
-    var d = dormants.length ? el("details.vn-kd", ARBRE_OUVERT[cleD] || contient ? { open: true } : {},
-      el("summary.vn-kdt", {}, dormants.length + (dormants.length > 1 ? " autres marques" : " autre marque"),
-        el("span", {}, "aucun dossier ouvert")),
-      el("div.vn-k", {}, dormants.map(function (k) { return noeud(k, 1, hote); }))) : null;
-    if (d) d.addEventListener("toggle", function () { ARBRE_OUVERT[cleD] = d.open; });
-    return el("div.vn-k", {}, vifs.map(function (k) { return noeud(k, 1, hote); }), d);
+  /* La plateforme se lit d'un coup d'œil : une barre et un compte. Le détail
+   * (écrit ici, hérité, à écrire) reste au survol et sur la page. */
+  function jauge(r) {
+    var pct = r.total ? Math.round(100 * r.remplis / r.total) : 0;
+    return el("span.mqv-jauge" + (!r.remplis ? ".vide" : pct === 100 ? ".pleine" : ""), {
+      title: pluriel(r.e.propres, "champ écrit ici", "champs écrits ici")
+        + (r.e.herites ? ", " + pluriel(r.e.herites, "hérité", "hérités") : "")
+        + ", " + pluriel(r.e.vides.length, "à écrire", "à écrire") },
+      el("span.mqv-jauge-barre", { "aria-hidden": "true" }, el("span", { style: { width: pct + "%" } })),
+      el("span.mqv-jauge-n", {}, r.remplis + " / " + r.total));
   }
 
-  /* Un nœud vit si l'un de ses enfants — ou lui-même — a un dossier ouvert. */
+  function signe(type, id, nom) {
+    var m = type === "marque" ? DEPOT.trouve("marques", id) : null;
+    /* Le logo que le dossier de marque connaît, puis celui du référentiel. */
+    var logo = m && window.MARQUE && MARQUE.logo ? MARQUE.logo(m.id) : null;
+    if (!(logo && logo.vignette) && m && m.logo) logo = DEPOT.trouve("assets", m.logo);
+    if (logo && logo.vignette) return el("span.mqv-signe", {}, el("img", { src: logo.vignette, alt: "" }));
+    var couleur = id ? (VAULT.vaultDe(type, id) || {}).couleur : null;
+    return el("span.mqv-signe.lettre" + (couleur ? ".teinte" : ""),
+      Object.assign({ "aria-hidden": "true" }, couleur ? { style: { background: couleur } } : {}),
+      String(nom || "?").trim().charAt(0).toUpperCase());
+  }
+
+  /* Une marque vit si un projet ouvert la nomme. */
   function vivante(n) {
     var ids = (n.enfants || []).map(function (k) { return k.id; });
     return DEPOT.liste("projets").some(function (p) {
@@ -150,112 +66,270 @@ window.VUE_VAULT = (function () {
     });
   }
 
-  function resume(n, e) {
-    var bouts = [e.propres + " propres"];
-    if (e.herites) bouts.push(e.herites + " hérités");
-    if (e.vides.length) bouts.push(e.vides.length + " manquants");
-    if (n.type === "marque") {
-      var st = VAULT.etat(n.id);
-      bouts.push(st.packs + (st.packs > 1 ? " packs" : " pack"));
-      bouts.push(st.marches + (st.marches > 1 ? " marchés" : " marché"));
-    }
-    return bouts.join("  ·  ");
-  }
-
-  function consequence(n, e) {
-    if (e.propres || e.herites) {
-      if (n.type === "gamme" && !e.propres) {
-        return "Hérite tout de sa marque. C'est légitime tant que la gamme ne dit "
-          + "rien de particulier — sinon elle se spécialise ici.";
-      }
-      var c = n.type === "marque" ? VAULT.campagnesDe(n.id) : [];
-      return (c.length
-        ? "Servi par " + c.slice(0, 5).map(function (p) { return p.ref; }).join(", ")
-          + (c.length > 5 ? " et " + (c.length - 5) + " autres" : "")
-        : "Aucune campagne ne s'en sert encore.")
-        + (e.vides.length ? "  ·  " + e.vides.length + " champs manquent encore" : "");
-    }
-    if (n.type === "ombrelle") {
-      return "Aucune plateforme d'entreprise. Ce qui vaut pour tout le portefeuille "
-        + "sera réécrit marque par marque, et finira par diverger.";
-    }
-    if (n.type === "gamme") {
-      return "Ni plateforme propre, ni plateforme de marque à hériter : cette gamme se "
-        + "dessine sans fondement.";
-    }
-    return "Aucune plateforme de marque écrite. Chaque campagne repartira d'une page blanche, "
-      + "et rien ne pourra être refusé sur un fondement de marque.";
-  }
-
-  /* Les marques qu'aucune ombrelle ne revendique. */
-  function sansOmbrelle(n, hote) {
-    return el("div.vn.n0.orphelin", {},
-      el("div.vn-h.fixe", {},
-        el("span.vn-p", {}),
-        el("span.vn-n", {}, n.nom),
-        el("span.vn-q", {}, n.enfants.length
-          + (n.enfants.length > 1 ? " marques" : " marque"))),
-      el("div.vn-c.manque", {}, el("span.vn-signe", { "aria-hidden": "true" }, "◐ "),
-        "Sans client déclaré, ces marques n'héritent de rien et ne se regroupent nulle part."),
-      el("div.vn-k", {}, n.enfants.map(function (k) { return noeud(k, 1, hote); })));
-  }
-
-  /* ————————————————————— Le corps d'un nœud ————————————————————— */
-
-  function corps(n, hote) {
-    var blocs = [socleDuNoeud(n, hote)];
-    if (n.type === "marque") {
-      var m = DEPOT.trouve("marques", n.id);
-      /* Le socle ne se commande pas tout seul : il naît d'un brief, comme le
-       * reste. Sans lui, le vault se remplit au fil des campagnes et finit par
-       * dire trois choses différentes. */
-      blocs.push(blocBriefPlateforme(m, hote));
-      blocs.push(blocDecideurs(m, hote));
-      blocs.push(blocPromos(m, hote));
-      blocs.push(blocCatalogue(m, hote));
-      blocs.push(blocMarches(m));
-      blocs.push(blocCampagnes(m));
-      blocs.push(blocVie(m));
-    }
-    return el("div.vn-b", {}, blocs);
-  }
-
-  /* Le socle du niveau, rangé par pilier.
+  /* ————————————————————— Le portefeuille —————————————————————
    *
-   * Vingt et un champs à plat se lisent comme un formulaire ; rangés par
-   * pilier, ils se lisent comme un état. Et le pilier vide se voit : une
-   * marque sans Authenticité ne peut pas dire si une piste EST elle. Chaque
-   * pilier annonce donc ce qu'il sert, et ce qu'on perd quand il est muet. */
-  function socleDuNoeud(n, hote) {
-    return el("div.vtb-piliers", {}, VAULT.PILIERS.map(function (pil) {
+   * Une liste, pas un arbre. L'arbre dépliait chaque marque sur place en huit
+   * blocs : avec soixante-dix marques, on ne retrouvait plus ni la liste ni la
+   * marque. Ici chaque marque tient sur une ligne, regroupée sous son client,
+   * avec l'état de sa plateforme ; une ligne ouvre la page de la marque. */
+  function rendre(hote) {
+    /* Une page de marque se redessine elle-même : un geste (un filtre, un
+     * décideur) ne doit pas la remplacer par la liste. */
+    if (hote && hote.redessiner) return hote.redessiner();
+    var arbre = VAULT.arbre();
+    O.vider(hote);
+
+    if (!arbre.length) {
+      hote.appendChild(el("p.rien", {}, "Aucune marque pour l’instant. Une marque apparaît ici dès qu’un projet la nomme."));
+      return;
+    }
+
+    var compte = { toutes: 0, acompleter: 0, actives: 0 };
+    var groupes = arbre.map(function (o) {
+      var lignes = o.enfants.map(function (k) {
+        var r = remplissage("marque", k.id);
+        var active = vivante({ enfants: [k] });
+        var acompleter = r.remplis < r.total;
+        compte.toutes++;
+        if (acompleter) compte.acompleter++;
+        if (active) compte.actives++;
+        return ligneMarque(k, o, r, active, acompleter);
+      });
+      return el("section.mqv-groupe", {}, enteteGroupe(o), el("div.mqv-lignes", { role: "list" }, lignes));
+    });
+
+    var champ = el("input", { type: "search", id: "mqv-recherche", value: PORTEFEUILLE.q,
+      placeholder: "Rechercher une marque ou un client", autocomplete: "off" });
+    var retour = el("p.mqv-compte", { role: "status" });
+    var aucune = el("p.rien.mqv-aucune", { hidden: true }, "Aucune marque ne correspond à cette recherche.");
+    var VUES = [
+      { cle: "toutes", nom: "Toutes", n: compte.toutes },
+      { cle: "acompleter", nom: "Plateforme à compléter", n: compte.acompleter },
+      { cle: "actives", nom: "Avec projet ouvert", n: compte.actives },
+    ];
+    var filtres = el("div.mqv-filtres", { role: "group", "aria-label": "Filtrer les marques" },
+      VUES.map(function (v) {
+        return el("button.mqv-filtre", { type: "button", "data-vue": v.cle,
+          "aria-pressed": PORTEFEUILLE.vue === v.cle ? "true" : "false",
+          onclick: function () { PORTEFEUILLE.vue = v.cle; appliquer(); } },
+          v.nom, el("span.mqv-n", {}, String(v.n)));
+      }));
+    var liste = el("div.mqv-liste", {}, groupes);
+
+    function appliquer() {
+      var q = plat(champ.value.trim());
+      PORTEFEUILLE.q = champ.value;
+      Array.from(filtres.children).forEach(function (b) {
+        b.setAttribute("aria-pressed", b.dataset.vue === PORTEFEUILLE.vue ? "true" : "false"); });
+      var vues = 0;
+      Array.from(liste.querySelectorAll(".mqv-ligne")).forEach(function (l) {
+        var ok = (!q || l.dataset.nom.indexOf(q) !== -1)
+          && (PORTEFEUILLE.vue !== "acompleter" || l.dataset.acompleter === "1")
+          && (PORTEFEUILLE.vue !== "actives" || l.dataset.active === "1");
+        l.hidden = !ok;
+        if (ok) vues++;
+      });
+      Array.from(liste.querySelectorAll(".mqv-groupe")).forEach(function (g) {
+        g.hidden = !g.querySelector(".mqv-ligne:not([hidden])"); });
+      aucune.hidden = vues > 0;
+      retour.textContent = vues === compte.toutes ? pluriel(vues, "marque", "marques")
+        : vues + " sur " + pluriel(compte.toutes, "marque", "marques");
+    }
+    champ.addEventListener("input", appliquer);
+
+    var orphelins = VAULT.orphelins();
+    hote.appendChild(el("div.mqv", {},
+      orphelins.length
+        ? el("div.mqv-alerte", {},
+            el("p", {}, el("strong", {}, pluriel(orphelins.length, "pack sans marque", "packs sans marque")),
+              " : ils n’entrent dans aucun catalogue tant qu’ils ne sont pas rattachés."),
+            el("button.b", { type: "button", onclick: function () {
+              PANNEAU.ouvrir("Packs sans marque", pluriel(orphelins.length, "pack à rattacher", "packs à rattacher"),
+                blocOrphelins(VAULT.orphelins(), DEPOT.liste("marques"), hote));
+            } }, "Les rattacher"))
+        : null,
+      window.COUVERTURE ? COUVERTURE.inclassables() : null,
+      el("div.mqv-outils", {},
+        el("label.lecteur", { for: champ.id }, "Rechercher une marque"),
+        champ, filtres, retour),
+      el("div.mqv-entetes", { "aria-hidden": "true" },
+        el("span", {}, "Marque"), el("span", {}, "Plateforme"), el("span", {}, "Packs"),
+        el("span", {}, "Marchés"), el("span", {}, "Projets"), el("span", {})),
+      liste, aucune,
+      el("p.mqv-note", {}, "La gamme hérite de la marque, la marque de son client. "
+        + "Les champs reçus de La Fusée s’y modifient.")));
+    appliquer();
+  }
+
+  function enteteGroupe(o) {
+    if (!o.id) return el("header.mqv-groupe-t", {},
+      el("h2", {}, "Sans client"),
+      el("p.mqv-groupe-q", {}, "Ces marques n’héritent d’aucune plateforme d’entreprise."));
+    return el("header.mqv-groupe-t", {},
+      el("h2", {}, o.nom),
+      el("a.mqv-ombrelle", { href: adresseDe("ombrelle", o.id) },
+        el("span", {}, "Plateforme d’entreprise"), jauge(remplissage("ombrelle", o.id))));
+  }
+
+  function ligneMarque(k, o, r, active, acompleter) {
+    var st = VAULT.etat(k.id);
+    var gammes = (k.enfants || []).length;
+    var precis = [gammes ? pluriel(gammes, "gamme", "gammes") : null,
+      k.statut ? k.statut.texte : null].filter(Boolean).join(" · ");
+    return el("a.mqv-ligne", { href: adresseDe("marque", k.id), role: "listitem",
+      "data-nom": plat(k.nom + " " + (o.nom || "")),
+      "data-acompleter": acompleter ? "1" : "", "data-active": active ? "1" : "" },
+      el("span.mqv-qui", {}, signe("marque", k.id, k.nom),
+        el("span.mqv-nom", {}, el("strong", {}, k.nom),
+          window.STRUCTURE ? STRUCTURE.deMarque(k.id).filter(function (s) { return s.id !== STRUCTURE.principale(); })
+            .map(function (s) { return el("span.st-badge.st-" + s.id, { title: s.nom }, s.court); }) : null,
+          precis ? el("small", {}, precis) : null)),
+      el("span.mqv-cel.mqv-plat-cel", {}, el("span.mqv-etiq", {}, "Plateforme"), jauge(r)),
+      el("span.mqv-cel", {}, el("span.mqv-etiq", {}, "Packs"), String(st.packs)),
+      el("span.mqv-cel", {}, el("span.mqv-etiq", {}, "Marchés"), String(st.marches)),
+      el("span.mqv-cel.mqv-actif" + (active ? ".oui" : ""), {}, active ? "Projet ouvert" : "Aucun"),
+      el("span.mqv-chevron", { "aria-hidden": "true" }, "›"));
+  }
+
+  /* ————————————————————— La page d'une marque —————————————————————
+   *
+   * Ce que l'on sait de la marque, rangé en rubriques qu'on ouvre une à une :
+   * la plateforme d'abord, puis le catalogue, ceux qui décident, où elle est
+   * diffusée, et son historique. Une ombrelle ou une gamme n'a que sa
+   * plateforme. */
+  var ONGLETS = [
+    { cle: "plateforme", nom: "Plateforme" },
+    { cle: "catalogue", nom: "Catalogue" },
+    { cle: "equipe", nom: "Décideurs et promos" },
+    { cle: "diffusion", nom: "Marchés et campagnes" },
+    { cle: "historique", nom: "Historique" },
+  ];
+
+  function existe(type, id) {
+    if (type === "marque") return !!DEPOT.trouve("marques", id);
+    if (type === "ombrelle") return !!DEPOT.trouve("clients", id);
+    if (type === "gamme") return !!DEPOT.trouve("marques", String(id).split("|")[0]);
+    return false;
+  }
+
+  function page(hote, type, id) {
+    hote.redessiner = function () {
+      var y = window.scrollY;
+      page(hote, type, id);
+      window.scrollTo(0, y);
+    };
+    O.vider(hote);
+    if (!existe(type, id)) {
+      hote.appendChild(el("p.rien", {}, "Cette marque n’existe pas ou plus. ",
+        el("a", { href: APP.adresse("referentiel", "marques") }, "Revenir aux marques")));
+      return;
+    }
+    var n = { type: type, id: id, nom: VAULT.nomDe(type, id) };
+    hote.appendChild(el("div.mqv-page", {}, identite(n), dossier(n, hote)));
+  }
+
+  function enfantsDe(n) {
+    if (n.type === "gamme") return [];
+    var trouve = null;
+    VAULT.arbre().some(function (o) {
+      if (n.type === "ombrelle" && o.id === n.id) { trouve = o; return true; }
+      return (o.enfants || []).some(function (k) {
+        if (n.type === "marque" && k.id === n.id) { trouve = k; return true; }
+        return false;
+      });
+    });
+    return trouve ? trouve.enfants || [] : [];
+  }
+
+  function identite(n) {
+    var r = remplissage(n.type, n.id);
+    var par = VAULT.parent(n.type, n.id);
+    var pf = VAULT.plateforme ? VAULT.plateforme(n.type, n.id) : null;
+    var st = n.type === "marque" ? VAULT.etat(n.id) : null;
+    var enfants = enfantsDe(n);
+    var reste = r.e.vides.length;
+    return el("section.mqv-id", {},
+      signe(n.type, n.id, n.nom),
+      el("div.mqv-id-t", {},
+        el("p.mqv-rang", {}, RANGS[n.type],
+          par && existe(par.type, par.id) ? [" de ", el("a", { href: adresseDe(par.type, par.id) }, VAULT.nomDe(par.type, par.id))] : null),
+        el("div.mqv-id-jauge", {}, el("span.mqv-etiq-id", {}, "Plateforme"), jauge(r),
+          el("span.mqv-reste" + (reste ? "" : ".ok"), {}, reste ? pluriel(reste, "champ à écrire", "champs à écrire") : "Complète")),
+        st ? el("p.mqv-id-meta", {}, [pluriel(st.packs, "pack", "packs"), pluriel(st.marches, "marché", "marchés"),
+          pluriel(st.campagnes.length, "campagne", "campagnes")].join(" · ")) : null,
+        enfants.length
+          ? el("p.mqv-enfants", {}, el("span", {}, n.type === "ombrelle" ? "Marques" : "Gammes"),
+              enfants.map(function (k) { return el("a.mqv-puce", { href: adresseDe(k.type, k.id) }, k.nom); }))
+          : null),
+      el("div.mqv-id-actions", {},
+        n.type === "marque" ? el("a.b", { href: APP.adresse("projets", n.id) }, "Projets de la marque") : null,
+        pf && pf.url ? el("a.b.nu", { href: pf.url }, "Ouvrir dans La Fusée") : null));
+  }
+
+  function dossier(n, hote) {
+    if (n.type !== "marque") return el("div.mqv-dossier", {}, ongletPlateforme(n, hote, null));
+    var m = DEPOT.trouve("marques", n.id);
+    var courant = ONGLETS.some(function (o) { return o.cle === ONGLET[n.id]; }) ? ONGLET[n.id] : "plateforme";
+    var st = VAULT.etat(n.id);
+    var onglets = UI.modes(ONGLETS, courant, function (cle) { ONGLET[n.id] = cle; rendre(hote); }, {
+      titre: "Rubriques de la marque",
+      compte: function (o) { return o.cle === "catalogue" ? st.packs : 0; } });
+    var contenu = courant === "catalogue" ? blocCatalogue(m, hote, true)
+      : courant === "equipe" ? el("div.mqv-pile", {}, blocDecideurs(m, hote), blocPromos(m, hote))
+      : courant === "diffusion" ? el("div.mqv-pile", {}, blocMarches(m), blocCampagnes(m))
+      : courant === "historique" ? historique(m)
+      : ongletPlateforme(n, hote, m);
+    return el("div.mqv-dossier", {}, onglets, el("div.mqv-onglet", {}, contenu));
+  }
+
+  function historique(m) {
+    if (!window.VIE_MARQUE) return el("p.rien", {}, "Aucun historique disponible.");
+    var e = VIE_MARQUE.etat(m.id);
+    return el("div.mqv-pile", {},
+      el("p.mqv-intro", {}, e.quoi),
+      VIE_MARQUE.rendre(m.id, 40));
+  }
+
+  /* ————————————————————— La plateforme, pilier par pilier —————————————————————
+   *
+   * Les quatre piliers se lisent à plat, chacun avec son compte. Le sommaire
+   * à côté mène au pilier qu'on travaille. Un champ vide s'écrit d'un clic. */
+  function ongletPlateforme(n, hote, m) {
+    var piliers = VAULT.PILIERS.map(function (pil) {
       var champs = VAULT.champsDuPilier(pil.cle);
       if (!champs.length) return null;
-
       var remplis = champs.filter(function (c) {
-        var h = VAULT.herite(n.type, n.id, c.cle);
-        return !estVide(h.valeur); }).length;
+        return !estVide(VAULT.herite(n.type, n.id, c.cle).valeur); }).length;
+      return { pil: pil, champs: champs, remplis: remplis };
+    }).filter(Boolean);
 
-      /* Replié par défaut, et ce n'est pas un détail de confort : vingt et un
-       * champs sur soixante-douze marques font vingt mille pixels, et on vient
-       * ici pour lire un ÉTAT, pas pour parcourir un formulaire. L'en-tête
-       * porte tout ce qu'un état demande — le compte, et ce qu'on perd quand
-       * le pilier est muet. On ouvre celui qu'on travaille. */
-      var cleP = n.type + ":" + n.id + ":" + pil.cle;
-      var d = el("details.vtb-pil" + (remplis ? "" : ".muet"), PILIERS_OUVERTS[cleP] ? { open: true } : {},
-        el("summary", {},
-          el("div.vtbp-t", {},
-            el("b", {}, pil.nom),
-            pil.figure ? el("span.vtbp-f", {}, pil.figure) : null,
-            el("span.droite", {}, remplis + " / " + champs.length)),
-          el("p.vtbp-q", {}, remplis
-            ? (pil.quoi || "")
-            : "Muet — " + (pil.sert ? "sans lui, impossible de " + pil.sert + "." : "rien n'est écrit."))),
-        el("div.vtb-s", {}, champs.map(function (c) { return carteChamp(n, c, hote); })));
-      /* Écrire un champ redessine le socle : le pilier qu'on travaille doit
-       * rester ouvert, sinon chaque écriture le referme sous la main. */
-      d.addEventListener("toggle", function () { PILIERS_OUVERTS[cleP] = d.open; });
-      return d;
-    }));
+    var sommaire = el("nav.mqv-sommaire", { "aria-label": "Piliers de la plateforme" },
+      piliers.map(function (p) {
+        return el("button", { type: "button", onclick: function () {
+          var t = document.getElementById("mqv-pil-" + p.pil.cle);
+          if (!t) return;
+          t.scrollIntoView({ block: "start" });
+          t.focus({ preventScroll: true });
+        } },
+          el("span", {}, p.pil.nom),
+          el("span.mqv-som-n" + (p.remplis === p.champs.length ? ".ok" : !p.remplis ? ".vide" : ""), {},
+            p.remplis + " / " + p.champs.length));
+      }));
+
+    return el("div.mqv-plat", {},
+      sommaire,
+      el("div.mqv-piliers", {},
+        m ? blocBriefPlateforme(m, hote) : null,
+        piliers.map(function (p) {
+          return el("section.mqv-pilier", { "aria-labelledby": "mqv-pil-" + p.pil.cle },
+            el("header.mqv-pilier-t", {},
+              el("h3", { id: "mqv-pil-" + p.pil.cle, tabindex: "-1" }, p.pil.nom,
+                p.pil.figure ? el("span.mqv-figure", {}, p.pil.figure) : null),
+              el("span.mqv-pilier-n" + (p.remplis === p.champs.length ? ".ok" : ""), {},
+                p.remplis + " / " + p.champs.length),
+              p.pil.quoi ? el("p", {}, p.pil.quoi) : null),
+            el("div.mqv-champs", {}, p.champs.map(function (c) { return carteChamp(n, c, hote); })));
+        })));
   }
 
   function estVide(v) {
@@ -269,28 +343,24 @@ window.VUE_VAULT = (function () {
     /* Depuis quand la valeur tient, et ce qu'elle a remplacé. Une plateforme
      * se révise : le dire est la moitié de la cohérence de marque. */
     var revs = VAULT.revisions ? VAULT.revisions(n.type, n.id, c.cle) : [];
-
     var inf = !vide && h.source ? VAULT.inference(h.source.type, h.source.id, c.cle) : null;
+    var source = !vide && !inf && h.source ? VAULT.sourceDe(h.source.type, h.source.id, c.cle) : null;
+    var notes = [
+      !vide && !h.propre && h.source ? "Hérité de " + h.source.nom : null,
+      inf ? "Proposé d’après un document, à confirmer" : null,
+      source ? "Source : " + source : null,
+      revs.length ? pluriel(revs.length, "révision", "révisions") + ", la dernière le " + O.jourCourt(revs[0].quand) : null,
+    ].filter(Boolean);
 
-    return el("button.vtc" + (vide ? ".vide" : h.propre ? "" : ".herite") + (inf ? ".infere" : ""), {
-      type: "button", title: "modifier — " + c.nom,
+    return el("button.mqv-champ" + (vide ? ".vide" : h.propre ? "" : ".herite") + (inf ? ".infere" : ""), {
+      type: "button", "aria-label": (vide ? "Écrire " : "Modifier ") + c.nom,
       onclick: function () { editer(n, c, hote); } },
-      el("span.vtc-n", {}, c.nom,
-        !vide && !h.propre && h.source
-          ? el("span.vtc-h", {}, "hérité de " + h.source.nom) : null),
-      el("span.vtc-v", {}, vide ? (c.aide || "Non écrit")
-        : Array.isArray(h.valeur) ? h.valeur.join("  ·  ") : String(h.valeur)),
-      inf ? el("span.vtc-i", {}, "inféré — à contresigner") : null,
-      /* Une valeur reçue dit de quel document elle vient : c'est ce qui la
-       * rend opposable, et ce qu'on relit le jour où elle est contestée. */
-      !vide && !inf && h.source && VAULT.sourceDe(h.source.type, h.source.id, c.cle)
-        ? el("span.vtc-s", {}, "source : " + VAULT.sourceDe(h.source.type, h.source.id, c.cle)) : null,
-      revs.length
-        ? el("span.vtc-r", {}, revs.length + (revs.length > 1 ? " révisions" : " révision")
-            + " — la dernière le " + O.jourCourt(revs[0].quand))
-        : null);
+      el("span.mqv-champ-n", {}, c.nom),
+      vide
+        ? el("span.mqv-champ-v", {}, el("span.mqv-ecrire", {}, "+ Écrire"), c.aide ? el("span.mqv-aide", {}, c.aide) : null)
+        : el("span.mqv-champ-v", {}, Array.isArray(h.valeur) ? h.valeur.join(" · ") : String(h.valeur)),
+      notes.length ? el("span.mqv-champ-notes", {}, notes.join(" · ")) : null);
   }
-
 
   /* ————————————————————— Le brief qui commande le socle ————————————————————— */
 
@@ -299,17 +369,20 @@ window.VUE_VAULT = (function () {
     if (!t) return null;
     var e = BRIEFS.etat(t, m);
 
-    return el("div.vtb-bp" + (e.recevable ? ".ok" : e.existe ? ".partiel" : ".absent"), {},
-      el("div.vtbk-t", {}, el("h3", {}, "Le brief de plateforme"),
-        el("span", {}, el("span.vtb-signe", { "aria-hidden": "true" }, e.recevable ? "✓ " : e.existe ? "◐ " : "● "),
-          e.existe ? e.ecrits + " sur " + e.champs + " champs" : "Non posé"),
+    /* Une ligne : l'état du brief et le geste. Ce qu'il fonde et ce qu'il
+     * pilote se déplie pour qui le demande. */
+    return el("div.mqv-brief" + (e.recevable ? ".ok" : e.existe ? ".partiel" : ".absent"), {},
+      el("div.mqv-brief-t", {},
+        el("h3", {}, "Brief de plateforme"),
+        el("span.mqv-brief-e", {}, e.recevable ? "Complet" : e.existe ? e.ecrits + " sur " + e.champs + " champs" : "Pas encore posé"),
         el("button.b" + (e.existe ? ".nu" : ".or"), { type: "button",
           onclick: function () { editerBriefPlateforme(m, t, hote); } },
-          e.existe ? "Compléter" : "Poser ce brief")),
-      el("div.bfc-r", {},
-        el("div.bfcr", {}, el("b", {}, "il fonde"), t.fonde),
-        el("div.bfcr", {}, el("b", {}, "il pilote"), t.boussole)),
-      el("div.bfc-c" + (e.recevable ? ".ok" : ""), {}, BRIEFS.cout(t, e)));
+          e.recevable ? "Modifier" : e.existe ? "Compléter" : "Poser le brief")),
+      el("details.mqv-brief-d", {},
+        el("summary", {}, "À quoi sert ce brief"),
+        el("div.bfc-r", {},
+          el("div.bfcr", {}, el("b", {}, "il fonde"), t.fonde),
+          el("div.bfcr", {}, el("b", {}, "il pilote"), t.boussole))));
   }
 
   function editerBriefPlateforme(m, t, hote) {
@@ -441,6 +514,8 @@ window.VUE_VAULT = (function () {
       if (!sel.value) return;
       VAULT.rattacher(s.id, sel.value);
       DEPOT.enregistrer();
+      var rang = sel.closest(".vto");
+      if (rang) rang.remove();
       AVIS.fait("« " + (s.fichierOrigine || s.nom) + " » entre au catalogue "
         + (DEPOT.trouve("marques", sel.value) || {}).nom + ".");
       rendre(hote);
@@ -452,7 +527,7 @@ window.VUE_VAULT = (function () {
 
   /* ————————————————————— Le catalogue de la marque ————————————————————— */
 
-  function blocCatalogue(m, hote) {
+  function blocCatalogue(m, hote, plein) {
     var cat = VAULT.catalogue(m.id);
     var vus = filtrer(cat);
 
@@ -467,7 +542,7 @@ window.VUE_VAULT = (function () {
       /* Cinquante packs étalés faisaient huit mille pixels au téléphone et
        * enterraient le reste du dossier. Au-delà d'une douzaine, le catalogue
        * se parcourt sur demande ; l'état ouvert survit aux filtres. */
-      cat.length > 12
+      cat.length > 12 && !plein
         ? (function () {
             var aq = cat.filter(function (s) { return VAULT.controles(s.id).length; }).length;
             var d = el("details.vtk-d", CATALOGUE_OUVERT[m.id] ? { open: true } : {},
@@ -897,8 +972,10 @@ window.VUE_VAULT = (function () {
   function dossierDeMarque(marqueId, redessiner) {
     var m = DEPOT.trouve("marques", marqueId);
     if (!m) return null;
-    return corps({ type: "marque", id: marqueId, nom: m.nom }, { redessiner: redessiner });
+    return el("div.mqv-dossier-projet", {},
+      el("p.mqv-vers", {}, el("a", { href: adresseDe("marque", marqueId) }, "Ouvrir la page de la marque →")),
+      dossier({ type: "marque", id: marqueId, nom: m.nom }, { redessiner: redessiner }));
   }
 
-  return { rendre: rendre, dossierDeMarque: dossierDeMarque };
+  return { rendre: rendre, page: page, dossierDeMarque: dossierDeMarque };
 })();
