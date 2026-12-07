@@ -165,3 +165,29 @@ test('une relecture du contexte garde la personne connectée jusqu’à sa répo
   assert.equal(c.VAULT.statutContexte().etat, 'erreur'); assert.equal(c.VAULT.statutContexte().acteur, null);
   assert.equal(redessins, 1);
 });
+
+test('une proposition lue dans un document entre à confirmer, garde son motif, et la valeur remplacée reste en révision', async () => {
+  const { c, state } = await ouvrir();
+  c.MAISON.titulaire = 'dc';
+  assert.equal(c.VAULT.proposer('marque', 'MQ', 'mission', 'Imprimer les fêtes', { pourquoi: 'Section 2', extrait: 'Mission : imprimer', document: 'cadrage.md' }), true);
+  const v = state.marques[0].vault;
+  assert.equal(v.mission, 'Imprimer les fêtes');
+  assert.equal(v.inferences.mission.nature, 'ingestion');
+  assert.equal(v.inferences.mission.document, 'cadrage.md');
+  assert.equal(c.VAULT.inference('marque', 'MQ', 'mission').pourquoi, 'Section 2');
+  // Remplacer une valeur écrite : l'ancienne passe en révision, avec le document en motif.
+  assert.equal(c.VAULT.proposer('marque', 'MQ', 'idee_directrice', 'Nouvelle idée', { pourquoi: 'p. 4', document: 'plateforme.pdf' }), true);
+  const r = v.revisions.find(x => x.champ === 'idee_directrice');
+  assert.equal(r.avant, 'Lecture locale');
+  assert.match(r.motif, /plateforme\.pdf/);
+  // Contresigner lève l'inférence et garde la valeur.
+  assert.equal(c.VAULT.contresigner('marque', 'MQ', 'mission'), true);
+  assert.equal(c.VAULT.inference('marque', 'MQ', 'mission'), null);
+  assert.equal(v.mission, 'Imprimer les fêtes');
+});
+
+test('une plateforme lue dans La Fusée ne reçoit pas de proposition', async () => {
+  const { c, state, context } = await ouvrir(); c.VAULT.connecter(context);
+  assert.equal(c.VAULT.proposer('marque', 'MQ', 'promesse', 'Écrasement', { pourquoi: 'x' }), false);
+  assert.equal(state.marques[0].vault.promesse, 'Ancienne référence');
+});
