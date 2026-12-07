@@ -1156,6 +1156,8 @@ window.VUE_PROJETS = (function () {
         p.fusionne ? "Fusionné" : cloture ? cloture.nom : "En cours")));
 
     hote.appendChild(navigateur(p, phs, courante));
+    var enConception = !courante || phs.some(function (x) { return x.ph.cle === "concevoir" && x.cles.indexOf(courante) !== -1; });
+    if (enConception) { var suite = redactionPlateforme(p, rafraichir); if (suite) hote.appendChild(suite); }
     hote.appendChild(el("div.pj-corps", {},
       courante
         ? el("div.pj-section", {}, corpsSection(p, courante, rafraichir))
@@ -1407,6 +1409,29 @@ window.VUE_PROJETS = (function () {
           manque ? manque + (manque === 1 ? " contrôle à compléter" : " contrôles à compléter") : "Document complet"),
         el("button.studio-lien", { type: "button", title: manque ? d.sans : d.ouvre,
           onclick: function () { COMPILATEUR.ouvrir(p, doc, rafraichir); } }, d.nom)) : null);
+  }
+
+  /* Une mission de plateforme (branding) : l'étape suivante est la plateforme de la
+   * gamme ou de la marque, que le moteur rédige depuis le cadrage de la mission. */
+  function redactionPlateforme(p, rafraichir) {
+    var i = (p.sections && p.sections.identite) || {};
+    var marque = (i.marqueIds || [])[0];
+    if (!window.INGESTION_MARQUE || !marque || p.nature !== "branding") return null;
+    var g = VAULT.gammeDuDossier ? VAULT.gammeDuDossier(p) : i.gamme;
+    var type = g ? "gamme" : "marque", id = g ? marque + "|" + g : marque;
+    var nom = VAULT.nomDe(type, id);
+    var ecrits = VAULT.CHAMPS.filter(function (c) {
+      var v = VAULT.herite(type, id, c.cle); return v && v.propre && !(v.valeur == null || v.valeur === "" || (Array.isArray(v.valeur) && !v.valeur.length)); }).length;
+    return el("section.pj-suite", { "aria-labelledby": "pj-suite-t" },
+      el("div.pj-suite-t", {},
+        el("p.studio-date", {}, "L’étape suivante"),
+        el("h2", { id: "pj-suite-t" }, "La plateforme de " + nom),
+        el("p", {}, ecrits ? ecrits + " champ" + (ecrits > 1 ? "s" : "") + " sur " + VAULT.CHAMPS.length + " écrit" + (ecrits > 1 ? "s" : "") + ". Le moteur en propose une version tirée du cadrage de cette mission ; un champ déjà écrit n’est remplacé que si vous le cochez."
+          : "Rien n’est encore écrit. Le moteur rédige une première version depuis le cadrage de cette mission ; chaque champ reste à choisir puis à contresigner.")),
+      el("div.pj-suite-a", {},
+        el("button.b.or", { type: "button", onclick: function () {
+          INGESTION_MARQUE.ouvrir(type, id, rafraichir, { mission: p.id }); } }, "Rédiger avec le moteur"),
+        el("a.studio-lien", { href: APP.adresse("referentiel", "marques", type, id) }, "Voir la plateforme →")));
   }
 
   function premierUtile(x) {

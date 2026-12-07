@@ -3286,3 +3286,20 @@ ul.bia-l li::before { content: ""; position: absolute; left: 2px; top: .7em; wid
 .ing-extrait { grid-column: 2; font-size: 12px; color: var(--clair-terne); }
 .ing-extrait summary { min-height: 28px; display: inline-flex; align-items: center; cursor: pointer; }
 .ing-extrait blockquote { margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--trait-clair); font-style: italic; }
+
+/* Rédiger depuis une mission ; connecter le moteur. */
+.ing-missions { display: grid; gap: 6px; }
+.ing-mission { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--trait); border-radius: 8px; background: var(--surface-1); cursor: pointer; }
+.ing-mission input { margin: 0; }
+.ing-etat .b { margin-left: 10px; }
+.ing-code { display: block; line-height: 1.6; overflow-wrap: anywhere; }
+.ing-code strong { font-size: 18px; letter-spacing: .08em; }
+
+/* L'étape suivante d'une mission de plateforme : rédiger avec le moteur. */
+.pj-suite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px;
+  margin: 0 0 18px; padding: 18px 20px; border: 1px solid var(--trait); border-radius: 10px; background: var(--surface-1); }
+.pj-suite-t { display: grid; gap: 4px; min-width: 0; flex: 1 1 320px; }
+.pj-suite-t h2 { margin: 0; font: 650 18px var(--affichage); }
+.pj-suite-t p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--clair-doux); }
+.pj-suite-t .studio-date { font-size: 12px; color: var(--clair-terne); }
+.pj-suite-a { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
