@@ -1,9 +1,10 @@
 /* ingestion-marque.js — remplir la plateforme d'une marque d'un coup.
  *
- * Deux façons : écrire soi-même tous les champs qui manquent, dans un seul
- * formulaire ; ou joindre un document (plateforme, cadrage, étude) que le
- * moteur du poste lit pour proposer des valeurs. Le moteur est Codex, connecté
- * au compte ChatGPT de ce poste ; il ne tourne que sur le poste de l'agence.
+ * Trois façons : faire rédiger la plateforme par le moteur à partir du cadrage
+ * d'une mission ; joindre un document (plateforme, étude) que le moteur lit
+ * pour proposer des valeurs ; ou écrire soi-même les champs qui manquent. Le
+ * moteur est Codex, connecté au compte ChatGPT de l'agence : sur le serveur,
+ * un administrateur le connecte une fois avec un code d'OpenAI.
  *
  * Ce que le moteur propose n'est jamais écrit sans qu'on le choisisse, et
  * entre comme une proposition à confirmer : chaque champ garde d'où il vient.
@@ -29,7 +30,44 @@ window.INGESTION_MARQUE = (function () {
     return VAULT.CHAMPS.filter(function (c) { return !VAULT.reference(type, id, c.cle); });
   }
 
-  function ouvrir(type, id, quand) {
+  /* Les missions qui écrivent cette plateforme : celles de la marque, et pour une
+   * gamme, celles qui déclarent cette gamme. */
+  function missionsDe(type, id) {
+    var marque = String(id).split("|")[0], gamme = type === "gamme" ? String(id).split("|")[1] : null;
+    if (type !== "marque" && type !== "gamme") return [];
+    return DEPOT.liste("projets").filter(function (p) {
+      var i = (p.sections && p.sections.identite) || {};
+      if (p.fusionne || (i.marqueIds || []).indexOf(marque) === -1) return false;
+      var g = VAULT.gammeDuDossier ? VAULT.gammeDuDossier(p) : i.gamme;
+      return gamme ? g === gamme : true;
+    }).filter(function (p) { return !vide(texteCadrage(p).replace(/^[^\n]*\n/, "")); });
+  }
+
+  /* Le cadrage d'une mission, en texte : ce que le moteur lit pour rédiger. */
+  var SECTIONS_CADRAGE = ["identite", "brief", "briefback", "socle", "strategie"];
+  function texteCadrage(p) {
+    var lignes = ["Mission « " + (p.nom || p.id) + " »" + (p.ref ? " (" + p.ref + ")" : "")];
+    SECTIONS_CADRAGE.forEach(function (sec) {
+      var v = (p.sections || {})[sec];
+      if (!v || typeof v !== "object") return;
+      var bloc = [];
+      Object.keys(v).forEach(function (k) {
+        var x = v[k];
+        if (/Id$|Ids$/.test(k) || vide(x) || typeof x === "object" && !Array.isArray(x)) return;
+        bloc.push("- " + k + " : " + (Array.isArray(x) ? "\n    · " + x.map(String).join("\n    · ") : String(x)));
+      });
+      if (bloc.length) lignes.push("", "## " + sec, bloc.join("\n"));
+    });
+    (p.insights || []).forEach(function (n, i) {
+      var ps = n.passes || {};
+      if (i === 0) lignes.push("", "## insights");
+      lignes.push("- " + (ps.phrase || "") + (ps.longue ? "\n  " + ps.longue : "")
+        + (n.sources || []).map(function (s) { return "\n  source : " + s.quoi; }).join(""));
+    });
+    return lignes.join("\n");
+  }
+
+  function ouvrir(type, id, quand, options) {
     var nom = VAULT.nomDe(type, id);
     var champs = ecrivables(type, id);
     if (!champs.length) {
@@ -38,13 +76,17 @@ window.INGESTION_MARQUE = (function () {
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermer }, "Fermer")));
       return;
     }
-    var mode = "document";
+    var missions = missionsDe(type, id);
+    var mode = missions.length ? "mission" : "document";
     var zone = el("div");
     function dessiner() {
       O.vider(zone);
-      zone.appendChild(UI.modes([{ cle: "document", nom: "Depuis un document" }, { cle: "saisie", nom: "Saisir à la main" }],
+      zone.appendChild(UI.modes([].concat(missions.length ? [{ cle: "mission", nom: "Rédiger depuis une mission" }] : [],
+        [{ cle: "document", nom: "Depuis un document" }, { cle: "saisie", nom: "Saisir à la main" }]),
         mode, function (m) { mode = m; dessiner(); }, { titre: "Façon d’importer" }));
-      zone.appendChild(mode === "saisie" ? saisie(type, id, champs, quand) : document_(type, id, champs, quand));
+      zone.appendChild(mode === "saisie" ? saisie(type, id, champs, quand)
+        : mode === "mission" ? redaction(type, id, champs, quand, missions, options && options.mission)
+        : document_(type, id, champs, quand));
     }
     dessiner();
     PANNEAU.ouvrir("Importer des informations", nom, zone);
@@ -73,6 +115,122 @@ window.INGESTION_MARQUE = (function () {
         el("button.b.nu", { type: "button", onclick: PANNEAU.fermer }, "Annuler")));
   }
 
+  /* ————————————————————— Le moteur ————————————————————— */
+
+  /* L'état du moteur dans `etat` ; `pret(ok)` dit si l'on peut lancer. Quand le
+   * moteur du serveur n'est pas connecté, un administrateur le connecte ici :
+   * OpenAI donne un lien et un code, le panneau attend la fin de la connexion. */
+  function verifierMoteur(etat, pret) {
+    etat.textContent = "Vérification du moteur…";
+    fetch("ingestion/etat", { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (e) {
+        O.vider(etat);
+        etat.appendChild(document.createTextNode(e.ok ? "Moteur : " + e.moteur + ". Comptez deux à cinq minutes."
+          : (e.raison || "Le moteur n’est pas disponible.")));
+        if (!e.ok && e.connectable) etat.appendChild(el("button.b.nu", { type: "button", onclick: function () { connecter(etat, pret); } }, "Connecter le moteur"));
+        pret(!!e.ok);
+      })
+      .catch(function () { etat.textContent = "Le moteur n’est pas joignable. La saisie à la main reste possible."; pret(false); });
+  }
+
+  function connecter(etat, pret) {
+    O.vider(etat);
+    etat.textContent = "Demande d’un code à OpenAI…";
+    fetch("moteur/connexion", { method: "POST", headers: { "X-La-Barre": "1" } })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        if (x.d.connecte) { verifierMoteur(etat, pret); return; }
+        if (!x.ok || !x.d.code) { etat.textContent = x.d.quoi || "La connexion n’a pas pu commencer."; return; }
+        O.vider(etat);
+        etat.appendChild(el("span.ing-code", {},
+          "Ouvrez ", el("a", { href: x.d.url, target: "_blank", rel: "noopener" }, x.d.url),
+          ", connectez-vous au compte ChatGPT de l’agence, puis saisissez le code ",
+          el("strong", {}, x.d.code), ". Il expire dans 15 minutes."));
+        attendre(etat, pret, Date.now() + 15 * 60 * 1000);
+      })
+      .catch(function () { etat.textContent = "La connexion n’a pas pu commencer. Réessayez."; });
+  }
+
+  function attendre(etat, pret, limite) {
+    setTimeout(function () {
+      if (!etat.isConnected) return;
+      fetch("moteur/connexion", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (c) {
+        if (c.resultat === "connecte") { verifierMoteur(etat, pret); AVIS.fait("Le moteur est connecté."); return; }
+        if (c.resultat === "echec" || Date.now() > limite) { etat.textContent = "La connexion n’a pas abouti. Recommencez."; return; }
+        attendre(etat, pret, limite);
+      }).catch(function () { attendre(etat, pret, limite); });
+    }, 4000);
+  }
+
+  function lancer(corps, origine, bouton, libelle, etat, resultat, type, id, champs, quand) {
+    bouton.disabled = true;
+    bouton.textContent = "En cours…";
+    O.vider(resultat);
+    function relever(tache) {
+      return new Promise(function (ok) { setTimeout(ok, 4000); }).then(function () {
+        if (!etat.isConnected) return { ok: false, quoi: "" };
+        return fetch("ingestion/tache/" + encodeURIComponent(tache), { cache: "no-store" })
+          .then(function (r) { return r.json(); }, function () { return { fin: false }; })
+          .then(function (d) { return d.fin ? d : relever(tache); });
+      });
+    }
+    return fetch("ingestion/marque", { method: "POST", headers: { "Content-Type": "application/json", "X-La-Barre": "1" },
+      body: JSON.stringify(corps) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { return d.ok && d.tache ? relever(d.tache) : d; })
+      .then(function (d) {
+        bouton.disabled = false; bouton.textContent = libelle;
+        if (!d.ok) { etat.textContent = d.quoi || "Le moteur n’a pas abouti."; return; }
+        etat.textContent = "";
+        resultat.appendChild(propositions(type, id, champs, d, origine, quand));
+        resultat.scrollIntoView({ block: "start" });
+      }).catch(function () {
+        bouton.disabled = false; bouton.textContent = libelle;
+        etat.textContent = "Le moteur n’a pas abouti. Réessayez.";
+      });
+  }
+
+  function demande(type, id, champs) {
+    return {
+      cible: { nom: VAULT.nomDe(type, id), rang: { ombrelle: "entreprise", marque: "marque", gamme: "gamme" }[type] },
+      champs: champs.map(function (c) { return { cle: c.cle, nom: c.nom, aide: c.aide || "", type: c.type }; }),
+    };
+  }
+
+  /* ————————————————————— Rédiger depuis une mission ————————————————————— */
+
+  function redaction(type, id, champs, quand, missions, choisie) {
+    var boite = el("div.ing");
+    if (DEPOT.estDemonstration && DEPOT.estDemonstration()) {
+      boite.appendChild(el("p.ing-note", {}, "La démonstration ne rédige pas. Dans l’agence, le moteur écrit ici une première version de la plateforme à partir du cadrage d’une mission."));
+      return boite;
+    }
+    var choix = missions.some(function (p) { return p.id === choisie; }) ? choisie : missions[0].id;
+    var liste = el("div.ing-missions", { role: "radiogroup", "aria-label": "Mission" }, missions.map(function (p) {
+      var r = el("input", { type: "radio", name: "ing-mission", id: "ing-m-" + p.id, value: p.id });
+      r.checked = p.id === choix;
+      r.addEventListener("change", function () { choix = p.id; });
+      return el("label.ing-mission", { for: "ing-m-" + p.id }, r, el("span", {}, (p.ref ? p.ref + " · " : "") + (p.nom || p.id)));
+    }));
+    var etat = el("p.ing-etat", { role: "status" });
+    var libelle = "Rédiger la plateforme";
+    var bouton = el("button.b.or", { type: "button", disabled: true }, libelle);
+    var resultat = el("div.ing-resultat");
+    boite.appendChild(el("p.ing-note", {}, "Le moteur lit le cadrage de la mission (brief, briefback, stratégie, insights) et propose une première version de chaque champ. Rien n’est écrit sans votre choix ; chaque champ retenu reste à contresigner."));
+    boite.appendChild(liste);
+    boite.appendChild(el("div.form-actions", {}, bouton));
+    boite.appendChild(etat);
+    boite.appendChild(resultat);
+    verifierMoteur(etat, function (ok) { bouton.disabled = !ok; });
+    bouton.onclick = function () {
+      var p = missions.filter(function (x) { return x.id === choix; })[0];
+      etat.textContent = "Le moteur rédige depuis « " + (p.nom || p.id) + " ». Deux à cinq minutes ; fermer ce panneau abandonne la rédaction.";
+      lancer(Object.assign(demande(type, id, champs), { mode: "rediger", texte: texteCadrage(p) }),
+        "la mission " + (p.ref || p.id), bouton, libelle, etat, resultat, type, id, champs, quand);
+    };
+    return boite;
+  }
+
   /* ————————————————————— Depuis un document ————————————————————— */
 
   function document_(type, id, champs, quand) {
@@ -81,7 +239,7 @@ window.INGESTION_MARQUE = (function () {
       boite.appendChild(el("p.ing-note", {}, "La démonstration ne lit pas de document. Sur le poste de l’agence, un document joint ici devient des propositions de champs."));
       return boite;
     }
-    var etat = el("p.ing-etat", { role: "status" }, "Vérification du moteur…");
+    var etat = el("p.ing-etat", { role: "status" });
     var fichier = el("input", { type: "file", id: "ing-fichier", accept: FORMATS });
     var colle = el("textarea", { id: "ing-texte", rows: 5, placeholder: "Ou collez ici le texte d’une plateforme, d’un brief, d’un compte rendu…" });
     var lire = el("button.b.or", { type: "button", disabled: true }, "Lire le document");
@@ -97,39 +255,18 @@ window.INGESTION_MARQUE = (function () {
       etat));
     boite.appendChild(resultat);
 
-    fetch("/ingestion/etat", { cache: "no-store" }).then(function (r) { return r.json(); })
-      .then(function (e) {
-        etat.textContent = e.ok ? "Lu par " + e.moteur + ". Une lecture prend une à trois minutes."
-          : (e.raison || "Le moteur n’est pas disponible.");
-        lire.disabled = !e.ok;
-      })
-      .catch(function () { etat.textContent = "Le moteur n’est pas joignable. La saisie à la main reste possible."; });
+    verifierMoteur(etat, function (ok) { lire.disabled = !ok; });
 
     lire.onclick = function () {
       var f = fichier.files && fichier.files[0];
       if (!f && !colle.value.trim()) { AVIS.refus("Joignez un document ou collez un texte."); return; }
       if (f && f.size > PLAFOND) { AVIS.refus("Le document dépasse 20 Mo."); return; }
-      lire.disabled = true;
-      lire.textContent = "Lecture en cours…";
-      etat.textContent = "Le moteur lit " + (f ? "« " + f.name + " »" : "le texte") + ". Une à trois minutes ; vous pouvez fermer ce panneau, la lecture s’arrêtera.";
-      O.vider(resultat);
+      etat.textContent = "Le moteur lit " + (f ? "« " + f.name + " »" : "le texte") + ". Une à trois minutes ; fermer ce panneau abandonne la lecture.";
       enBase64(f).then(function (b64) {
-        return fetch("/ingestion/marque", { method: "POST", headers: { "Content-Type": "application/json", "X-La-Barre": "1" },
-          body: JSON.stringify({
-            cible: { nom: VAULT.nomDe(type, id), rang: { ombrelle: "entreprise", marque: "marque", gamme: "gamme" }[type] },
-            champs: champs.map(function (c) { return { cle: c.cle, nom: c.nom, aide: c.aide || "", type: c.type }; }),
-            texte: f ? "" : colle.value,
-            fichier: f ? { nom: f.name, type: f.type, base64: b64 } : null,
-          }) });
-      }).then(function (r) { return r.json(); }).then(function (d) {
-        lire.disabled = false; lire.textContent = "Lire le document";
-        if (!d.ok) { etat.textContent = d.quoi || "La lecture n’a pas abouti."; return; }
-        etat.textContent = "";
-        resultat.appendChild(propositions(type, id, champs, d, f ? f.name : "texte collé", quand));
-        resultat.scrollIntoView({ block: "start" });
-      }).catch(function () {
-        lire.disabled = false; lire.textContent = "Lire le document";
-        etat.textContent = "La lecture n’a pas abouti. Vérifiez le poste et réessayez.";
+        return lancer(Object.assign(demande(type, id, champs), {
+          texte: f ? "" : colle.value,
+          fichier: f ? { nom: f.name, type: f.type, base64: b64 } : null,
+        }), f ? f.name : "texte collé", lire, "Lire le document", etat, resultat, type, id, champs, quand);
       });
     };
     return boite;
@@ -179,7 +316,8 @@ window.INGESTION_MARQUE = (function () {
       lignes.forEach(function (l) {
         if (!l.coche.checked) return;
         if (VAULT.proposer(type, id, l.c.cle, l.valeur, {
-          pourquoi: "Lu par le moteur dans « " + origine + " » : " + l.p.pourquoi,
+          pourquoi: (d.mode === "rediger" ? "Rédigé par le moteur depuis " : "Lu par le moteur dans « ") + origine
+            + (d.mode === "rediger" ? " : " : " » : ") + l.p.pourquoi,
           extrait: l.p.extrait || null, document: origine })) n++;
       });
       DEPOT.enregistrer(); PANNEAU.fermer(); quand();
@@ -195,5 +333,5 @@ window.INGESTION_MARQUE = (function () {
       el("div.form-actions", {}, bouton, el("button.b.nu", { type: "button", onclick: PANNEAU.fermer }, "Annuler")));
   }
 
-  return { ouvrir: ouvrir };
+  return { ouvrir: ouvrir, missionsDe: missionsDe, texteCadrage: texteCadrage };
 })();
