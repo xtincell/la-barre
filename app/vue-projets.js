@@ -451,7 +451,7 @@ window.VUE_PROJETS = (function () {
             cs.length ? cs.length + (cs.length > 1 ? " campagnes" : " campagne") : "aucune campagne",
           ].join(" · ")),
           vie ? el("p.mqp-vie", {}, vie.quoi) : null)),
-      el("a.studio-lien", { href: "#/referentiel/marques" }, "Le portefeuille →")));
+      el("a.studio-lien", { href: APP.adresse("referentiel", "marques", "marque", marqueId) }, "Plateforme de la marque →")));
 
     hote.appendChild(cs.length
       ? el("div.mqp-cmps", {}, cs.map(function (c) { return blocCampagne(c); }))

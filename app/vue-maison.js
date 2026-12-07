@@ -108,7 +108,7 @@ window.VUE_MAISON = (function () {
   function rendre(hote, arg, sous, id) {
     if (arguments.length > 1) {
       mode = MODES.some(function (m) { return m.cle === arg; }) ? arg : null;
-      cible = mode === "marches" && sous ? { type: sous, id: id } : null;
+      cible = (mode === "marches" || mode === "marques") && sous ? { type: sous, id: id } : null;
     }
 
     hote.className = "zone studio";
@@ -126,8 +126,25 @@ window.VUE_MAISON = (function () {
     var w = DEPOT.poids();
     var age = DEPOT.ageSauvegarde();
     var vides = vaultsVides();
-    var p = mode === "parametres" ? null : pire(mode, { trous: trous, vides: vides });
+    /* Les marques disent leur état ligne par ligne, et un filtre les isole :
+     * la phrase d'ensemble ne faisait que le répéter. */
+    var p = mode === "parametres" || mode === "marques" ? null : pire(mode, { trous: trous, vides: vides });
     var courant = MODES.find(function (m) { return m.cle === mode; });
+
+    /* La page d'une marque : son nom en titre, le chemin pour revenir. */
+    if (mode === "marques" && cible) {
+      var z = el("div");
+      hote.appendChild(el("div.dc.pilotage.pilotage-ressources.mqv-cadre", {},
+        el("header.studio-entete.dc-tete", {},
+          el("div", {},
+            el("p.pilotage-parent", {},
+              el("a", { href: APP.adresse("referentiel") }, "Ressources"), " › ",
+              el("a", { href: APP.adresse("referentiel", "marques") }, "Marques")),
+            el("h1", {}, VAULT.nomDe(cible.type, cible.id)))),
+        el("div.dc-corps", {}, z)));
+      VUE_VAULT.page(z, cible.type, cible.id);
+      return;
+    }
 
     hote.appendChild(el("div.dc.pilotage.pilotage-ressources", {},
       el("header.studio-entete.dc-tete", {},

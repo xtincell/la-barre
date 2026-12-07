@@ -461,6 +461,20 @@ window.VAULT = (function () {
     return (v && v.inferences && v.inferences[cle]) || null;
   }
 
+  /* Une valeur lue dans un document par le moteur d'ingestion : elle entre
+   * comme une inférence, avec son motif et son document, et attend d'être
+   * contresignée. La valeur qu'elle remplace reste dans les révisions. */
+  function proposer(type, id, cle, val, motif) {
+    motif = motif || {};
+    if (!ecrireNiveau(type, id, cle, val, motif.document ? "Lu dans « " + motif.document + " »" : null)) return false;
+    var v = vaultLocal(type, id);
+    v.inferences = v.inferences || {};
+    v.inferences[cle] = { nature: "ingestion", pourquoi: motif.pourquoi || "Lu dans un document.",
+      extrait: motif.extrait || null, document: motif.document || null,
+      quand: new Date().toISOString(), qui: MAISON.titulaire };
+    return true;
+  }
+
   function contresigner(type, id, cle) {
     if (plateforme(type, id) || reference(type, id, cle)) return false;
     var v = vaultLocal(type, id);
@@ -1017,7 +1031,7 @@ window.VAULT = (function () {
   return { CHAMPS: CHAMPS, PILIERS: PILIERS, champsDuPilier: champsDuPilier, FICHE: FICHE, CATEGORIES: CATEGORIES,
     plateforme: plateforme, marquesDisponibles: marquesDisponibles, admettreMarque: admettreMarque,
     connecter: connecter, initialiser: initialiser, reference: reference, statutContexte: statutContexte,
-    revisions: revisions, inference: inference, contresigner: contresigner, inferencesDe: inferencesDe, sourceDe: sourceDe,
+    revisions: revisions, inference: inference, contresigner: contresigner, proposer: proposer, inferencesDe: inferencesDe, sourceDe: sourceDe,
     clientDe: clientDe, marchesDuClient: marchesDuClient, categoriesDuClient: categoriesDuClient,
     marchesPossibles: marchesPossibles, categoriesPossibles: categoriesPossibles,
     ajouterCategorie: ajouterCategorie,
